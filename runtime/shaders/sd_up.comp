@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Lighting passes, step 5 (runtime/vk_ao.c): the visibility at the scene's resolution, for the game's own lighting
+// shader, which reads .x where its own ambient occlusion was (and .y, with ray tracing, as the sun's visibility from 0.5 to 1: vk_rt.c patch_light).
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(binding = 1) uniform sampler2D depth_tex;
+layout(binding = 2) uniform sampler2D z_tex;
+layout(binding = 3) uniform sampler2D in_tex;
+layout(binding = 4) uniform sampler2D sun_in;
+layout(binding = 5) uniform sampler2D normal_tex;
+layout(binding = 9, rgba16f) uniform writeonly image2D outp;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), dim = ivec2(f.size.zw);
+    if (any(greaterThanEqual(p, ivec2(f.size.xy)))) return;
+    float z = view_z(texelFetch(depth_tex, p, 0).r);
+    if (z == 0.0) {
+        imageStore(outp, p, vec4(1, f.sun_color.w, 0, 0));
+        return;
+    }
+    vec3 n = unpack_normal(texelFetch(normal_tex, p, 0));
+    vec2 t = vec2(p) * 0.5;
+    ivec2 b = ivec2(floor(t));
+    vec2 fr = fract(t);
+    float a = 0.0, s = 0.0, w = 0.0, tol = 1.0 / (0.004 * abs(z) + 1e-4);
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1), q = min(b + o, dim - 1);
+        float g = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y) + 0.001;
+        float same = max(dot(n, unpack_normal(texelFetch(normal_tex, full_of(q), 0))), 0.0);
+        g *= 1e-4 + exp(-abs(texelFetch(z_tex, q, 0).r - z) * tol) * same * same * same * same;
+        a += g * texelFetch(in_tex, q, 0).a, s += g * texelFetch(sun_in, q, 0).x, w += g;
+    }
+    a = clamp(a / w, 0.0, 1.0);
+    imageStore(outp, p, vec4(mix(1.0, pow(a, f.ao.y), f.ao.z), f.sun_color.w * (0.5 + 0.5 * clamp(s / w, 0.0, 1.0)), 0, 0));
+}

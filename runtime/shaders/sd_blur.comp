@@ -1,0 +1,49 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Lighting passes, step 4 (runtime/vk_ao.c): the averaged trace smoothed over its surface, run with a growing step
+// (an a-trous filter, after Dammertz et al. 2010). Neighbours on another plane or turned away do not count.
+// in/out: .rgb light, .a visibility; the sun's visibility in an image of its own.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(push_constant) uniform P { int stride; } pc;
+layout(binding = 1) uniform sampler2D z_tex;
+layout(binding = 2) uniform sampler2D normal_tex;
+layout(binding = 3) uniform sampler2D in_tex;
+layout(binding = 4) uniform sampler2D sun_in;
+layout(binding = 9, rgba16f) uniform writeonly image2D outp;
+layout(binding = 10, rgba16f) uniform writeonly image2D sun_out;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), dim = ivec2(f.size.zw);
+    if (any(greaterThanEqual(p, dim))) return;
+    float z = texelFetch(z_tex, p, 0).r;
+    vec4 c = texelFetch(in_tex, p, 0);
+    vec4 sc = texelFetch(sun_in, p, 0);
+    if (z == 0.0) {
+        imageStore(outp, p, c);
+        imageStore(sun_out, p, sc);
+        return;
+    }
+    vec2 texel = 1.0 / vec2(dim);
+    vec3 C = view_pos((vec2(p) + 0.5) * texel, z);
+    vec3 nw = unpack_normal(texelFetch(normal_tex, full_of(p), 0)), N = normalize(mat3(f.view) * nw);
+    const float k[3] = float[](0.375, 0.25, 0.0625);
+    float w = k[0] * k[0], tol = 1.0 / (0.002 * abs(z) + 0.01), sw = w;
+    c *= w;
+    float s = sc.x * w;
+    for (int y = -2; y <= 2; y++)
+        for (int x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0) continue;
+            ivec2 q = p + ivec2(x, y) * pc.stride;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, dim))) continue;
+            float qz = texelFetch(z_tex, q, 0).r;
+            if (qz == 0.0) continue;
+            vec3 Q = view_pos((vec2(q) + 0.5) * texel, qz);
+            float g = k[abs(x)] * k[abs(y)] * exp(-abs(dot(Q - C, N)) * tol);
+            g *= pow(max(dot(nw, unpack_normal(texelFetch(normal_tex, full_of(q), 0))), 0.0), 16.0);
+            c += g * texelFetch(in_tex, q, 0), w += g;
+            if (abs(x) < 2 && abs(y) < 2) s += g * texelFetch(sun_in, q, 0).x, sw += g;   // its shadow keeps its edge
+        }
+    imageStore(outp, p, c / w);
+    imageStore(sun_out, p, vec4(pc.stride == 1 ? s / sw : sc.x, sc.yzw));
+}

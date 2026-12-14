@@ -1,0 +1,32 @@
+#version 450
+// The frame's HDR scene (runtime/vk_sdhdr.c): the window texture once the game's last scene pass has drawn it (graded,
+// anti-aliased, upscaled) and before its HUD, brightened by what hdr_gain.comp kept. The present's encode
+// (hdr_encode.comp) shows this in place of every window pixel the HUD left as it was.
+// dst: rgb the linear picture (1 the game's white), a the window pixel it stands for, as 24 bits.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D win;
+layout(binding = 1) uniform sampler2D gain;
+layout(binding = 2, rgba32f) uniform writeonly image2D dst;
+layout(push_constant) uniform P { vec4 k; } pc;   // x: the hue correction, 0..1
+
+vec3 decode(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045))); }
+float lum(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy), size = imageSize(dst);
+    if (any(greaterThanEqual(px, size))) return;
+    vec3 code = texelFetch(win, px, 0).rgb, lin = decode(code);
+    // five taps: the gain is of the scene's own pixels, which no anti-aliasing has seen
+    vec2 uv = (vec2(px) + 0.5) / vec2(size), t = 0.75 / vec2(textureSize(gain, 0));
+    vec4 e = 0.25 * (textureLod(gain, uv + vec2(t.x, t.y * 0.4), 0.0) + textureLod(gain, uv + vec2(-t.x, -t.y * 0.4), 0.0) +
+                     textureLod(gain, uv + vec2(-t.x * 0.4, t.y), 0.0) + textureLod(gain, uv + vec2(t.x * 0.4, -t.y), 0.0));
+    // only where the final picture is bright too: an outline or a blurred edge over a highlight stays what it is
+    float g = 1.0 + (e.a - 1.0) * smoothstep(0.35, 0.9, maxc(code));
+    vec3 c = lin * g;
+    // towards the curve's own colours where it ran past white, which the game's clamp bleaches
+    float sat = (1.0 - pc.k.x) * smoothstep(0.8, 1.6, maxc(c)), le = lum(e.rgb);
+    if (sat > 0.0 && le > 1e-4) c = mix(c, e.rgb * (lum(c) / le), sat);
+    uvec3 q = uvec3(round(clamp(code, 0.0, 1.0) * 255.0));
+    imageStore(dst, px, vec4(c, float(q.r | q.g << 8 | q.b << 16)));
+}

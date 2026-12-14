@@ -1,0 +1,21 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Lighting passes, last step (runtime/vk_ao.c): the lit opaque picture kept for the next frame's bounce, at the
+// trace's resolution. A single glint is held back, or it would light its surroundings in flashes.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(binding = 1) uniform sampler2D light_tex;
+layout(binding = 9, rgba16f) uniform writeonly image2D outp;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(f.size.zw)))) return;
+    vec3 s = vec3(0);
+    float w = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec3 c = texelFetch(light_tex, min(p * 2 + ivec2(i & 1, i >> 1), ivec2(f.size.xy) - 1), 0).rgb;
+        c = min(c, vec3(f.gi.y));
+        float g = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
+        s += g * c, w += g;
+    }
+    imageStore(outp, p, vec4(s / w, 1));
+}

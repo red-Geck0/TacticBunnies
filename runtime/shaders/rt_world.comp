@@ -1,0 +1,29 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+// The triangles a depth pass drew, from its clip space to the world (runtime/vk_rt.c vk_rt_build), in place. A shadow
+// pass leaves out the faces its draws cull and, unless it clamps depth, what lies outside its depth range: such a
+// triangle becomes a point at no place, which no ray meets.
+layout(local_size_x = 64) in;
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Verts { vec4 v[]; };
+layout(push_constant) uniform P { mat4 m; uint64_t at; uint n; uint flags; } pc;   // n: triangles; flags: the draws' state (vk_rt.c Seg)
+
+void main() {
+    uint i = gl_GlobalInvocationID.x * 3;
+    if (gl_GlobalInvocationID.x >= pc.n) return;
+    Verts b = Verts(pc.at);
+    vec4 c[3] = vec4[](b.v[i], b.v[i + 1], b.v[i + 2]);
+    bool persp = pc.m[0].w > 0.5;
+    vec3 z = vec3(c[0].z, c[1].z, c[2].z);
+    bool cut = false;
+    if (!persp) {
+        vec2 e = c[1].xy - c[0].xy, g = c[2].xy - c[0].xy;
+        bool front = (e.x * g.y - e.y * g.x > 0.0) == ((pc.flags & 4u) == 0u);
+        cut = (pc.flags & (front ? 1u : 2u)) != 0u ||
+              ((pc.flags & 8u) == 0u && (all(lessThan(z, vec3((pc.flags & 16u) != 0u ? -1.0 : 0.0))) || all(greaterThan(z, vec3(1.0)))));
+    }
+    for (int k = 0; k < 3; k++) {
+        vec3 q = vec3(c[k].xy, persp ? c[k].w : c[k].z);
+        b.v[i + k] = vec4(cut ? vec3(uintBitsToFloat(0x7fc00000u)) : mat3(pc.m) * q + pc.m[3].xyz, 1.0);
+    }
+}

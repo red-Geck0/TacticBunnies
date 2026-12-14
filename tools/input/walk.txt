@@ -1,0 +1,26 @@
+# Loads the last save, then walks up for 3 s from 70 s on: the same distance at every frame rate.
+1200 A 6
+1290 A 6
+1380 A 6
+1470 A 6
+1560 A 6
+1650 A 6
+1740 A 6
+1830 A 6
+1920 A 6
+2010 A 6
+2100 A 6
+2190 A 6
+2280 A 6
+2370 A 6
+2460 A 6
+2550 A 6
+2640 A 6
+2730 A 6
+2820 A 6
+2910 A 6
+3000 A 6
+3090 A 6
+3180 A 6
+3270 A 6
+4200 LSTICK 0 32767 180

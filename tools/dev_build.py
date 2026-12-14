@@ -1,0 +1,95 @@
+"""Builds the game and the launcher into build/mrkb/ (tools/dev_build.sh, and the launcher's Update and Compile build).
+
+    toolchain/python/python.exe tools/dev_build.py [--full] [--progress]
+
+Without options only what changed is compiled. --full makes everything again from the dump in targets/: the C code
+(recomp/gen.py), then every object; a run that was stopped continues with the next --full. --progress prints every
+line of the build instead of the errors and the times.
+"""
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / 'build' / 'mrkb'
+LLVM = ROOT / 'toolchain' / 'llvm-mingw' / 'bin'
+NINJA = ROOT / 'toolchain' / 'bin' / 'ninja.exe'
+EXE = OUT / 'tacticbunnies.exe'
+LAUNCHER = OUT / 'TacticBunnies Launcher.exe'
+JOBS = os.environ.get('JOBS') or str(max(2, (os.cpu_count() or 4) - 2))
+full, progress = '--full' in sys.argv, '--progress' in sys.argv
+
+
+def run(log, what, *cmd):
+    """Runs one step with its output in the log; ends the build when it fails."""
+    if progress:
+        print('==', what, flush=True)
+    p = subprocess.Popen([str(c) for c in cmd], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                         encoding='utf-8', errors='replace')
+    tail = []
+    for line in p.stdout:
+        log.write(line)
+        tail = tail[-4:] + [line]
+        if progress or any(w in line for w in ('error:', 'undefined', 'duplicate', 'FAILED')) or \
+                line.startswith(('compile', 'link')):
+            print(line, end='', flush=True)
+    if p.wait():
+        sys.exit(('' if progress else ''.join(tail)) + f'build failed ({p.returncode}): {what}')
+
+
+def build(log):
+    py = sys.executable
+    part = ROOT / 'build' / 'full-build.part'   # the old objects are gone: a stopped --full goes on where it was
+    if full:
+        if not (ROOT / 'targets' / 'exefs' / 'main').is_file():
+            sys.exit('The game dump is not in targets/exefs.')
+        if not part.exists() or any(f.stat().st_mtime > part.stat().st_mtime for f in (ROOT / 'recomp').glob('*')):
+            run(log, 'Translating the game code from your dump', py, '-u', 'recomp/gen.py', '--exefs', 'targets/exefs',
+                '--out', 'generated/mrkb', '--version', 'mrkb', '--jobs', JOBS)
+        if not part.exists() and (OUT / 'build.ninja').is_file():
+            part.touch()
+            run(log, 'Removing the old objects', NINJA, '-f', 'build/mrkb/build.ninja', '-t', 'clean', '-r', 'cc_gen', 'cc_rt')
+    run(log, 'Compiling the game', py, '-u', 'tools/build_game.py', '--toolchain', 'toolchain/llvm-mingw', '--ninja',
+        NINJA, '--jobs', JOBS)
+    for f in ('ac_xlate.exe', 'ac_xlate.id', 'SDL3.dll', 'libopus-0.dll', 'libxess.dll', 'nvngx_dlss.dll', 'nvngx_dlssg.dll'):
+        src = ROOT / 'toolchain' / 'bin' / f
+        if src.is_file() and not (OUT / f).exists():
+            shutil.copy2(src, OUT / f)
+    inputs = [ROOT / 'launcher/launcher.cpp', *sorted((OUT / 'obj/runtime/third_party/imgui').glob('*.o'))]
+    if not LAUNCHER.exists() or any(f.stat().st_mtime > LAUNCHER.stat().st_mtime for f in inputs):
+        rc, new, old = ROOT / 'build/launcher.rc', OUT / 'launcher.new.exe', OUT / 'launcher.old.exe'
+        rc.write_text('1 ICON "runtime/tacticbunnies.ico"\n')
+        run(log, 'Compiling the launcher', LLVM / 'llvm-windres.exe', rc, 'build/launcher_rc.o')
+        run(log, 'Linking the launcher', LLVM / 'clang++.exe', '-std=c++20', '-O2', '-Wall', '-Wno-c23-extensions', '-mwindows',
+            '-static', '-Iruntime/third_party/imgui', '-Itoolchain/deps-mingw/include', *inputs, 'build/launcher_rc.o',
+            '-Ltoolchain/deps-mingw/lib', '-l:libSDL3.dll.a', '-o', new)
+        try:   # a running program can be renamed, not overwritten
+            old.unlink(missing_ok=True)
+            if LAUNCHER.exists():
+                LAUNCHER.rename(old)
+            new.rename(LAUNCHER)
+            old.unlink(missing_ok=True)
+        except PermissionError:
+            print('The launcher was rebuilt too: close it and open it again.')
+    # the Xbox and PlayStation button prompts, made from the player's own game
+    made, script = OUT / 'romfs-patches-playstation/manifest.tsv', ROOT / 'tools/make_prompts.py'
+    if not made.exists() or made.stat().st_mtime <= script.stat().st_mtime:
+        run(log, 'Making the button prompts', py, script, 'targets/romfs/romfs.bin', OUT / 'romfs-index.bin', OUT)
+    levels, script = OUT / 'levels.tsv', ROOT / 'tools/level_save.py'
+    if not levels.exists() or levels.stat().st_mtime <= script.stat().st_mtime:
+        run(log, 'Listing the levels', py, script, 'export', levels)
+    os.utime(EXE)   # the launcher compares the source files with it
+    if full:
+        part.unlink(missing_ok=True)
+
+
+if EXE.exists():
+    try:
+        open(EXE, 'r+b').close()
+    except PermissionError:
+        sys.exit('The game is running: close it first, then build again.')
+(ROOT / 'build' / 'logs').mkdir(parents=True, exist_ok=True)
+with open(ROOT / 'build' / 'logs' / 'build.log', 'w', encoding='utf-8') as f:
+    build(f)

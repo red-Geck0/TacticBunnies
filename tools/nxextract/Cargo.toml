@@ -1,0 +1,15 @@
+[package]
+name = "nxextract"
+version = "0.1.0"
+edition = "2021"
+description = "Extract ExeFS/RomFS from your own Switch dump (container/NCA code from Witch-Time, GPL-3.0)"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+aes = "0.9.2"
+lz4_flex = { version = "0.14.0", default-features = false, features = ["std", "safe-decode"] }
+sha2 = "0.11.1"
+
+[profile.release]
+opt-level = 3

@@ -1,0 +1,24 @@
+// The level selector (levels.c): the game's story units, and a start of the game at one of them.
+#pragma once
+#include <stdint.h>
+
+// The game keeps checkpoints in explorations only: uid is the one to stand in, event "1" at its start, "2" at its end (a
+// battle starts from the end of the exploration before it).
+typedef struct { const char *unit, *uid, *event, *region, *chapter, *label; } Level;
+int levels_count(void);                        // 0 without levels.tsv; the rows of a chapter follow each other
+const Level *levels_at(int i);                 // NULL out of range
+int levels_find(const char *unit);             // the index, -1 unknown
+int levels_print(const char *text);            // --levels: the names holding text (NULL: all)
+
+// AC_LEVEL=<unit> in the environment (--level, the menu's Levels tab): this start plays a copy of the player's save that
+// stands at the unit, under <profile>/levels (fs_host.c level_storage). The player's own save is only read.
+const Level *level_requested(void);            // NULL: a normal start
+void level_request(const char *unit);          // for the next start; NULL: the player's own save
+int level_has_save(const char *save_dir);      // the save has a slot to start from
+int level_apply(const char *save_dir);         // edits the copy; 1 on success
+int fs_level_ready(void);                      // level_has_save of the player's own save (fs_host.c)
+// The title screens press A until the game reads the slot's chapter.
+void level_boot_start(void);
+void level_boot_file(const char *path);        // a save file the game opened for reading
+int level_boot_press(uint64_t tick);           // 1: A is down at this 60 Hz tick
+int level_check(void);                         // --probe-cfg: the save edit on a sample; 1 ok

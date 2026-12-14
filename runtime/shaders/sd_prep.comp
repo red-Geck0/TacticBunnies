@@ -1,0 +1,12 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Lighting passes, step 1 (runtime/vk_ao.c): the view z at the trace's resolution.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(binding = 1) uniform sampler2D depth_tex;
+layout(binding = 9, r32f) uniform writeonly image2D z_out;
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, ivec2(f.size.zw)))) return;
+    imageStore(z_out, p, vec4(view_z(texelFetch(depth_tex, full_of(p), 0).r)));
+}

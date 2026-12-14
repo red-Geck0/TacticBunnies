@@ -1,0 +1,75 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+// Lighting passes, step 3 (runtime/vk_ao.c): the trace averaged over frames. Last frame's result is read where the
+// camera saw the same point; another depth there, or the picture's edge, starts over. What moves on its own is kept
+// near this frame's neighbourhood (its mean and spread), so it drags no shadow behind it.
+// hist: .rgb light, .a visibility. aux: .x the sun's visibility, .y the view z, .z the frames averaged.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(binding = 1) uniform sampler2D z_tex;
+layout(binding = 2) uniform sampler2D new_tex;
+layout(binding = 3) uniform sampler2D new_sun;
+layout(binding = 4) uniform sampler2D hist_tex;
+layout(binding = 5) uniform sampler2D aux_tex;
+layout(binding = 9, rgba16f) uniform writeonly image2D hist_out;
+layout(binding = 10, rgba16f) uniform writeonly image2D aux_out;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), dim = ivec2(f.size.zw);
+    if (any(greaterThanEqual(p, dim))) return;
+    float z = texelFetch(z_tex, p, 0).r;
+    vec4 c = texelFetch(new_tex, p, 0);
+    bool has_sun = f.sun_color.w > 0.5;
+    float sun = has_sun ? texelFetch(new_sun, p, 0).r : 1.0;
+    if (z == 0.0) {
+        imageStore(hist_out, p, vec4(0, 0, 0, 1));
+        imageStore(aux_out, p, vec4(1, 0, 0, 0));
+        return;
+    }
+    vec4 m1 = vec4(0), m2 = vec4(0);
+    float s1 = 0.0, s2 = 0.0, w = 0.0;
+    for (int y = -2; y <= 2; y++)
+        for (int x = -2; x <= 2; x++) {
+            ivec2 q = clamp(p + ivec2(x, y), ivec2(0), dim - 1);
+            float qz = texelFetch(z_tex, q, 0).r;
+            if (abs(qz - z) > 0.05 * abs(z)) continue;
+            vec4 v = texelFetch(new_tex, q, 0);
+            m1 += v, m2 += v * v, w += 1.0;
+            if (has_sun) {
+                float u = texelFetch(new_sun, q, 0).r;
+                s1 += u, s2 += u * u;
+            }
+        }
+    m1 /= w, m2 /= w, s1 /= w, s2 /= w;
+    vec4 dev = sqrt(max(m2 - m1 * m1, vec4(0)));
+    float sdev = sqrt(max(s2 - s1 * s1, 0.0));
+    vec3 P = view_pos((vec2(p) + 0.5) / vec2(dim), z);
+    float n = 0.0, hs = 0.0;
+    vec4 h = vec4(0);
+    if (f.misc.y > 0.5) {
+        vec4 pc = f.prev * vec4(P, 1);
+        vec2 pp = (vec2(pc.x, -pc.y) / pc.w * 0.5 + 0.5) * vec2(dim) - 0.5;
+        float want = (f.prev_view * vec4(P, 1)).z, sw = 0.0;
+        ivec2 b = ivec2(floor(pp));
+        vec2 fr = fract(pp);
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1), q = b + o;
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, dim))) continue;
+            vec4 a = texelFetch(aux_tex, q, 0);
+            if (a.z < 1.0 || abs(a.y - want) > 0.04 * abs(want)) continue;
+            float bw = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+            h += bw * texelFetch(hist_tex, q, 0), hs += bw * a.x, n += bw * a.z, sw += bw;
+        }
+        if (sw > 0.02) h /= sw, hs /= sw, n /= sw;
+        else n = 0.0;
+    }
+    n = min(n + 1.0, 24.0);
+    if (n > 1.0) {
+        h = clamp(h, m1 - 1.5 * dev - 0.02, m1 + 1.5 * dev + 0.02);
+        hs = clamp(hs, s1 - sdev - 0.02, s1 + sdev + 0.02);
+        c = mix(h, c, 1.0 / n);
+        sun = mix(hs, sun, 1.0 / min(n, 12.0));
+    }
+    imageStore(hist_out, p, c);
+    imageStore(aux_out, p, vec4(sun, z, n, 0));
+}

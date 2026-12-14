@@ -1,0 +1,503 @@
+# tacticbunnies.ini: settings for tacticbunnies.exe. Copy this file to tacticbunnies.ini next to tacticbunnies.exe and remove
+# the '#' of a line to change it. Each line shows the default; on a Steam Deck the device profile ([display]) changes
+# a few of them. An AC_* environment variable of the same name (AC_FPS for fps) overrides the file. Keys are case-insensitive;
+# '#' and ';' start a comment; [sections] only group lines.
+#
+# This file comes from the Astral Chain Recomp, the base of this port. These of its settings do nothing in Kingdom Battle
+# (yet): fov, draw_distance, aspect = wide, hud, contact_shadows, pcss, shadow_res, shadow_range, stick_sens,
+# save_pages, dlc, upscaling = fsr4, frame_generation_method = fsr3.
+
+[frame rate]
+# Frame rate: the game runs at 30 on the Switch; 60 (the default) draws twice the frames at the same game speed. Changes
+# while the game runs take effect at once.
+# fps = 60
+# Above 60 FPS (with fps = 60): 90, 120, 144, 165, 240 or uncapped, at the same game speed; loading screens stay at 60.
+# fps_unlock = off
+# Real-time frame step: game speed follows the clock instead of the frame count.
+# realtime = 1
+# Cloth simulation on the real-time clock. Needs realtime = 1.
+# cloth_realtime = 1
+# Fix for physics that bounce at high frame rates.
+# highfps_fix = 1
+
+[performance]
+# The keys of this section and of [diagnostics] are for testing and troubleshooting, and take effect at the next start.
+# The Advanced tab of the settings menu (F1) shows all of them except zstd_native, zstd_check, host_libc and hostfn_direct.
+
+# Scheduling.
+# A thread waiting for a virtual core interrupts the owner when it runs game code: 1 = on, 2 = priority inheritance
+# without the interrupt, 0 = off (the old scheduling).
+# async_preempt = 1
+# Replay NVN submissions on their own thread, at most one frame behind the game (1 = on). Adds up to a frame of latency.
+# replay_async = 0
+# EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
+# of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
+# usually at start (#212). Keep 0 to play.
+# free_cores = 0
+# Windows timer resolution of 1 ms for steadier frame pacing (0 = the Windows default).
+# timer_1ms = 1
+# Linux: keeps the CPU at full speed for the game. auto holds the system's performance power profile while the game
+# runs (power-profiles-daemon or tuned-ppd; given back at exit), asks the kernel for full speed for the game's threads
+# (utilization clamp) and, where the processor still picks its frequency itself (intel_pstate and amd-pstate
+# "powersave", ondemand), lets waiting threads poll up to 1 ms before they sleep so their cores stay awake.
+# 1 = poll whatever the governor, 0 = all of it off (lower CPU use and power; lower and uneven frame rate where the
+# cores then stay at a low frequency). Off by default on the Steam Deck, whose CPU and GPU share one power limit.
+# cpu_boost = auto
+# The game's memset, memmove, memcmp, strlen, strcmp and strncmp run as host code (0 = as the game's own code).
+# host_libc = 1
+# The game's calls into host functions jump straight to the function (0 = through a common entry first, as before).
+# hostfn_direct = 1
+
+# Shaders and pipelines.
+# Draws whose pipeline is still building: default waits on a reserved worker; draw is the previous scheduling.
+# pipe_wait = default
+# Which draws are dropped instead of waiting for their pipeline: strict (only draws into per-frame passes), any (also
+# draws into passes whose target the previous frame rendered) or fullscreen (those and full-screen draws).
+# pipe_skip = fullscreen
+# Build shader stage libraries in the background ahead of time, and the threads for it (1 to 16; default: a quarter of
+# the CPU threads).
+# lib_prebuild = 1
+# lib_prebuild_threads = 4
+# Recorded graphics variants whose stage libraries are kept from the boot prebuild (0 to 4096; default: 1024, 512 on
+# Steam Deck): each kept library costs process memory but never rebuilds, even with a cold driver cache.
+# lib_prebuild_keep = 1024
+# Build known pipelines ahead of time.
+# pipe_prebuild = 1
+# Threads that translate known shaders at start (1 to 64; default: half the CPU threads, at most 16).
+# prewarm_xlate = 8
+# Vulkan graphics pipeline library, 0 or 1. Default: on, except on AMD's driver for RDNA 1 and 2 (RX 5000 and 6000).
+# gpl = 1
+
+# Textures and memory.
+# ASTC texture decoding: native (the GPU's own ASTC support), gpu (a compute shader), cpu, or auto (native when the GPU
+# has it, gpu otherwise).
+# astc = auto
+# With the GPU decoder: 0 keeps the decoded ASTC textures as RGBA8, the textures' full quality. bc1 re-encodes them
+# to BC1 when the alpha scan proves them opaque and to BC3 otherwise — together an eighth to a quarter of the video
+# memory, at the cost of blockier gradients and normal maps that lose precision. 1 forces BC3 for every texture.
+# auto: 0 on a discrete GPU with 6 GB of video memory or more, bc1 below it and on integrated GPUs.
+# astc_bc = auto
+# ASTC textures whose larger side is at least this many texels are made without their largest level (level 0):
+# three quarters less memory each, and at 1280x800 the level is seldom drawn. 0 (the default) keeps every level;
+# the Steam Deck profile sets 1024 (about 200 MiB less in play on a save, the picture alike). 0, 1024 or 2048.
+# tex_mip_skip = 0
+# Texture images kept in video memory, in MiB; past it the least recently used are dropped and uploaded again when
+# the game binds them. Empty or 0: an eighth of the device budget, at least 512 MiB and at most 2 GiB, or half of it,
+# at most 8 GiB, when the decoded ASTC textures stay RGBA8; -1: no budget.
+# tex_cache_mb =
+# Game memory shared with the GPU: auto (mirror on a discrete GPU, import on an integrated one), import (host memory
+# imported into Vulkan), mirror (pools used as buffers get a copy in video memory) or verify (mirror plus a check of
+# every copy; slow).
+# memory = auto
+# A new texture created over a live texture's memory starts with that content instead of empty.
+# tex_alias = 1
+# Host zstd decoder in place of the game's (0 = the game's), and a check that decodes every call both ways and logs
+# the differences (1 = on; slow).
+# zstd_native = 1
+# zstd_check = 0
+
+# Render fixes.
+# Wait for the game to finish rewriting level-of-detail data before the GPU reads it: stops objects flashing in the
+# wrong place and a flat far field for a frame.
+# lod_guard = 1
+# Fill the driver-reserved constant bank c0 (storage sizes, dispatch size, point size, base instance) instead of zeros.
+# fix_c0 = 1
+# New GPU memory pools start zero-filled, as Switch memory does.
+# fix_zero = 1
+# Optimisations, 0 turns each off: skip bindings that did not change, remember shader lookups, reuse the previous
+# draw's pipeline when its state repeats, remember texture descriptors between draws, update descriptors in bulk,
+# skip push constants that did not change.
+# bind_skip = 1
+# shader_memo = 1
+# pipe_memo = 1
+# tex_memo = 1
+# desc_template = 1
+# push_skip = 1
+# Submit GPU work in parts every N draws between passes so the GPU starts earlier (0 to 1000; 0 = off), each part at
+# least split_us microseconds long (0 to 20000).
+# split_draws = 64
+# split_us = 1000
+
+# Vulkan.
+# Vulkan validation layer: checks every call and slows the game down a lot. Needs the layer installed (Vulkan SDK).
+# vk_validation = 0
+# A thread of its own makes the Vulkan calls of each frame, 0 or 1. Default: on, except on AMD GPUs.
+# vk_recorder = 1
+# Dynamic vertex input, 0 or 1. Default: on, except on Intel's older integrated GPU drivers (Vulkan 1.3.215 and older).
+# vk_dyn_vertex = 1
+# Dynamic alpha to coverage, 0 or 1. Default: on, except on AMD's driver for RDNA 2 and older (RX 400 to RX 6000),
+# which applies alpha to coverage while the dynamic state says off and draws the characters black.
+# vk_dyn_a2c = 1
+# Pin the shader subgroup size to 32 when the GPU allows it.
+# vk_subgroup_pin = 1
+
+[display]
+# Device profile: auto (the Steam Deck when this is one: SteamDeck=1, which Steam sets, or Valve's Jupiter / Galileo
+# board), desktop or deck. On a Steam Deck the keys this file does not set default to fullscreen = 1,
+# window_size = 1280x800, output_res = 1280x720 (shown on the 1280x800 screen with bars of 40 rows above and below;
+# set output_res = 1920x1080 here or in the menu for a docked Deck on a 1080p display), render_scale = game, vk_present = fifo,
+# operation_mode = handheld, astc_bc = bc1, tex_cache_mb = 512, tex_vram_pressure = 70, aniso = game,
+# shadow_res = 512, shadow_scale = 1, shadow_range = 100, contact_shadows = 0, pcss = 0, draw_distance = 100. Read at
+# start.
+# device_profile = auto
+# Written by the game on a Steam Deck, not a setting: up to 1.7.1 a Deck rendered 1920x1080, and the first start of a
+# later version removes an output_res line here that renders 1920x1080 (1920x1080 itself, or a size the game does not
+# take, such as 1280x800), so the Deck's 1280x720 applies; other sizes stay. deck_res_migrated = 1 records that this
+# ran, so a 1920x1080 picked afterwards (a docked Deck) is kept. Never written off the Deck.
+# deck_res_migrated = 1
+# Presentation mode: mailbox (default when the driver offers it, vsync otherwise), fifo (vsync) or immediate.
+# vk_present = mailbox
+# Low latency: off (default), on or boost. The game starts each frame as late as it can still be shown on time, so
+# the picture answers the controls sooner: with NVIDIA Reflex (VK_NV_low_latency2) when the driver offers it, else AMD
+# Anti-Lag 2 (VK_AMD_anti_lag; on Linux from Mesa 26.3), else the port's own timing, which measures how long the
+# last frames took and sleeps the rest. Measured with the latter on an Intel Arc 140T: from the pad read to the
+# present, 33 ms down to about 23 ms at 60 fps, 67 ms down to about 33 ms at 30 fps, with no more dropped frames.
+# boost: with Reflex the GPU also keeps its clocks up; otherwise a smaller safety margin (shorter waits, a dropped
+# frame now and then). The menu shows which one runs. Read at start. frame_generation set at start turns NVIDIA Reflex
+# on with it whatever this says.
+# low_latency = off
+# Window client area in screen pixels (640x360 to 7680x4320), and borderless fullscreen (on by default). Windows
+# display scaling does not apply: at 150% scale, 1920x1080 covers the area 1280x720 covers at 100%. F11 switches
+# fullscreen and saves it here. Changes while the game runs take effect at once.
+# window_size = 1920x1080
+# fullscreen = 1
+# 1, the default: the game keeps running while you are in another window; the keyboard stays quiet until the window is
+# in front again. 0: it pauses while its window is out of focus, as it does on the Switch when Home is pressed:
+# picture, sound, vibration and game time stand still and go on when the window is back. The pause waits for a save
+# being written.
+# Takes effect at once.
+# assume_focus = 1
+# Written by the game, not a setting: up to 1.21.0 assume_focus = 0 paused nothing, and the first start of a later
+# version removes such a line here once, so the default, 1, applies. assume_focus_migrated = 1 records that this ran,
+# so a 0 picked afterwards (here or in the menu) is kept.
+# assume_focus_migrated = 1
+# 1, the default: the game pauses while its settings menu (F1, or Minus + Plus) is open: picture, sound and game time
+# stand still and go on when it closes. The pause waits for a save being written. A setting whose effect the game
+# draws (upscaling, ambient occlusion, the HUD) then shows when the menu closes. 0: the game keeps running behind the
+# menu. Takes effect at once.
+# menu_pause = 1
+# 1, the default: the game draws its HUD. 0: the HUD of play (the gauges, the map, the prompts, the markers) is not
+# drawn; the menus stay. F12 switches it in game and saves it here, as does the menu's Game tab.
+# hud = 1
+# Performance overlay in the top right corner: off, fps, or full (frame rate, mean and longest frame time). F10
+# cycles the modes in game, as does holding L + R and then pressing Minus + Plus on a controller (both stick clicks are
+# left to the game: they trigger Fusion).
+# perf_overlay = off
+# Which GPU to use: its index in the log, or part of its name. Default: the first discrete GPU with Vulkan 1.3.
+# gpu_index = 0
+# gpu_name = NVIDIA
+# Game resolution: the size the game draws its picture and interface in, its render targets and effects included, as
+# <width>x<height>: 1920x1080 by default (1280x720 on a Steam Deck), any 16:9 size of 32n x 18n from 1280x720 (for weak GPUs) up to 3840x2160, the
+# most the application pool leaves room for (1600x900, 2560x1440 and 3200x1800 among them); another size keeps
+# 1920x1080, as other shapes and sizes off that grid lose the GPU device. Above 1920x1080's pixel count the game's
+# render-target budget grows with the pixels (310 MiB up to 1920x1080, 545 MiB at 2560x1440, 1100 MiB at 3840x2160) and
+# the application pool with it. It replaces the former ssaa setting, which enlarged the
+# game's 1080p render targets from outside the game; an ssaa = 1440p or 2160p line is read as output_res = 2560x1440 or
+# 3840x2160. auto takes the largest of 1280x720 and 1920x1080 the screen holds (the window, when not fullscreen), and
+# while an upscaler runs from the start also 2560x1440 and 3840x2160, so the upscaler writes the screen's size and the
+# window only copies the picture; on a GPU with 4.5 GB of video memory or less it stops at 2560x1440. Read at start.
+# output_res = 1920x1080
+# Scaling to the window when it is larger than the game resolution: fsr (AMD FSR 1) or bilinear, and FSR's sharpening
+# from 0 (off) to 100. With fsr, a scene an upscaler enlarged is sharpened before the HUD is drawn when the window shows
+# the picture at its own size (except with HDR output), so the HUD stays as the game drew it. Changes while the game
+# runs take effect at once.
+# upscaler = fsr
+# sharpness = 80
+# Picture shape when the window's shape differs from the game resolution's (a 16:9 picture in a 21:9 fullscreen
+# window): wide, the default, widens the camera's view so the game fills a window wider than 16:9 (21:9, 32:9, up to
+# 48:9) or taller (16:10, down to 4:3): the game still renders at the game resolution, more of the world shows at the
+# sides (above and below in a taller window), the HUD goes to the screen's edges, menus keep their shape in the middle
+# and full-screen movies stay 16:9 between black bars; in a 16:9 window it is the same as fit. fit keeps the game's
+# 16:9 picture, with black bars at the sides or above and below; stretch fills the window with it. The menu's Picture
+# shape row offers wide (Fill the screen) and fit (16:9 (original)); stretch is set here only. Changes while the game
+# runs take effect at once.
+# aspect = wide
+# Written by the game, not a setting: up to 1.11.0 the picture's shape was fit or stretch, and the first start of a
+# later version removes such an aspect line here once, so the default, wide, applies. aspect_migrated = 1 records that
+# this ran, so fit or stretch picked afterwards is kept.
+# aspect_migrated = 1
+# Field of view, in percent of the game's own: 70 to 140, 100 (the default) leaves the camera as it is. Higher shows
+# more of the world around Link. Game version 1.4.3 only. Changes while the game runs take effect at once.
+# fov = 100
+# Draw distance, in percent: 100 (the default, the game's own) to 400. Higher keeps the detailed model of objects, and
+# small objects themselves, visible from further away, so fewer of them pop in, and draws more. It divides the game's
+# level-of-detail thresholds, so 200 is not twice the distance in metres. Takes effect on what the game loads after a
+# change, at the next loading screen. 100 on a Steam Deck.
+# draw_distance = 100
+# Anisotropic filtering of surface textures: auto (the default: 16x at output_res = 2560x1440, twice the game's level
+# at 3840x2160, as emulators do at 2x, the game's level at 1920x1080 and below), game (the level the game asks for, as on the
+# Switch, which is 1: none) or 2, 4, 8, 16. Keeps ground, roads and walls seen at a shallow
+# angle sharp into the distance. Only filtered, mipmapped textures that tile are raised; shadow maps, data maps and
+# screen-sized buffers keep the game's setting. Read at start.
+# aniso = auto
+# Colour adjustment of the picture, HUD included, before it is scaled to the window: brightness (-30 to 30, added in %),
+# contrast and saturation (70 to 150 and 50 to 200 %), gamma (0.8 to 1.2, below 1 brightens dark tones). At 0, 100,
+# 100 and 1 nothing runs. color_preset is the menu's profile (default, vivid, clarity, custom), which sets the four.
+# Changes while the game runs take effect at once.
+# color_preset = default
+# color_brightness = 0
+# color_contrast = 100
+# color_saturation = 100
+# color_gamma = 1
+# Sun shadow map size: game (the game's own, which changes with the view and drops to about 400 near the ground, so
+# leaf shadows look blocky and jump) or a fixed 512, 768, 1024, 1536 or 2048. Above 960 the texture heap grows with it.
+# Read at start.
+# shadow_res = game
+
+# Shadow map resolution: the game's sun shadow maps are 768x768 and 1536x1536, four cascades each; 2 to 4 draws them that
+# many times larger on each side, for sharper shadow edges. 1 = the game's, the default. Video memory: about 180 MiB more
+# at 2, 400 MiB at 3, 720 MiB at 4. Read at start.
+# shadow_scale = 1
+# Sun shadow cascade range in percent of the game's (its cascades end at 20, 40, 80 and 160 m), 50 to 400: higher moves
+# the steps where shadows turn softer further away, and spreads the shadow map over more ground. Read at start.
+# shadow_range = 100
+# Screen-space contact shadows, strength in percent (0 = off): after the game lights its scene, each pixel traces a
+# short way toward the sun through the depth buffer and darkens where something close blocks it, adding the small
+# shadows at feet, under stones and in grass that the shadow maps miss. Read at start.
+# contact_shadows = 0
+# Soft sun shadows (PCSS), percent of the default penumbra width (0 to 200; 0 = the game's own four-tap filter): sharp
+# where an object meets the ground and softer the further its shadow falls. Done in the translated shaders (translator
+# patch 0010), so the shader cache is rebuilt once after an update. Read at start.
+# pcss = 0
+# Ambient occlusion: off (the default: the game's own, coarser one), low, high or gi. It darkens creases, corners and the
+# ground under characters and objects, where little of the surrounding light reaches. It is computed at half resolution
+# and takes the place of the game's in its own lighting. high searches more directions than low. gi runs it as high and
+# adds the light nearby surfaces on screen send back to each other: a lit wall or floor brightens and tints what faces
+# it. Changes while the game runs take effect at once.
+# ao = off
+# Ray tracing, on a GPU and driver with ray queries: off (the default), shadows (the sun's shadows follow rays instead of
+# the shadow maps: exact at the feet of things, softer further away; leaves and other surfaces with holes in their
+# texture keep the game's) or full (also the ambient occlusion and the bounced light, in place of ao). About 1.4 ms of GPU
+# time a frame on an NVIDIA RTX 5070 Ti, at 1920x1080 and at 3840x2160. Read at start.
+# rt = off
+
+# The 3D scene's temporal upscaler, in place of the game's anti-aliasing: off (the default), auto (DLSS where it can
+# run, FSR 3 elsewhere), dlss (NVIDIA DLSS: NVIDIA RTX GPUs, with nvngx_dlss.dll from NVIDIA's DLSS SDK next to
+# tacticbunnies.exe; on Linux the SDK's libnvidia-ngx-dlss.so.<version> next to astralchain, run through the NVIDIA
+# driver's libnvidia-ngx.so.1), xess (Intel XeSS: most GPUs of the last years, with libxess.dll next to tacticbunnies.exe, which the
+# installer puts there, and the Microsoft Visual C++ runtime), fsr3 (AMD FSR 3: any GPU, built in) or fsr4 (AMD FSR 4,
+# the machine-learning upscaler: AMD Radeon RX 6000 series or newer, and Ryzen processors with RDNA 2 or newer
+# graphics; the installer puts AMD's amd_fidelityfx_loader_vk.dll and amd_fidelityfx_upscaler_vk.dll next to
+# tacticbunnies.exe, on Linux with libffx_vk_linux.so, which runs them there, and the menu offers it on those GPUs only;
+# AMD's library picks the model for the GPU, the full network on a Radeon RX 7000 or 9000, FSR 4 Lite on integrated
+# graphics; where FSR 4 cannot run, a file of it missing or a GPU AMD's library does not take, the log and the menu
+# say why and FSR 3 runs in its place). xess is Windows only. They give smoother edges and less shimmer, for
+# some GPU time at the native mode (XeSS and FSR 3 about 5 to 6 ms a frame at 2560x1440 on an Arc 140T); FSR 4's time
+# follows the size it writes (a Ryzen Z1 Extreme's Radeon 780M: a whole frame takes about 10 ms of GPU time with FSR 4
+# Lite writing 1920x1080 and 31 ms writing 3840x2160, each from a scene a third to a half that size); the HUD is not
+# touched. Changes take effect at once between the upscalers that came up at start: dlss and auto load NGX at start,
+# xess libxess.dll, fsr4 AMD's library, so choosing one later waits for a restart.
+# upscaling = off
+# The upscaler's mode: native (the 3D scene at the game resolution: DLAA under DLSS, Native AA under XeSS and FSR),
+# quality, balanced, performance or ultra_performance (the scene at about 67, 58, 50 or 33 % of the game resolution, on
+# the sizes the game takes, at least 640x360 and in handheld at most 1280x720; the upscaler brings it to the game
+# resolution and texture filtering is sharpened to match: more frames per second). Read at start. When the chosen
+# upscaler cannot run here, the scene keeps the game's size; when it fails during play with a smaller scene, the first
+# upscaler that can (FSR 3 at worst) takes over until a restart. With output_res = auto an upscaler from the start also
+# raises the game resolution to the screen's.
+# upscaling_quality = native
+# The game's own anti-aliasing, for when no upscaler runs: smaa (the default, the Steam Deck too) or off.
+# anti_aliasing = smaa
+# Up to 1.10.1 one setting, anti_aliasing = smaa | dlaa | xess | fsr3, chose the scene's anti-aliasing (and before it
+# dlaa = 1 / xess = 1): dlaa, xess and fsr3 are read as upscaling = dlss, xess or fsr3 with upscaling_quality = native,
+# the same picture as before, and saved so. The old dlss line is no longer read.
+# Frame generation: frames made between the game's own, for a smoother picture; the game keeps its frame rate (fps)
+# and its timing. off (the default), 2x (one frame between two of the game's), 3x or 4x (two or three: NVIDIA DLSS on
+# the RTX 50 series), or auto (as many as the display's refresh rate holds: 4x at 60 fps on a 240 Hz display). Needs a
+# temporal upscaler running (upscaling, in any mode): its motion vectors and depth are what frame generation follows.
+# The game's frames are shown a little later, behind the generated ones (8.3 ms at 60 fps with 2x, 12.5 ms with 4x);
+# on an NVIDIA card NVIDIA Reflex runs with frame generation whatever low_latency says, to keep the rest of the delay
+# down. Works with HDR output too; full-screen movies are shown without generated frames. With V-Sync on, a
+# multiplier above what the display shows is lowered to fit (4x at 60 fps on a 144 Hz display runs as 2x). On an
+# NVIDIA card, Reflex (and NGX for DLSS) are set up at start when it is on: switching it on later waits for a restart
+# (the menu offers one); between its values it changes at once. The performance overlay then shows the pictures shown
+# per second, with the game's own and the multiplier ("120 fps (60 x2 FG)").
+# frame_generation = off
+# How the frames between are made: auto (the default: NVIDIA DLSS where it runs, else AMD FSR 3), dlss or fsr3.
+# - dlss: NVIDIA DLSS Frame Generation, up to 4x; needs an NVIDIA RTX 40 or newer GPU and nvngx_dlssg.dll 310.4.0 or
+#   newer from NVIDIA's DLSS SDK next to tacticbunnies.exe (the older copy some drivers carry is refused: the log says
+#   so; on Linux the SDK's libnvidia-ngx-dlssg.so.<version> next to astralchain).
+# - fsr3: AMD FSR 3.1.4 frame generation, 2x, built in: most recent GPUs (AMD, NVIDIA, Intel). It costs the GPU more
+#   than DLSS's: about 9 ms per frame made at 2560x1440 on an Intel Arc 140T, so on a small GPU the game's own frame
+#   rate drops with it (57 to 50 fps there); a lower output_res makes it cheaper.
+# A method that fails is turned off for the run; auto then goes on with the other one. Changes apply at once.
+# frame_generation_method = auto
+
+# HDR output: hdr = 1 sends the picture as HDR10 (needs HDR on in Windows, "Use HDR", or a Wayland compositor with
+# colour management; without it the picture stays SDR). The game's tonemap keeps highlights up to hdr_peak_nits (your
+# display's peak); hdr_game_nits is the picture's white (paper white, 203 is the HDR reference) and hdr_ui_nits the
+# HUD's and the menu's. hdr is read at start, the nits at once. The colour profile above is for SDR only.
+# hdr = 0
+# hdr_peak_nits = 1000
+# hdr_game_nits = 203
+# hdr_ui_nits = 203
+# Highlight hue correction in percent (0 to 100): bright colours such as fire turn towards white as in the game's SDR
+# picture, matching the light they cast; 0 keeps them fully saturated. Changes take effect at once.
+# hdr_hue = 80
+
+[language]
+# Language: a Windows locale such as de-DE, or a Switch code (en-US, ja, zh-Hant, ...). Default: the Windows locale.
+# locale = en-US
+# lang = en-US
+# System mode reported to the game: docked or handheld (handheld by default on a Steam Deck).
+# operation_mode = docked
+# Language of the settings menu and the overlay: any tag with a lang/<tag>.mo catalog that has menu text. English is
+# built in; `pt` uses the `pt-BR` catalog. Default: the Windows display language, English if it has no menu catalog.
+# menu_lang = en
+# Folder with the compiled UI catalogs (lang/*.mo). Default: lang beside tacticbunnies.exe, then lang in the working
+# folder. Adding a compiled catalog needs no rebuild; restart the game to pick it up.
+# lang_dir = /path/to/lang
+
+[audio]
+# none mixes without opening an audio device.
+# audio = default
+# Audio the output queues before it starts, in ms (0 to 500).
+# audio_prefill_ms = 20
+# Volume in percent (0 to 100), on top of the game's own. Changes while the game runs take effect at once.
+# volume = 100
+# What the game mixes: auto (the default), stereo, or 5.1 (front left and right, centre, LFE, two surrounds). 5.1 needs
+# an output that takes it: a 5.1 or 7.1 output, or on Windows a headset with spatial sound on (Windows Sonic for
+# Headphones, Dolby Atmos for Headphones, DTS Headphone:X: the device's properties in the Windows sound settings).
+# Elsewhere the 5.1 mix is folded down to stereo. auto picks 5.1 when the default output runs 6 channels or more, or has
+# a spatial sound format on, and stereo otherwise; a stereo output that merely accepts a 6 channel stream stays stereo,
+# since Windows would fold the 5.1 down there. The settings menu shows what the output takes. Read at start.
+# audio_output = auto
+# The 5.1 mix. Changes while the game runs take effect at once. The menu's preset writes the gains below: balanced,
+# voices (clearer dialogue), immersive (stronger surrounds, bass to the subwoofer), or custom once a gain is moved.
+# audio_mix_preset = balanced
+# Gain of each speaker in dB (-12 to 6). The centre carries the voices and interface sounds; -2 keeps them near their
+# level in stereo.
+# audio_front_left = 0
+# audio_front_right = 0
+# audio_center = -2
+# audio_surround_left = 0
+# audio_surround_right = 0
+# audio_subwoofer = 0
+# The game sends nothing to the subwoofer (LFE). 1 sends it the bass (below 120 Hz) of the five other speakers, 10 dB
+# down as a receiver expects of the LFE channel.
+# audio_bass = 0
+
+[input]
+# Gamepad motion controls (0 = off) and vibration (0 = off).
+# motion = 1
+# rumble = 1
+# Rumble strength in percent (0 to 300; 0 = off) and the exponent on the amplitude (0.2 to 1.5; lower = weak pulses
+# stronger, 1 = linear). rumble_triggers = 1 also drives the impulse triggers of an Xbox pad.
+# rumble_strength = 130
+# rumble_curve = 0.6
+# rumble_triggers = 0
+# Which gamepad button is Switch A: nintendo (by position: east A, south B, west Y, north X), xbox (south A, east B,
+# west X, north Y, as an Xbox pad labels them), playstation (south A, east B as labelled with cross and circle, west
+# Y, north X by position for square and triangle, to match the PlayStation button mod) or auto (playstation for a
+# PlayStation pad, nintendo for a pad with Nintendo labels, xbox for the others). A loaded Xbox or PlayStation
+# prompts mod forces its layout whatever this names. The bind_ lines below apply on top. Changes while the game runs
+# take effect at once.
+# 0.1.9's xbox_prompts is read as nintendo with prompts = xbox.
+# pad_layout = auto
+# The buttons the game's prompts show: auto (the controller in use: the Xbox or PlayStation mod when built, else
+# Nintendo), nintendo (the game's own), xbox or playstation (the controller button mods, drawn into the game's UI
+# archive by the setup or tools\make_prompts_folders.py: romfs-patches-xbox and romfs-patches-playstation next to the
+# exe). Each mod is drawn for one layout (a loaded mod forces it: Xbox for the Xbox mod, PlayStation for the
+# PlayStation mod). Both cover every game language. Read at start: changing it needs a restart, which the Controls
+# tab offers.
+# prompts = auto
+# Gamepad stick dead zone in percent of full deflection (0 to 50). Raise it for a stick that drifts: inside the circle
+# the stick reads centred, and the rest of its travel is scaled to start there.
+# stick_deadzone = 8
+# Right-stick camera speed (0.1 to 3): multiplies the game's own camera turn rates, top speed included, at each of the
+# five camera sensitivities in the game's Options. Keys bound to the right stick follow it; the mouse keeps mouse_sens.
+# Read at start.
+# stick_sens = 1
+# The dead zone of one stick, in place of stick_deadzone for that stick (0 to 50; unset = stick_deadzone). The Controls
+# tab shows each stick's deflection now, so a drifting stick's resting value can be read off.
+# lstick_deadzone = 8
+# rstick_deadzone = 8
+# How far a gamepad trigger (ZL, ZR) must be pulled before the game sees it pressed, in percent of its travel (0 to 95;
+# 0 = the slightest pull). The Switch's ZL and ZR are buttons, so a low value keeps the triggers as quick; raise it for
+# a worn trigger that does not rest at 0. The Controls tab shows both triggers' travel now. 1.21.1 and earlier used 50.
+# trigger_threshold = 5
+# Mouse camera sensitivity (0 to 10; 0 = no mouse camera and no cursor capture).
+# mouse_sens = 1
+# The keyboard's sticks are all or nothing, so the game only sees a full tilt from them; while this key is held the
+# keyboard-driven stick values shrink and the keyboard can walk instead of run. Key names as in the bind_ lines below,
+# none turns it off. 0.2 to 0.9, the default holds for anything else. Only the keyboard is scaled: the mouse camera and
+# the gamepad are unchanged. The Controls tab sets both. The default stops just above half because a keyboard sample of
+# 32767 times 0.5 is one short of the 16384 the game's stick-direction bits need, and below that the keyboard stick
+# reads as a partial tilt only.
+# walk_key = lshift
+# walk_scale = 0.51
+# Write the input of this run to a file that replays as a script (docs/controls.md, "Scripted input"). Default: off.
+# input_record = input.txt
+# Remap buttons: the Controls tab of the settings menu (F1) writes these lines. One line per Switch button or stick
+# direction: bind_<A B X Y L R ZL ZR PLUS MINUS LEFT UP RIGHT DOWN LCLICK RCLICK> or bind_<LSTICK RSTICK>_<LEFT UP RIGHT
+# DOWN> = comma separated pad:<name> and key:<name> entries, key:default / pad:default for that part's defaults, or none.
+# A line replaces that button's defaults (pad and keyboard); buttons without a line keep them. Stick directions take keys
+# only. Invalid entries are logged and skipped. Changes while the game runs take effect at once.
+#   pad names: south east west north l r zl zr start back lstick rstick dpad_left dpad_up dpad_right dpad_down
+#   lpaddle1 rpaddle1 lpaddle2 rpaddle2 (the back buttons of an Xbox Elite, DualSense Edge or Steam Controller)
+#   key names: a-z 0-9 f2-f7 f9 f12 num0-num9 space tab enter backspace lshift rshift lctrl rctrl lalt capslock insert
+#   delete home end pageup pagedown up down left right num_add num_sub num_mul num_div num_decimal minus equals
+#   lbracket rbracket semicolon apostrophe comma period slash backslash grave mouse_l mouse_r mouse_m mouse_x1 mouse_x2
+# Defaults (pad_layout = nintendo): A = pad:east, key:E. B = pad:south, key:lshift. X = pad:north, key:space.
+# Y = pad:west, key:mouse_l. A pad that reports A/B and X/Y swapped (some GuliKit models): set pad_layout = xbox, or
+# swap them back here (keyboard keys stay):
+# bind_A = pad:south, key:E
+# bind_B = pad:east, key:lshift
+# bind_X = pad:west, key:space
+# bind_Y = pad:north, key:mouse_l
+
+[mods]
+# Folder with the player's mods, one subfolder per mod (<name>/romfs, <name>/exefs, <name>/cheats). Default: mods next
+# to tacticbunnies.exe.
+# mods_dir =
+# Load order, top first, names separated by |. The in-game menu (Mods) writes it; a mod not listed goes to the bottom.
+# mods_order =
+# Mods switched off, names separated by |.
+# mods_disabled =
+# auto: when an enabled mod has cheats that change the game's code and the game was built without them, the game starts
+# the setup's rebuild at start (a few minutes) and starts again after it. off: the game starts with the code it has.
+# A rebuild that failed or was cancelled is not started again for the same cheats. Default: auto.
+# mods_rebuild = auto
+# Load DLC (the Mods tab's "Load DLC"): 1 reads the DLC folders in dlc next to tacticbunnies.exe (dlc/<name>/dlc.xml,
+# docs/dlc.md and dlc/README.md): trainings, texts and tutorial windows written as XML, which the game builds at start
+# into its archives from your own game files and keeps in the profile's dlc folder. 0 reads none and runs the game as it
+# is. Takes effect at the next start. Default: 0.
+# dlc = 0
+
+[saves]
+# Save pages (the Game tab's "Save pages", docs/save-pages.md): above 1, the game's own LOAD DATA and SAVE screens show
+# one page of its save slots at a time, and each page keeps its own slots (DATA SLOT A and B; the settings, photos and
+# other data of GameData.dat stay shared, as the game shares them between its slots). Page Up / Page Down, Minus held
+# with L or R, or the Game tab's "Save page" row switch pages on the title screen, before a game is loaded or saved;
+# the LOAD DATA screen shows the new page the next time it opens. The other pages' slot files are kept in the profile's
+# save-pages folder. 1 keeps the game's slots as they are (the page in the save then stays the one last switched to).
+# Read live. Default: 1.
+# save_pages = 1
+
+[files]
+# Developer overlay: a folder with RomFS files and a manifest.tsv (tools/make_romfs_patches.py format). Players put
+# their mods into the mods folder instead ([mods]). Default: none.
+# romfs_mods =
+# Folder with the Switch shared fonts (BFTTF files, tools/extract_fonts.py output), for Chinese and Korean text.
+# Default: shared-fonts next to tacticbunnies.exe. AC_SHARED_FONTS overrides it.
+# shared_fonts =
+
+[cheats]
+# One line per cheat of the mods' cheat files, mods\<mod>\cheats\<build id>.txt (docs/cheats.md); the menu has no tab
+# for them yet. cheat_<hash> = 1 switches a cheat on, the hash being FNV-1a 32 of "<mod folder>/<cheat name>".
+# Default: every cheat off.
+# cheat_0123abcd = 1
+
+[diagnostics]
+# Extra lines in the log, comma separated: svc, host, ipc, fs, gfx, perf, sched, audio, present or all. The menu's
+# Performance log sets perf (frame timings). Default: none.
+# trace = perf
+# Flight recorder: keeps the last frames and saves them to a flight folder next to the folder of tacticbunnies.exe when a frame
+# takes longer than flight_spike_ms (0 to 60000).
+# flight = 0
+# flight_spike_ms = 100
+# Largest render target (bytes, 0 to 1073741824) that goes back to its game memory when the game waits for a GPU fence.
+# A game that reads a larger target without invalidating it sees stale bytes at the default. With trace = gfx the log
+# names each dirty target over the limit that stays on the GPU ("fence write-back skipped-for-size") and each one over
+# 65536 bytes that went back ("over-default"). Raising it costs a copy per such target and wait.
+# wb_fence_limit = 65536

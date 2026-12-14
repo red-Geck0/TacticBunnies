@@ -1,0 +1,42 @@
+#version 450
+// What the game's tonemap takes from the picture (runtime/vk_sdhdr.c), made beside it with the HDR10 swapchain active.
+// Snowdrop's tonemap: the scene mixed with its bloom, an exposure, a contrast and saturation on the colour split into
+// length and direction, then Hable's curve over the curve at its white W, per channel; the sRGB target clamps at 1.
+// Here the same curve runs on from the knee along its tangent and rolls off towards the display's peak. dst: rgb that
+// picture, a its brightest channel over the same one of the game's own picture (1 where the curve is the game's).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(binding = 0) uniform sampler2D scene;
+layout(binding = 1) uniform sampler2D bloom;
+layout(binding = 2, rgba16f) uniform writeonly image2D dst;
+layout(push_constant) uniform P {
+    vec4 at, lim;      // the bloom's scale and offset, its bounds (the tonemap's c3[0], c3[1])
+    vec4 g, a, b;      // c4[0..2]
+    vec4 k;            // the bloom's share, peak / game white, the knee's input and the curve's slope there
+} pc;
+
+vec3 curve(vec3 x) {
+    float B = pc.a.z, CB = pc.a.w * pc.a.z, DE = pc.b.x * pc.b.y, DF = pc.b.x * pc.b.z, EF = pc.b.y / pc.b.z, W = pc.b.w;
+    float white = (W * (W * pc.a.y + CB) + DE) / (W * (W * pc.a.y + B) + DF) - EF;
+    return ((x * (x * pc.a.y + CB) + DE) / (x * (x * pc.a.y + B) + DF) - EF) / white;
+}
+
+float maxc(vec3 c) { return max(c.r, max(c.g, c.b)); }
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy), size = imageSize(dst);
+    if (any(greaterThanEqual(px, size))) return;
+    vec2 uv = (vec2(px) + 0.5) / vec2(size);
+    vec3 c = mix(textureLod(scene, uv, 0.0).rgb, textureLod(bloom, clamp(uv * pc.at.zw + pc.at.xy, pc.lim.xy, pc.lim.zw), 0.0).rgb,
+                 clamp(pc.k.x, 0.0, 1.0));
+    c = max(c * pc.g.x, vec3(1e-6));
+    float len = length(c);
+    vec3 x = pow(vec3(len), vec3(pc.g.w)) * pow(c / len, vec3(pc.g.z)) * pc.a.x;
+    vec3 sdr = curve(x), ext = sdr;
+    vec3 line = curve(vec3(pc.k.z)) + (x - pc.k.z) * pc.k.w;
+    ext = mix(sdr, line, greaterThan(x, vec3(pc.k.z)));
+    float top = maxc(ext), knee = max(1.0, 0.5 * pc.k.y);
+    if (top > knee) ext *= (knee + (pc.k.y - knee) * (1.0 - exp(-(top - knee) / max(pc.k.y - knee, 1e-3)))) / top;
+    float gain = max(maxc(ext) / max(min(maxc(sdr), 1.0), 1e-4), 1.0);
+    if (any(isnan(ext)) || isnan(gain) || isinf(gain)) ext = min(sdr, vec3(1.0)), gain = 1.0;
+    imageStore(dst, px, vec4(ext, gain));
+}

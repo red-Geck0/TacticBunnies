@@ -1,0 +1,110 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+// Lighting passes, step 2 with ray tracing (runtime/vk_ao.c): rays through the frame's triangles (runtime/vk_rt.c).
+// sun_out: whether the sun reaches the point, one ray towards somewhere on its disc. outp: .a how much of the sky the
+// surroundings leave open and .rgb the light they send instead, from rays spread by the cosine. A hit that last
+// frame's picture shows has the light it had there; any other is lit here, by the sun and a little of the sky, with a
+// plain colour. What blocks counts less with distance, as the game's own ambient light already knows the far walls.
+layout(local_size_x = 8, local_size_y = 8) in;
+#include "sd_common.glsl"
+layout(binding = 1) uniform sampler2D z_tex;
+layout(binding = 2) uniform sampler2D normal_tex;
+layout(binding = 3) uniform sampler2D light_tex;   // last frame's opaque light
+layout(binding = 4) uniform sampler2D aux_tex;     // .y last frame's view z
+layout(binding = 9, rgba16f) uniform writeonly image2D outp;
+layout(binding = 10, rgba16f) uniform writeonly image2D sun_out;
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Verts { vec4 v[]; };
+
+uint seed;
+float rnd() {   // PCG (O'Neill 2014)
+    seed = seed * 747796405u + 2891336453u;
+    uint w = ((seed >> ((seed >> 28u) + 4u)) ^ seed) * 277803737u;
+    return float((w >> 22u) ^ w) / 4294967296.0;
+}
+
+mat3 around(vec3 n) {   // Duff et al. 2017
+    float s = n.z >= 0.0 ? 1.0 : -1.0, a = -1.0 / (s + n.z), b = n.x * n.y * a;
+    return mat3(vec3(1.0 + s * n.x * n.x * a, s * b, -s * n.x), vec3(b, s + n.y * n.y * a, -n.y), n);
+}
+
+accelerationStructureEXT scene() { return accelerationStructureEXT(f.rta.xy); }
+
+// Towards the sun: alpha-tested surfaces are left to the game's shadow maps.
+bool blocked(vec3 o, vec3 d, float far) {
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, scene(), gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsCullNoOpaqueEXT, 0xff, o, 0.0, d, far);
+    while (rayQueryProceedEXT(q)) {}
+    return rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+}
+
+vec3 sun_dir(vec2 u) {
+    float r = sqrt(u.x) * f.sun.w, a = 6.2831853 * u.y;
+    return normalize(around(f.sun.xyz) * vec3(r * cos(a), r * sin(a), 1.0));
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy), dim = ivec2(f.size.zw);
+    if (any(greaterThanEqual(p, dim))) return;
+    float z = texelFetch(z_tex, p, 0).r;
+    if (z == 0.0) {
+        imageStore(outp, p, vec4(0, 0, 0, 1));
+        imageStore(sun_out, p, vec4(1));
+        return;
+    }
+    seed = uint(p.x) * 1973u + uint(p.y) * 9277u + uint(f.misc.x) * 26699u | 1u;
+    rnd();
+    vec3 Pv = view_pos((vec2(full_of(p)) + 0.5) / f.size.xy, z), P = (f.inv_view * vec4(Pv, 1)).xyz, eye = f.inv_view[3].xyz;
+    vec3 N = unpack_normal(texelFetch(normal_tex, full_of(p), 0)), V = normalize(eye - P);
+    vec3 O = P + (N + V) * (0.002 + 0.0003 * abs(z));
+
+    float sun = 1.0;
+    if (f.sun_color.w > 0.5)   // what faces away is in its own shadow, as in the game's maps
+        sun = dot(N, f.sun.xyz) <= 0.0 || blocked(O, sun_dir(vec2(rnd(), rnd())), 1000.0) ? 0.0 : 1.0;
+    imageStore(sun_out, p, vec4(sun));
+
+    int rays = int(f.rt.y);
+    if (rays == 0) return;
+    mat3 B = around(N);
+    vec4 sum = vec4(0);
+    for (int i = 0; i < rays; i++) {
+        float u = (float(i) + rnd()) / float(rays), a = 6.2831853 * rnd(), r = sqrt(u);
+        vec3 d = B * vec3(r * cos(a), r * sin(a), sqrt(max(1.0 - u, 0.0)));
+        rayQueryEXT q;
+        rayQueryInitializeEXT(q, scene(), gl_RayFlagsNoneEXT, 0xff, O, 0.0, d, f.rt.x);
+        // shortcut: the holes of alpha-tested surfaces are unknown, so one counts as solid from 1 m on (grass lies right
+        // on the ground and would take all its light); sample their textures if foliage should shade what it touches
+        while (rayQueryProceedEXT(q))
+            if (rayQueryGetIntersectionTEXT(q, false) > 1.0) rayQueryConfirmIntersectionEXT(q);
+        if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+            sum.a += 1.0;
+            continue;
+        }
+        float t = rayQueryGetIntersectionTEXT(q, true), k = 1.0 - t / f.rt.x;
+        k *= k * (3.0 - 2.0 * k);
+        sum.a += 1.0 - k;
+        vec3 H = O + d * t, Hv = (f.view * vec4(H, 1)).xyz, l = vec3(0);
+        bool seen = false;
+        if (f.misc.y > 0.5) {
+            vec4 c = f.prev * vec4(Hv, 1);
+            vec2 uv = vec2(c.x, -c.y) / c.w * 0.5 + 0.5;
+            float want = (f.prev_view * vec4(Hv, 1)).z;
+            if (want * z > 0.0 && all(greaterThan(uv, vec2(0))) && all(lessThan(uv, vec2(1))) &&
+                abs(texelFetch(aux_tex, ivec2(uv * vec2(dim)), 0).y - want) < 0.02 * abs(want) + 0.05)
+                l = textureLod(light_tex, uv, 0.0).rgb, seen = true;
+        }
+        if (!seen && f.sun_color.w > 0.5) {
+            Verts v = Verts(rayQueryGetIntersectionGeometryIndexEXT(q, true) == 0 ? f.rta.zw : f.rta_cut);
+            int id = rayQueryGetIntersectionPrimitiveIndexEXT(q, true) * 3;
+            vec3 a0 = v.v[id].xyz, n = normalize(cross(v.v[id + 1].xyz - a0, v.v[id + 2].xyz - a0));
+            if (dot(n, d) > 0.0) n = -n;
+            float nl = dot(n, f.sun.xyz);
+            l = f.sun_color.rgb * f.rt.z * 0.25;
+            if (nl > 0.0 && !blocked(H + n * 0.02, f.sun.xyz, 1000.0)) l += f.sun_color.rgb * (f.rt.z * nl);
+        }
+        sum.rgb += min(l, vec3(f.gi.y)) * k;
+    }
+    imageStore(outp, p, sum / float(rays));
+}
