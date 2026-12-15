@@ -928,6 +928,16 @@ static void load_ini(void) {
     log_environment();
 }
 
+// Both the settings migration and the renderer accept this 16:9 output grid.
+int res_output_grid(const char *o, unsigned *w, unsigned *h) {
+    unsigned a = 0, b = 0;
+    char tail;
+    if (!o || sscanf(o, "%ux%u%c", &a, &b, &tail) != 2 || a % 32 || b % 18 || a / 32 != b / 18 || a < 1280 || a > 3840)
+        return 0;
+    *w = a, *h = b;
+    return 1;
+}
+
 // ---- Steam Deck: one move from a stored 1080p to the profile's 1280x720. Up to 1.7.1 the deck profile asked for
 // 1280x800, which the res set does not take (resolution.c res_size), so the game rendered 1920x1080 and the menu's Game
 // resolution row showed and stored that. Once, on a Deck, tacticbunnies.ini's own output_res is removed when it makes the

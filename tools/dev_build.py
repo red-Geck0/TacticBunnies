@@ -57,14 +57,16 @@ def build(log):
         src = ROOT / 'toolchain' / 'bin' / f
         if src.is_file() and not (OUT / f).exists():
             shutil.copy2(src, OUT / f)
-    inputs = [ROOT / 'launcher/launcher.cpp', *sorted((OUT / 'obj/runtime/third_party/imgui').glob('*.o'))]
+    runtime = OUT / 'obj/runtime'
+    inputs = [ROOT / 'launcher/launcher.cpp', runtime / 'cfg.o', runtime / 'platform/win32.o',
+              *sorted((runtime / 'third_party/imgui').glob('*.o'))]
     if not LAUNCHER.exists() or any(f.stat().st_mtime > LAUNCHER.stat().st_mtime for f in inputs):
         rc, new, old = ROOT / 'build/launcher.rc', OUT / 'launcher.new.exe', OUT / 'launcher.old.exe'
         rc.write_text('1 ICON "runtime/tacticbunnies.ico"\n')
         run(log, 'Compiling the launcher', LLVM / 'llvm-windres.exe', rc, 'build/launcher_rc.o')
         run(log, 'Linking the launcher', LLVM / 'clang++.exe', '-std=c++20', '-O2', '-Wall', '-Wno-c23-extensions', '-mwindows',
             '-static', '-Iruntime/third_party/imgui', '-Itoolchain/deps-mingw/include', *inputs, 'build/launcher_rc.o',
-            '-Ltoolchain/deps-mingw/lib', '-l:libSDL3.dll.a', '-o', new)
+            '-Ltoolchain/deps-mingw/lib', '-l:libSDL3.dll.a', '-lbcrypt', '-lwinmm', '-lpsapi', '-o', new)
         try:   # a running program can be renamed, not overwritten
             old.unlink(missing_ok=True)
             if LAUNCHER.exists():

@@ -10,18 +10,39 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdarg>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
 #include <deque>
 #include <filesystem>
 #include <functional>
+#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "imgui.h"
+extern "C" {
+#include "../runtime/cfg.h"
+}
+
+// The shared configuration code reports diagnostics through the host it runs in.
+extern "C" void rt_log(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    SDL_LogMessageV(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_DEBUG, fmt, args);
+    va_end(args);
+}
+
+extern "C" [[noreturn]] void rt_fatal(const char *fmt, ...) {
+    va_list args;
+    va_start(args, fmt);
+    SDL_LogMessageV(SDL_LOG_CATEGORY_APPLICATION, SDL_LOG_PRIORITY_CRITICAL, fmt, args);
+    va_end(args);
+    abort();
+}
 
 namespace fs = std::filesystem;
 
@@ -248,9 +269,9 @@ static void background(float ww, float wh) {
 // ---- screens
 
 struct Item { std::string label; std::function<void()> act; };
-enum Screen { HOME, FILES, JOB };
+enum Screen { HOME, FILES, JOB, SETTINGS, SCREEN_COUNT };
 static Screen screen = HOME;
-static int focus[3];
+static int focus[SCREEN_COUNT];
 static float log_scroll;                    // lines up from the end
 
 static struct {                             // a question; keeps the input until it is answered
@@ -325,7 +346,90 @@ static void ask_vendor(const Vendor &v) {
          {"Cancel", close_question}});
 }
 
+struct Setting {
+    const char *name, *key;
+    const char *choices = nullptr; // use the game's metadata unless the row needs display presets
+};
+struct SettingsGroup { const char *name; std::vector<Setting> rows; };
+static const SettingsGroup groups[] = {
+    {"Display", {
+        {"Fullscreen", "AC_FULLSCREEN"},
+        {"Window size", "AC_WINDOW_SIZE", "1280x720|1600x900|1920x1080|2560x1440|3840x2160"},
+        {"Game resolution", "AC_OUTPUT_RES", "auto|1280x720|1600x900|1920x1080|2560x1440|3200x1800|3840x2160"},
+        {"Frame rate", "AC_FPS"}, {"Above 60 FPS", "AC_FPS_UNLOCK"},
+        {"Presentation", "AC_VK_PRESENT"}, {"Performance overlay", "AC_PERF_OVERLAY"},
+    }},
+    {"Graphics", {
+        {"Ambient occlusion", "AC_AO"}, {"Ray tracing", "AC_RT"}, {"HDR output", "AC_HDR"},
+        {"Anisotropic filtering", "AC_ANISO"}, {"Shadow resolution scale", "AC_SHADOW_SCALE", "1|2|3|4"},
+        {"Anti-aliasing", "AC_ANTI_ALIASING"}, {"Low latency", "AC_LOW_LATENCY"},
+    }},
+    {"Upscaling", {
+        {"Upscaling", "AC_UPSCALING", "off|auto|dlss|xess|fsr3"}, {"Quality", "AC_UPSCALING_QUALITY"},
+        {"Frame generation", "AC_FRAME_GENERATION"}, {"Generation method", "AC_FRAME_GENERATION_METHOD"},
+    }},
+    {"Controls", {
+        {"Controller layout", "AC_PAD_LAYOUT"}, {"Button prompts", "AC_PROMPTS"},
+        {"Motion controls", "AC_MOTION"}, {"Trigger rumble", "AC_RUMBLE_TRIGGERS"},
+        {"Rumble strength", "AC_RUMBLE_STRENGTH", "0|25|50|75|100|130|150|200|250|300"},
+    }},
+    {"Audio", {
+        {"Master volume", "AC_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "AC_AUDIO_OUTPUT"},
+    }},
+};
+static constexpr int group_count = sizeof groups / sizeof groups[0];
+static int group_index;
+
+static std::string setting_label(const Setting &row) {
+    std::string value = cfg_value(row.key);
+    if (value == "gi") return "High + bounce light";
+    if (value == "full" && !strcmp(row.key, "AC_RT")) return "Shadows + light";
+    const char *choices = cfg_meta(row.key)->values;
+    if (choices && !strcmp(choices, "0|1"))
+        return value == "0" ? "Off" : "On";
+    if (value == "fifo") return "VSync";
+    if (value == "dlss") return "DLSS";
+    if (value == "xess") return "XeSS";
+    if (value == "fsr3") return "FSR 3";
+    if (value == "smaa") return "SMAA";
+    if (value == "ultra_performance") return "Ultra performance";
+    if (!value.empty() && value[0] >= 'a' && value[0] <= 'z') value[0] -= 'a' - 'A';
+    return value;
+}
+
+static void change_setting(const Setting &row, int direction) {
+    if (cfg_from_env(row.key)) return;
+    std::string choices = row.choices ? row.choices : cfg_meta(row.key)->values;
+    std::vector<std::string> values;
+    size_t first = 0;
+    for (;;) {
+        size_t end = choices.find('|', first);
+        values.push_back(choices.substr(first, end - first));
+        if (end == std::string::npos) break;
+        first = end + 1;
+    }
+    const auto current = std::find(values.begin(), values.end(), cfg_value(row.key));
+    int count = (int)values.size();
+    int index = current == values.end() ? (direction > 0 ? 0 : count - 1)
+                                       : ((int)(current - values.begin()) + direction + count) % count;
+    cfg_set(row.key, values[index].c_str());
+    if (!cfg_save()) {
+        cfg_init(); // show the on-disk value again
+        ask("Settings could not be saved", "Check write access to tacticbunnies.ini in the launcher folder.",
+            {{"OK", close_question}});
+    }
+}
+
 static std::vector<Item> items() {
+    if (screen == SETTINGS) {
+        std::vector<Item> result;
+        for (int i = 0; i < group_count; i++)
+            result.push_back({groups[i].name, [i] { group_index = i; focus[SETTINGS] = group_count; }});
+        for (const Setting &row : groups[group_index].rows)
+            result.push_back({row.name, [&row] { change_setting(row, 1); }});
+        result.push_back({"Back", [] { screen = HOME; }});
+        return result;
+    }
     if (screen == FILES) {
         std::vector<Item> r;
         for (const Vendor &v : vendors) r.push_back({v.name, [&v] { ask_vendor(v); }});
@@ -341,7 +445,7 @@ static std::vector<Item> items() {
     }
     return {
         {"Play", [] { start_game(L""); }},
-        {"Settings", [] { start_game(L" --launcher"); }},
+        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = group_count; screen = SETTINGS; }},
         {"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }},
         {"Compile build", [] {
             if (no_project()) return;
@@ -361,7 +465,7 @@ static std::vector<Item> items() {
 static std::string info(int i) {
     switch (i) {
     case 0: return has_game ? "Start the game.\n\nBuild of " + built : "There is no build yet. Choose \"Compile build\" first.";
-    case 1: return "Display, graphics, upscaling, frame generation and controls.\n\nThe same settings are in the game: press F1 there.";
+    case 1: return "Change display, graphics, upscaling, controls and audio. Changes save automatically.\n\nPress F1 in the game for all settings and input remapping.";
     case 2: return "Compile only the source files that changed, for example after an edit or a new copy of the project.\n\n" +
                    (root.empty() ? "Not available: the project folder is not here."
                     : newer ? std::to_string(newer) + (newer == 1 ? " source file is" : " source files are") + " newer than this build."
@@ -382,7 +486,7 @@ static std::string info(int i) {
     }
 }
 
-struct Hit { float x, y, w, h; int i; };
+struct Hit { float x, y, w, h; int i; bool previous = false; };
 static std::vector<Hit> hits;               // what the mouse can reach this frame
 
 static void button(float x, float y, float w, float h, const std::string &s, int i, bool on) {
@@ -394,10 +498,60 @@ static void button(float x, float y, float w, float h, const std::string &s, int
     hits.push_back({x, y, w, h, i});
 }
 
-static void hints(const char *s) {
-    const float w = width(f_body, s) + 36;
-    box(W - 40 - w, 668, w, 38, IM_COL32(16, 30, 74, 230), 19);
-    text(f_body, W - 40 - w + 18, 671, WHITE, s);
+static void shoulder_icon(float x, float y, bool right) {
+    // Mirrored silhouettes distinguish the two shoulder buttons at small sizes.
+    const float edge = right ? x + 45 : x;
+    const float sign = right ? -1 : 1;
+    ImVec2 outline[] = {P(edge, y + 10), P(edge + sign * 9, y + 3), P(edge + sign * 21, y),
+                        P(edge + sign * 45, y), P(edge + sign * 45, y + 25), P(edge, y + 25)};
+    if (right) std::reverse(std::begin(outline), std::end(outline));
+    dl->AddConvexPolyFilled(outline, 6, WHITE);
+    const char *label = right ? "RB" : "LB";
+    text(f_body, x + (45 - width(f_body, label)) / 2, y - 1, NAVY, label);
+}
+
+static void dpad_icon(float x, float y, bool horizontal) {
+    const ImU32 dim = IM_COL32(114, 131, 166, 255);
+    box(x + 11, y, 12, 34, horizontal ? dim : WHITE, 2);
+    box(x, y + 11, 34, 12, horizontal ? WHITE : dim, 2);
+    box(x + 11, y + 11, 12, 12, dim, 0);
+}
+
+enum class Glyph { Bumpers, UpDown, LeftRight, A, B, Scroll, BothButtons };
+struct Prompt { Glyph glyph; const char *action; int item = -1; };
+
+static void round_icon(float x, const char *label, ImU32 fill) {
+    dl->AddCircleFilled(P(x + 17, 668), 17 * S, fill);
+    dl->AddCircle(P(x + 17, 668), 17 * S, WHITE, 0, 2 * S);
+    text(f_body, x + 17 - width(f_body, label) / 2, 655, WHITE, label);
+}
+
+static void legend(std::initializer_list<Prompt> prompts, int focused = -1) {
+    constexpr ImU32 green = IM_COL32(33, 119, 71, 255), red = IM_COL32(194, 49, 64, 255);
+    box(40, 640, 1200, 56, NAVY, 16);
+    const float cell = 1200.f / (float)prompts.size();
+    float center = 40 + cell / 2;
+    for (const Prompt &p : prompts) {
+        float icons = 34;
+        if (p.glyph == Glyph::Bumpers) icons = 95;
+        if (p.glyph == Glyph::Scroll || p.glyph == Glyph::BothButtons) icons = 76;
+        const float w = icons + 14 + width(f_body, p.action), x = center - w / 2;
+        switch (p.glyph) {
+        case Glyph::Bumpers: shoulder_icon(x, 655, false); shoulder_icon(x + 50, 655, true); break;
+        case Glyph::UpDown: dpad_icon(x, 651, false); break;
+        case Glyph::LeftRight: dpad_icon(x, 651, true); break;
+        case Glyph::A: round_icon(x, "A", green); break;
+        case Glyph::B: round_icon(x, "B", red); break;
+        case Glyph::Scroll: dpad_icon(x, 651, false); round_icon(x + 42, "R", GREY); break;
+        case Glyph::BothButtons: round_icon(x, "A", green); round_icon(x + 42, "B", red); break;
+        }
+        text(f_body, x + icons + 14, 654, WHITE, p.action);
+        if (p.item >= 0) {
+            if (focused == p.item) frame(x - 12, 646, w + 24, 44, YELLOW, 3, 12);
+            hits.push_back({x - 12, 646, w + 24, 44, p.item});
+        }
+        center += cell;
+    }
 }
 
 static void card(float x, float y, float w, float h) {
@@ -412,20 +566,52 @@ static void draw() {
     int &f = focus[screen];
     f = std::clamp(f, 0, (int)it.size() - 1);
     const bool top = !Q.open;
-    text(f_title, 44, 20, NAVY, "TACTICBUNNIES");
-    text(f_title, 40, 16, WHITE, "TACTICBUNNIES");
+    const char *title = screen == SETTINGS ? "SETTINGS" : "TACTICBUNNIES";
+    text(f_title, 44, 20, NAVY, title);
+    text(f_title, 40, 16, WHITE, title);
     if (screen == HOME) {
         for (int i = 0; i < (int)it.size(); i++) button(40, 116 + (float)i * 76, 380, 60, it[(size_t)i].label, i, top && i == f);
         card(470, 116, 770, 320);
         text(f_head, 500, 138, NAVY, it[(size_t)f].label);
         text(f_body, 500, 186, NAVY, info(f), 710);
         if (damaged) {
-            card(470, 462, 770, 184);
-            text(f_head, 500, 474, RED, "The shader folder is damaged");
-            text(f_body, 500, 514, NAVY, "Windows cannot read the folder shader-cache: the disk's file system needs a repair, and shaders are "
+            card(470, 448, 770, 178);
+            text(f_head, 500, 460, RED, "The shader folder is damaged");
+            text(f_body, 500, 500, NAVY, "Windows cannot read the folder shader-cache: the disk's file system needs a repair, and shaders are "
                  "lost until then. Back up your saves, run  chkdsk C: /f  in a terminal opened as administrator, answer Y and restart the PC.", 710);
         }
-        hints("Up / Down: choose     A / Enter: select     B / Esc: quit");
+    } else if (screen == SETTINGS) {
+        const float gap = 12, tab_width = (1200 - gap * (group_count - 1)) / group_count;
+        for (int i = 0; i < group_count; i++) {
+            const float x = 40 + i * (tab_width + gap);
+            box(x + 4, 103, tab_width, 54, NAVY, 12);
+            box(x, 98, tab_width, 54, i == group_index ? YELLOW : WHITE, 12);
+            frame(x, 98, tab_width, 54, NAVY, 3, 12);
+            if (top && f == i) frame(x + 6, 104, tab_width - 12, 42, NAVY, 2, 8);
+            text(f_head, x + (tab_width - width(f_head, groups[i].name)) / 2, 106, NAVY, groups[i].name);
+            hits.push_back({x, 98, tab_width, 54, i});
+        }
+        card(40, 178, 1200, 435);
+        const SettingsGroup &group = groups[group_index];
+        for (int i = 0; i < (int)group.rows.size(); i++) {
+            const Setting &row = group.rows[i];
+            const int index = group_count + i;
+            const float y = 195 + i * 57.f;
+            const bool locked = cfg_from_env(row.key);
+            if (top && f == index) box(60, y, 1160, 51, YELLOW, 10);
+            const ImU32 ink = locked ? GREY : NAVY;
+            text(f_body, 85, y + 10, ink, row.name);
+            const std::string value = setting_label(row);
+            text(f_body, 1018 - width(f_body, value) / 2, y + 10, ink, value);
+            if (locked) {
+                text(f_body, 1160, y + 10, GREY, "Env");
+            } else {
+                text(f_head, 842, y + 5, NAVY, "<");
+                text(f_head, 1170, y + 5, NAVY, ">");
+                hits.push_back({818, y, 74, 51, index, true});
+            }
+            hits.push_back({60, y, 1160, 51, index});
+        }
     } else if (screen == FILES) {
         for (int i = 0; i < 3; i++) {
             const float y = 116 + (float)i * 142;
@@ -438,7 +624,6 @@ static void draw() {
             hits.push_back({40, y, 1200, 118, i});
         }
         button(40, 556, 380, 60, it[3].label, 3, top && f == 3);
-        hints("Up / Down: choose     A / Enter: select     B / Esc: back");
     } else {
         std::lock_guard l(J.m);
         const bool run = J.running;
@@ -462,8 +647,7 @@ static void draw() {
         dl->PushClipRect(P(70, 250), P(1210, 558), true);
         for (int i = first; i < std::min(n, first + rows); i++) text(f_body, 70, 250 + (float)(i - first) * 30, GREY, J.lines[(size_t)i]);
         dl->PopClipRect();
-        button(40, 590, 380, 60, it[0].label, 0, top);
-        hints(run ? "Right stick / Up / Down: scroll     A / Enter: stop" : "Right stick / Up / Down: scroll     A / B: back");
+        button(40, 572, 380, 60, it[0].label, 0, top);
     }
     if (Q.open) {
         hits.clear();                       // nothing behind the question takes the mouse
@@ -480,15 +664,31 @@ static void draw() {
             text(f_body, x + (bw - width(f_body, s)) / 2, 454, NAVY, s);
             hits.push_back({x, 440, bw, 60, i});
         }
-        hints("Left / Right: choose     A / Enter: select     B / Esc: cancel");
+        if (Q.items.size() == 1) legend({{Glyph::BothButtons, "Close"}});
+        else legend({{Glyph::LeftRight, "Choose"}, {Glyph::A, "Select"}, {Glyph::B, "Cancel"}});
+    } else if (screen == SETTINGS) {
+        legend({{Glyph::Bumpers, "Switch tab"}, {Glyph::UpDown, "Select setting"},
+                {Glyph::LeftRight, "Change value"}, {Glyph::B, "Back", (int)it.size() - 1}}, f);
+    } else if (screen == JOB) {
+        legend({{Glyph::Scroll, "Scroll log"}, {Glyph::BothButtons, it[0].label.c_str()}});
+    } else {
+        legend({{Glyph::UpDown, "Choose"}, {Glyph::A, "Select"}, {Glyph::B, screen == HOME ? "Quit" : "Back"}});
     }
 }
 
 // ---- input
 
-enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_A, K_B, K_N };
+enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_A, K_B, K_PREV, K_NEXT, K_N };
 
 static void key(Key k) {
+    if (k == K_PREV || k == K_NEXT) {
+        if (screen == SETTINGS && !Q.open) {
+            group_index = (group_index + (k == K_NEXT ? 1 : group_count - 1)) % group_count;
+            focus[SETTINGS] = group_count;
+            hits.clear();
+        }
+        return;
+    }
     if (Q.open) {
         const int n = (int)Q.items.size();
         if (k == K_LEFT || k == K_UP) Q.focus = (Q.focus + n - 1) % n;
@@ -500,8 +700,18 @@ static void key(Key k) {
     const std::vector<Item> it = items();
     const int n = (int)it.size();
     int &f = focus[screen];
-    if (k == K_B) it.back().act();          // the last one is Back, Stop or Quit
+    if (screen == SETTINGS && f < group_count && k >= K_UP && k <= K_RIGHT) {
+        if (k == K_UP) f = n - 1;
+        else if (k == K_DOWN) { group_index = f; f = group_count; }
+        else { f = (f + (k == K_LEFT ? group_count - 1 : 1)) % group_count; group_index = f; }
+        hits.clear();
+    }
+    else if (screen == SETTINGS && k == K_UP && f == group_count) f = group_index;
+    else if (screen == SETTINGS && k == K_DOWN && f == n - 1) f = group_index;
+    else if (k == K_B) it.back().act();          // the last one is Back, Stop or Quit
     else if (k == K_A) it[(size_t)std::clamp(f, 0, n - 1)].act();
+    else if (screen == SETTINGS && (k == K_LEFT || k == K_RIGHT) && f >= group_count && f < n - 1)
+        change_setting(groups[group_index].rows[f - group_count], k == K_LEFT ? -1 : 1);
     else if (screen == JOB) log_scroll += k == K_UP ? 3 : k == K_DOWN ? -3 : 0;
     else if (k == K_UP) f = (f + n - 1) % n;
     else if (k == K_DOWN) f = (f + 1) % n;
@@ -512,7 +722,10 @@ static void mouse(float x, float y, bool click) {
         const ImVec2 a = P(h.x, h.y), b = P(h.x + h.w, h.y + h.h);
         if (x < a.x || y < a.y || x >= b.x || y >= b.y) continue;
         (Q.open ? Q.focus : focus[screen]) = h.i;
-        if (click) key(K_A);
+        if (click) {
+            key(h.previous ? K_LEFT : K_A);
+            hits.clear(); // the action can replace the page before the next mouse event
+        }
         return;
     }
 }
@@ -536,6 +749,8 @@ static void pads() {
         now[K_RIGHT] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 0.6f;
         now[K_A] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
         now[K_B] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_EAST);
+        now[K_PREV] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
+        now[K_NEXT] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
         if (fabsf(r) > 0.2f) scroll = r;
     }
     SDL_free(ids);
@@ -556,7 +771,7 @@ static void test_step() {
     wait = 10;
     const std::string s(t, strcspn(t, ","));
     t += s.size() + (t[s.size()] == ',');
-    static const char *const names[] = {"UP", "DOWN", "LEFT", "RIGHT", "A", "B"};
+    static const char *const names[] = {"UP", "DOWN", "LEFT", "RIGHT", "A", "B", "PREV", "NEXT"};
     for (int i = 0; i < K_N; i++)
         if (s == names[i]) key((Key)i);
     if (s.rfind("WAIT", 0) == 0) wait = atoi(s.c_str() + 4);
@@ -620,6 +835,8 @@ int main(int, char **) {
                 else if (k == SDLK_DOWN) key(K_DOWN);
                 else if (k == SDLK_LEFT) key(K_LEFT);
                 else if (k == SDLK_RIGHT) key(K_RIGHT);
+                else if (k == SDLK_Q && !e.key.repeat) key(K_PREV);
+                else if (k == SDLK_E && !e.key.repeat) key(K_NEXT);
                 else if (k == SDLK_TAB) key(e.key.mod & SDL_KMOD_SHIFT ? K_UP : K_DOWN);
                 else if (!e.key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) key(K_A);
                 else if (!e.key.repeat && k == SDLK_ESCAPE) key(K_B);

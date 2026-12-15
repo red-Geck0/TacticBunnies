@@ -174,7 +174,8 @@ folder. The folder holds code and data derived from your game: for your own mach
 
 | Entry | Runs |
 |---|---|
-| Play / Settings | `tacticbunnies.exe` / `tacticbunnies.exe --launcher` |
+| Play | `tacticbunnies.exe` |
+| Settings | Display, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
 | Update build / Compile build | `tools/dev_build.py` / `tools/dev_build.py --full`; there are no online releases to fetch |
 | Compile shaders | `tacticbunnies.exe --compile-shaders`: every stored shader, for the GPU of the settings |
 | Upscaler files | `tools/upscaler_files.py nvidia|intel|amd`, after the player accepted the licence |

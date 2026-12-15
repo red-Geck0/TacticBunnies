@@ -89,16 +89,6 @@ static void auto_pick(unsigned o[2]) {
         if ((int)SIZES[i][1] <= screen) o[0] = SIZES[i][0], o[1] = SIZES[i][1];
 }
 
-// o is a 16:9 size of 32n x 18n from 1280x720 to 3840x2160 (cfg.c checks stored values with it).
-int res_output_grid(const char *o, unsigned *w, unsigned *h) {
-    unsigned a = 0, b = 0;
-    char tail;
-    if (!o || sscanf(o, "%ux%u%c", &a, &b, &tail) != 2 || a % 32 || b % 18 || a / 32 != b / 18 || a < 1280 || a > 3840)
-        return 0;
-    *w = a, *h = b;
-    return 1;
-}
-
 void res_game_size(unsigned out[2]) {
     if (!out_w) {
         const char *o = cfg_value("AC_OUTPUT_RES");
