@@ -307,6 +307,7 @@ int vk_mem_lazy_on(void);                      // mirror mode with lazy write-ba
 const void *vk_mem_lazy_owner(uint64_t addr);  // what holds the lazy ranges of the pool at addr (mem_held_by's ctx)
 // Uniform blocks as of the submit call (vk_usnap.c): vk_exec_record copies the uniform ranges a submission binds before
 // it records, ubo bindings take the copy (0: not copied, bind memory), GPU writes of the replay drop the copies they touch.
+int vk_usnap_title_camera(void);
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence);
 void vk_usnap_end(uint64_t fence);
 int vk_usnap_find(uint64_t addr, uint64_t n, uint64_t align, VkDescriptorBufferInfo *out);

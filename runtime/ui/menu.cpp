@@ -33,6 +33,7 @@ static thread_local int g_font_bad;
 #pragma clang diagnostic pop
 #include "ui/binds_page.h"
 #include "ui/option_rows.h"
+#include "window_sizes.h"
 
 extern "C" {
 #include "amiibo.h"
@@ -548,18 +549,16 @@ static void list_gpus(VkInstance inst) {
     g_gpu_n = (int)n;
 }
 
-// Window sizes: the common 16:9 sizes that fit the monitor, the 1920x1080 default and the current size.
-static const int kSizes[][2] = {{1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800},
-                                {3840, 2160}};
-enum { MAX_SIZES = sizeof kSizes / sizeof *kSizes + 1 };
+// Offer the presets that fit the monitor, the default and the current size.
+enum { MAX_SIZES = sizeof kWindowSizes / sizeof *kWindowSizes + 1 };
 
 static void row_window_size(void) {
     int sz[MAX_SIZES][2], n = 0, mw = 0, mh = 0, cw = 0, ch = 0;
     int have = gfx_window_monitor_size(&mw, &mh);
     int cur_ok = sscanf(cfg_value("AC_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
     bool listed = false;
-    for (size_t i = 0; i < sizeof kSizes / sizeof *kSizes; i++) {
-        int w = kSizes[i][0], h = kSizes[i][1];
+    for (const auto &size : kWindowSizes) {
+        int w = size[0], h = size[1];
         bool cur = cur_ok && w == cw && h == ch;
         if (have && (w > mw || h > mh) && !cur && !(w == 1920 && h == 1080)) continue;
         listed |= cur;
@@ -582,14 +581,11 @@ static void row_window_size(void) {
     opt_choice_list("AC_WINDOW_SIZE", UI_MENU_WINDOW_SIZE, pv, pn, n, UI_MENU_WINDOW_SIZE_DESC);
 }
 
-// AC_OUTPUT_RES (resolution.c res_pick): the size the game renders itself, as in the TotK Recomp's menu: Automatic (the
-// screen's size, up to 1920x1080 without an upscaler and 3840x2160 with one: resolution.c res_size), then its 16:9
-// sizes up to 3840x2160, the most the process heap leaves room for, 1280x720 for weak GPUs (resolution.c res_size takes
-// 16:9 sizes of 32n x 18n only; the Steam Deck profile's default is 1280x720). Another size from the ini shows as it is.
+// Offer the internal 16:9 sizes the game can render. Other sizes from the ini show as entered.
 // Read at start; the row says "after restart" while the stored value differs from the size this run renders, and for
 // Automatic which size it took and, when the settings changed it, which it will take at the next start.
 static void row_output_res(void) {
-    static const char *const vals[] = {"auto", "1280x720", "1600x900", "1920x1080", "2560x1440", "3200x1800", "3840x2160"};
+    static const char *const vals[] = {"auto", "1920x1080", "2560x1440", "3200x1800", "3840x2160"};
     enum { N = sizeof vals / sizeof *vals };
     char shown[N][32];
     const char *names[N];
@@ -869,6 +865,12 @@ static void tab_screen(float scale) {
     opt_begin("##screen", scale);
     opt_toggle("AC_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
     row_window_size();
+    static const char *const aspects[] = {"fit", "stretch", "expand"};
+    const char *shape_names[] = {menu_text(UI_MENU_ASPECT_FIT), menu_text(UI_MENU_ASPECT_STRETCH), menu_text(UI_MENU_ASPECT_WIDE)};
+    opt_choice_list("AC_ASPECT", UI_MENU_ASPECT, aspects, shape_names, 3, UI_MENU_ASPECT_DESC,
+                    !strcmp(cfg_value("AC_ASPECT"), "expand") ? 2 : !strcmp(cfg_value("AC_ASPECT"), "stretch") ? 1 : 0);
+    static const UiTextId hud_areas[] = {UI_MENU_HUD_EDGES, UI_MENU_HUD_CENTER, UI_MENU_HUD_INSET};
+    opt_choice("AC_HUD_AREA", UI_MENU_HUD_AREA, hud_areas, 3, UI_MENU_HUD_AREA_DESC);
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
     opt_choice("AC_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
     static const UiTextId lowlat[] = {UI_MENU_LOW_LATENCY_OFF, UI_MENU_LOW_LATENCY_ON, UI_MENU_LOW_LATENCY_BOOST};

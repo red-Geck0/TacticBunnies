@@ -19,6 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <math.h>
 #include "host.h"
 #include "nvn_api.h"
 #include "vk.h"
@@ -226,11 +227,42 @@ static void summary(void) {
     U.subs = U.off_subs = U.regions = U.bytes = U.copy_ns = U.hits = U.drops = U.inflight = U.refused = 0;
 }
 
+// MRKB binds the view, projection, view-projection and their inverses together.
+// Adjust the copy shared by the scene passes and the temporal/lighting passes.
+// The title and mode selection share the castle camera. Its height and pitch
+// animate, while its horizontal position and lens stay fixed. Track this on
+// the replay thread, where the UI draws consume the corresponding snapshot.
+static int title_camera;
+int vk_usnap_title_camera(void) { return title_camera; }
+
+static void expand_camera(const float *src, float *dst, float ratio) {
+    const float *p = src + 16;
+    // Perspective projection with the original 16:9 lens and matching inverse.
+    // This excludes orthographic UI, shadow maps and unrelated uniform blocks.
+    if (p[15] != 0 || fabsf(p[11]) != 1 || src[15] != 1 ||
+        !(fabsf(fabsf(p[5] / p[0]) - 16.0f / 9.0f) < 0.001f) ||
+        !(fabsf(p[0] * src[64] - 1) < 0.001f && fabsf(p[5] * src[69] - 1) < 0.001f)) return;
+
+    title_camera = fabsf(src[60] - 40.9449f) < 0.01f && fabsf(src[62] + 34.2734f) < 0.01f &&
+                   fabsf(p[0] - 1.37949f) < 0.001f;
+    // Row vectors: scale one clip-space column and undo it in the inverse rows.
+    int axis = ratio > 1 ? 0 : 1;
+    float scale = ratio > 1 ? 1 / ratio : ratio;
+    for (int i = 0; i < 4; i++) {
+        int col = i * 4 + axis, row = axis * 4 + i;
+        dst[16 + col] = src[16 + col] * scale;
+        dst[32 + col] = src[32 + col] * scale;
+        dst[64 + row] = src[64 + row] / scale;
+        dst[80 + row] = src[80 + row] / scale;
+    }
+}
+
 void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
     if (!U.mode) U.mode = rt_knob("UBO_SNAPSHOT", "1") + 1;   // stored +1: 0 is "not read yet"
     U.on = 0, U.fence = fence, U.gen++;
     summary();
-    if (!RT_KNOB_ON(U.mode - 1)) {
+    float ratio = res_expand_ratio();
+    if (ratio == 1 && !RT_KNOB_ON(U.mode - 1)) {
         U.off_subs++;
         return;
     }
@@ -263,8 +295,15 @@ void vk_usnap_begin(const uint64_t *handles, int n, uint64_t fence) {
     }
     if (!U.nreg) return;
     if (!(U.arena = arena_get(total))) return;
-    for (int i = 0; i < U.nreg; i++)
-        memcpy(U.arena->map + U.reg[i].off, (const void *)(uintptr_t)U.reg[i].lo, U.reg[i].hi - U.reg[i].lo);
+    for (int i = 0; i < U.nreg; i++) {
+        uint8_t *copy = U.arena->map + U.reg[i].off;
+        uint64_t size = U.reg[i].hi - U.reg[i].lo;
+        const uint8_t *source = (const uint8_t *)(uintptr_t)U.reg[i].lo;
+        memcpy(copy, source, size);
+        if (ratio != 1)
+            for (uint64_t off = 0; off + 384 <= size; off += ALIGN)
+                expand_camera((const float *)(source + off), (float *)(copy + off), ratio);
+    }
     vmaFlushAllocation(vk_ctx()->vma, U.arena->alloc, 0, total);   // a no-op on coherent memory
     U.on = 1;
     U.subs++, U.regions += (uint64_t)U.nreg, U.bytes += total, U.copy_ns += kern_now_ns() - t0;

@@ -219,12 +219,16 @@ msgctxt "UI_MENU_GRAPHICS"
 msgid "Picture"
 msgstr "Imagem"
 
+#, fuzzy
+#| msgid "Game resolution"
 msgctxt "UI_MENU_OUTPUT_RES"
-msgid "Game resolution"
+msgid "Internal resolution"
 msgstr "Resolução do jogo"
 
+#, fuzzy
+#| msgid "The size the game draws its picture and interface in. 1280 x 720 is the lightest, for weaker GPUs. Above 1920 x 1080 the game needs more memory (about 240 MB more at 2560 x 1440, 790 MB at 3840 x 2160) and GPU time. Takes effect after a restart. Automatic takes the screen's size: up to 1920 x 1080, and up to 3840 x 2160 while an upscaler runs."
 msgctxt "UI_MENU_OUTPUT_RES_DESC"
-msgid "The size the game draws its picture and interface in. 1280 x 720 is the lightest, for weaker GPUs. Above 1920 x 1080 the game needs more memory (about 240 MB more at 2560 x 1440, 790 MB at 3840 x 2160) and GPU time. Takes effect after a restart. Automatic takes the screen's size: up to 1920 x 1080, and up to 3840 x 2160 while an upscaler runs."
+msgid "The size of the 16:9 picture before it is scaled to your window. Larger sizes use more GPU time and memory. Takes effect after a restart."
 msgstr "O tamanho em que o jogo desenha a imagem e a interface. 1280 × 720 é o mais leve, para GPUs mais fracas. Acima de 1920 × 1080 o jogo precisa de mais memória (cerca de 240 MB a mais em 2560 × 1440, 790 MB em 3840 × 2160) e tempo de GPU. Vale após reiniciar. Automático usa o tamanho da tela: até 1920 × 1080 e, com um upscaler, até 3840 × 2160."
 
 msgctxt "UI_MENU_UPSCALER"
@@ -247,16 +251,20 @@ msgctxt "UI_MENU_ASPECT"
 msgid "Picture shape"
 msgstr "Formato da imagem"
 
+#, fuzzy
+#| msgid "On a screen that is not 16:9 (21:9, 32:9, 16:10 like the Steam Deck). Fill the screen widens the camera to the screen's shape: more of the world shows at the sides (above and below on a taller screen), while menus and movies keep 16:9. 16:9 (original) keeps the game's own view, with black bars. On a 16:9 screen the two are the same."
 msgctxt "UI_MENU_ASPECT_DESC"
-msgid "On a screen that is not 16:9 (21:9, 32:9, 16:10 like the Steam Deck). Fill the screen widens the camera to the screen's shape: more of the world shows at the sides (above and below on a taller screen), while menus and movies keep 16:9. 16:9 (original) keeps the game's own view, with black bars. On a 16:9 screen the two are the same."
+msgid "Keep 16:9 with bars, stretch to fill, or expand the view to show more scenery on wider or taller screens."
 msgstr "Em uma tela que não é 16:9 (21:9, 32:9, 16:10 como o Steam Deck). Preencher a tela alarga a câmera para o formato da tela: mostra mais do mundo nas laterais (acima e abaixo em uma tela mais alta), enquanto menus e vídeos continuam em 16:9. 16:9 (original) mantém a visão do próprio jogo, com barras pretas. Em uma tela 16:9 as duas são iguais."
 
 msgctxt "UI_MENU_ASPECT_FIT"
 msgid "16:9 (original)"
 msgstr "16:9 (original)"
 
+#, fuzzy
+#| msgid "Fill the screen"
 msgctxt "UI_MENU_ASPECT_WIDE"
-msgid "Fill the screen"
+msgid "Expand view"
 msgstr "Preencher a tela"
 
 msgctxt "UI_MENU_FOV"
@@ -2509,4 +2517,28 @@ msgstr ""
 
 msgctxt "UI_MENU_LEVELS_MINE_DESC"
 msgid "Restarts the game with your own save, where you left it."
+msgstr ""
+
+msgctxt "UI_MENU_ASPECT_STRETCH"
+msgid "Stretch to fill"
+msgstr ""
+
+msgctxt "UI_MENU_HUD_AREA"
+msgid "HUD area"
+msgstr ""
+
+msgctxt "UI_MENU_HUD_AREA_DESC"
+msgid "Place the game UI at the picture edges, in a centred 16:9 area, or inside a 90% safe area."
+msgstr ""
+
+msgctxt "UI_MENU_HUD_EDGES"
+msgid "Picture edges"
+msgstr ""
+
+msgctxt "UI_MENU_HUD_CENTER"
+msgid "Centered 16:9"
+msgstr ""
+
+msgctxt "UI_MENU_HUD_INSET"
+msgid "Centered 90%"
 msgstr ""

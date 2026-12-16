@@ -578,10 +578,14 @@ int plat_file_list(const char *dir, const char *ext, int (*cb)(const char *name,
     do {
         char name[1024];
         if (!WideCharToMultiByte(CP_UTF8, 0, fd.cFileName, -1, name, sizeof name, NULL, NULL)) continue;
-        if (!cb(name, ctx)) break;
+        if (!cb(name, ctx)) {
+            FindClose(h);
+            return 1;
+        }
     } while (FindNextFileW(h, &fd));
+    DWORD error = GetLastError();
     FindClose(h);
-    return 1;
+    return error == ERROR_NO_MORE_FILES;
 }
 
 // ---- virtual memory: VirtualAlloc reservations, MEM_WRITE_WATCH for the watched ones.

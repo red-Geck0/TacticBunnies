@@ -2359,13 +2359,46 @@ static VkViewport draw_viewport(VkExec *ex) {
 
 static void record_fixed(VkExec *ex) {
     VkCommandBuffer cb = ex->cb;
+    // Snowdrop's UI batches on the display image use a 56-byte vertex with
+    // packed colours at 16 and 20. The scene composite uses a 64-byte quad.
+    float sx = 1, sy = 1, dx = 0, dy = 0;
+    int hud = ex->pass_ncolor == 1 && ex->color[0].tex && (ex->color[0].tex->d.flags & NVN_TEXTURE_FLAGS_DISPLAY)
+              && ex->pipe.vstream[0].stride == 56 && ex->pipe.vattr[1] == (16 << 8 | 0x25)
+              && ex->pipe.vattr[2] == (20 << 8 | 0x25) && res_hud_scale(&sx, &sy, vk_usnap_title_camera());
+    const unsigned layout_bits = VK_EXEC_DIRTY_VIEWPORT | VK_EXEC_DIRTY_SCISSOR;
+    if (hud) {
+        // Cinematic bars and solid screen overlays use the same vertices as widgets,
+        // but sample a single texel instead of a sprite or font atlas in slot 1.
+        uint64_t handle = ex->tex[NVN_STAGE_FS][1];
+        const VkTexImage *atlas = handle ? vk_texture_by_id(NVN_HANDLE_TEX(handle), NULL, NULL) : NULL;
+        hud = atlas && (atlas->width > 1 || atlas->height > 1);
+    }
+    if (hud) {
+        dx = ex->pass_w * (1 - sx) * 0.5f;
+        dy = ex->pass_h * (1 - sy) * 0.5f;
+        ex->dirty |= layout_bits;
+    }
     if (ex->dirty & VK_EXEC_DIRTY_VIEWPORT) {
         VkViewport v = draw_viewport(ex);
+        if (hud) {
+            v.x = dx + v.x * sx;
+            v.y = dy + v.y * sy;
+            v.width *= sx;
+            v.height *= sy;
+        }
         vkCmdSetViewportWithCount(cb, 1, &v);
         ex->recorded++;
     }
     if (ex->dirty & VK_EXEC_DIRTY_SCISSOR) {
         VkRect2D r = vk_exec_scissor(ex);
+        if (hud) {
+            int right = (int)(dx + (r.offset.x + r.extent.width) * sx + 0.5f);
+            int bottom = (int)(dy + (r.offset.y + r.extent.height) * sy + 0.5f);
+            r.offset.x = (int)(dx + r.offset.x * sx + 0.5f);
+            r.offset.y = (int)(dy + r.offset.y * sy + 0.5f);
+            r.extent.width = right - r.offset.x;
+            r.extent.height = bottom - r.offset.y;
+        }
         vkCmdSetScissorWithCount(cb, 1, &r);
         ex->recorded++;
     }
@@ -2386,7 +2419,7 @@ static void record_fixed(VkExec *ex) {
             ex->recorded += 3;
         }
     }
-    ex->dirty = 0;
+    ex->dirty = hud ? layout_bits : 0; // restore the guest viewport and scissor on the next scene draw
 }
 
 static void bind_vertex_buffers(VkExec *ex) {

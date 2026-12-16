@@ -175,7 +175,7 @@ folder. The folder holds code and data derived from your game: for your own mach
 | Entry | Runs |
 |---|---|
 | Play | `tacticbunnies.exe` |
-| Settings | Display, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
+| Settings | Display, picture, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
 | Update build / Compile build | `tools/dev_build.py` / `tools/dev_build.py --full`; there are no online releases to fetch |
 | Compile shaders | `tacticbunnies.exe --compile-shaders`: every stored shader, for the GPU of the settings |
 | Upscaler files | `tools/upscaler_files.py nvidia|intel|amd`, after the player accepted the licence |
@@ -185,6 +185,23 @@ Translated shaders belong to one kind of GPU. A start waits at most about ten se
 a first start without it, with `AC_SHADER_CACHE` naming an empty folder.
 
 Checks: `python tools/upscaler_files.py test`, and `KB_LAUNCHER_TEST` (keys for the launcher, `launcher.cpp`).
+
+In Settings, Display controls the window dimensions. Fullscreen uses the monitor's current mode.
+Picture controls how the 16:9 game image is presented. Keep aspect ratio centres it with bars.
+Stretch to fill stretches the original image. Expand view adjusts the camera projection to reveal
+more scenery at the sides on ultrawide screens and above and below on taller screens. The internal
+render targets stay 16:9. The game still decides which objects to draw using its original view,
+so objects near the new edges may pop in. HUD area can follow the picture edges, retain its 16:9
+proportions in the centre, or use a 90% safe area. These choices also apply to game UI panels.
+With Expand view, the title and mode selection keep their original UI proportions over the expanded
+castle scene, regardless of the gameplay HUD area. The window and picture shape can change during
+play. Internal resolution takes effect at restart.
+
+On Windows the launcher and game test shader cache access by writing and reopening a temporary file.
+If directory enumeration fails, the game can still look up individual shaders by name. If the
+read/write test fails, the game tries `%LOCALAPPDATA%\TacticBunnies\shader-cache` automatically.
+The first run there may recompile shaders. If both locations fail, check free space and write
+permissions or set `shader_cache` in `tacticbunnies.ini` to a writable directory and restart.
 
 ## Level selector (Kingdom Battle)
 

@@ -609,7 +609,8 @@ void vk_present_shape_set(float shape) { g_shape = shape; }
 // picture's own aspect ratio, or the one vk_present_shape_set gave.
 void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]) {
     out[0] = out[1] = 0, out[2] = dw, out[3] = dh;
-    if (cw <= 0 || ch <= 0 || !strcmp(cfg_value("AC_ASPECT"), "stretch")) return;
+    const char *shape = cfg_value("AC_ASPECT");
+    if (cw <= 0 || ch <= 0 || !strcmp(shape, "stretch") || !strcmp(shape, "expand")) return;
     if (g_shape > 0) {
         double w = (double)dh * g_shape;                      // the picture's width at the window's height
         if (w < dw - 0.5) out[2] = (int)(w + 0.5);            // window wider: pillarbox

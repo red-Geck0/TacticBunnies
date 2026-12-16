@@ -634,26 +634,6 @@ int probe_cfg(void) {
     CHECK(plat_file_write(path, ssaa_own, sizeof ssaa_own - 1) && cfg_load(path) == 1 &&
               EQ(cfg_value("AC_OUTPUT_RES"), "2560x1440"),
           "an output_res of the file's own wins over ssaa");
-    // The one-time move of a stored aspect = fit or stretch to the default, wide (cfg.c cfg_migrate_aspect)
-    static const char shape_old[] = "[display]\naspect = stretch\n";
-    static const char shape_done[] = "[display]\naspect_migrated = 1\n";
-    CHECK(plat_file_write(path, shape_old, sizeof shape_old - 1) && cfg_load(path) == 1 && cfg_migrate_aspect() == 2 &&
-              !cfg_is_set("AC_ASPECT") && EQ(cfg_value("AC_ASPECT"), "wide") && cfg_save_to(path) == 1,
-          "aspect migration: a stored stretch is removed and the default, wide, applies");
-    got = plat_file_read(path, &got_n);
-    CHECK(got && got_n == sizeof shape_done - 1 && !memcmp(got, shape_done, got_n),
-          "aspect migration: the aspect line leaves the file, the marker comes in");
-    if (got && (got_n != sizeof shape_done - 1 || memcmp(got, shape_done, got_n)))
-        fprintf(stderr, "---- saved:\n%s\n----\n", got);
-    free(got);
-    CHECK(cfg_load(path) == 1 && cfg_migrate_aspect() == 0, "aspect migration: runs once");
-    cfg_set("AC_ASPECT", "fit");   // black bars picked again
-    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_aspect() == 0 && EQ(cfg_get("AC_ASPECT"), "fit"),
-          "aspect migration: fit picked after the move stays");
-    static const char shape_wide[] = "[display]\naspect = wide\n";
-    CHECK(plat_file_write(path, shape_wide, sizeof shape_wide - 1) && cfg_load(path) == 1 && cfg_migrate_aspect() == 1 &&
-              EQ(cfg_get("AC_ASPECT"), "wide"),
-          "aspect migration: a wide line stays, the marker only");
     // The one-time move of a stored assume_focus = 0 to the default, 1 (cfg.c cfg_migrate_focus). The test scripts set
     // AC_ASSUME_FOCUS=1, which would hide the file's value: the checks run without it.
     char *focus_env = getenv("AC_ASSUME_FOCUS") ? strdup(getenv("AC_ASSUME_FOCUS")) : NULL;
@@ -686,11 +666,28 @@ int probe_cfg(void) {
     CHECK(plat_file_write(path, focus_one, sizeof focus_one - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 1 &&
               EQ(cfg_get("AC_ASSUME_FOCUS"), "1"),
           "focus migration: a 1 line stays, the marker only");
-    static const char both_old[] = "[display]\naspect = fit\nassume_focus = 0\n";
-    CHECK(plat_file_write(path, both_old, sizeof both_old - 1) && cfg_load(path) == 1 && cfg_migrate_aspect() == 2 &&
-              cfg_migrate_focus() == 2 && cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_aspect() == 0 &&
-              cfg_migrate_focus() == 0 && !cfg_is_set("AC_ASPECT") && !cfg_is_set("AC_ASSUME_FOCUS"),
-          "focus migration: saved together with the aspect's");
+    static const char display_settings[] = "[display]\naspect = stretch\nhud_area = center\nassume_focus = 0\n";
+    CHECK(plat_file_write(path, display_settings, sizeof display_settings - 1) && cfg_load(path) && cfg_migrate_focus() == 2 &&
+              cfg_save_to(path) && cfg_load(path) && EQ(cfg_value("AC_ASPECT"), "stretch") && EQ(cfg_value("AC_HUD_AREA"), "center"),
+          "picture shape and HUD placement survive a first-run settings migration");
+    float sx, sy;
+    res_wide_window(3440, 1440);
+    CHECK(res_hud_scale(&sx, &sy, 0) && fabs(sx - 2560.0 / 3440.0) < 0.0001 && sy == 1,
+          "ultrawide: centred HUD spans the middle 2560 pixels");
+    cfg_set("AC_ASPECT", "expand");
+    CHECK(fabs(res_expand_ratio() - 3440.0 / 2560) < 0.0001, "expand: wider horizontal view");
+    res_wide_window(1280, 800);
+    CHECK(fabs(res_expand_ratio() - 0.9) < 0.0001, "expand: taller vertical view");
+    CHECK(res_hud_scale(&sx, &sy, 0) && sx == 1 && fabs(sy - 0.9) < 0.0001,
+          "16:10: centred HUD spans the middle 720 lines after a live resize");
+    cfg_set("AC_HUD_AREA", "screen");
+    CHECK(res_hud_scale(&sx, &sy, 1) && fabs(sy - 0.9) < 0.0001 && !res_hud_scale(&sx, &sy, 0),
+          "expand: title UI stays proportional independently of gameplay HUD");
+    cfg_set("AC_ASPECT", "fit");
+    CHECK(!res_hud_scale(&sx, &sy, 0), "fitted picture already contains a 16:9 HUD");
+    cfg_set("AC_HUD_AREA", "inset");
+    CHECK(res_hud_scale(&sx, &sy, 0) && fabs(sx - 0.9) < 0.0001 && fabs(sy - 0.9) < 0.0001,
+          "fitted picture can move the HUD in from its edges");
     plat_setenv("AC_ASSUME_FOCUS", "0");   // one launch's choice
     CHECK(plat_file_write(path, focus_one, sizeof focus_one - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 1 &&
               !cfg_bool("AC_ASSUME_FOCUS"),

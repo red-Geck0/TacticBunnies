@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "imgui.h"
+#include "../runtime/window_sizes.h"
 extern "C" {
 #include "../runtime/cfg.h"
 }
@@ -159,7 +160,7 @@ static std::wstring python(const std::wstring &args) { return quoted(root / "too
 
 // ---- what is there
 
-static std::atomic<bool> damaged;           // Windows cannot read the shader folder
+static std::atomic<ShaderCacheStatus> cache_status{CACHE_PRIMARY};
 static bool has_game;
 static int newer;                           // source files newer than what was built from them
 static std::string built;
@@ -184,15 +185,11 @@ static void look() {
         }
 }
 
-// Windows reports a damaged folder only to whoever lists it. The game cannot keep its shaders in one.
-static void check_folder() {
-    WIN32_FIND_DATAW d;
-    HANDLE h = FindFirstFileExW((dir / L"shader-cache\\*").c_str(), FindExInfoBasic, &d, FindExSearchNameMatch, nullptr,
-                                FIND_FIRST_EX_LARGE_FETCH);
-    while (h != INVALID_HANDLE_VALUE && FindNextFileW(h, &d)) {}
-    const DWORD e = GetLastError();
-    damaged = e == ERROR_FILE_CORRUPT || e == ERROR_DISK_CORRUPT;
-    if (h != INVALID_HANDLE_VALUE) FindClose(h);
+static void check_folder(fs::path cache) {
+    auto name = cache.u8string();
+    char path[1024] = {};
+    if (name.size() < sizeof path) memcpy(path, name.data(), name.size());
+    cache_status = cfg_shader_cache(path, sizeof path);
 }
 
 // ---- drawing
@@ -354,10 +351,14 @@ struct SettingsGroup { const char *name; std::vector<Setting> rows; };
 static const SettingsGroup groups[] = {
     {"Display", {
         {"Fullscreen", "AC_FULLSCREEN"},
-        {"Window size", "AC_WINDOW_SIZE", "1280x720|1600x900|1920x1080|2560x1440|3840x2160"},
-        {"Game resolution", "AC_OUTPUT_RES", "auto|1280x720|1600x900|1920x1080|2560x1440|3200x1800|3840x2160"},
+        {"Window size", "AC_WINDOW_SIZE"},
         {"Frame rate", "AC_FPS"}, {"Above 60 FPS", "AC_FPS_UNLOCK"},
         {"Presentation", "AC_VK_PRESENT"}, {"Performance overlay", "AC_PERF_OVERLAY"},
+    }},
+    {"Picture", {
+        {"Internal resolution", "AC_OUTPUT_RES", "auto|1920x1080|2560x1440|3200x1800|3840x2160"},
+        {"Picture shape", "AC_ASPECT"},
+        {"HUD area", "AC_HUD_AREA"},
     }},
     {"Graphics", {
         {"Ambient occlusion", "AC_AO"}, {"Ray tracing", "AC_RT"}, {"HDR output", "AC_HDR"},
@@ -382,6 +383,15 @@ static int group_index;
 
 static std::string setting_label(const Setting &row) {
     std::string value = cfg_value(row.key);
+    if (!strcmp(row.key, "AC_ASPECT")) {
+        if (value == "expand") return "Expand view";
+        return value == "stretch" ? "Stretch to fill" : "Keep aspect ratio";
+    }
+    if (!strcmp(row.key, "AC_HUD_AREA")) {
+        if (value == "center") return "Centered 16:9";
+        if (value == "inset") return "Centered 90%";
+        return "Picture edges";
+    }
     if (value == "gi") return "High + bounce light";
     if (value == "full" && !strcmp(row.key, "AC_RT")) return "Shadows + light";
     const char *choices = cfg_meta(row.key)->values;
@@ -399,16 +409,23 @@ static std::string setting_label(const Setting &row) {
 
 static void change_setting(const Setting &row, int direction) {
     if (cfg_from_env(row.key)) return;
-    std::string choices = row.choices ? row.choices : cfg_meta(row.key)->values;
     std::vector<std::string> values;
-    size_t first = 0;
-    for (;;) {
-        size_t end = choices.find('|', first);
-        values.push_back(choices.substr(first, end - first));
-        if (end == std::string::npos) break;
-        first = end + 1;
+    if (!strcmp(row.key, "AC_WINDOW_SIZE")) {
+        for (const auto &size : kWindowSizes)
+            values.push_back(std::to_string(size[0]) + "x" + std::to_string(size[1]));
+    } else {
+        std::string choices = row.choices ? row.choices : cfg_meta(row.key)->values;
+        size_t first = 0;
+        for (;;) {
+            size_t end = choices.find('|', first);
+            values.push_back(choices.substr(first, end - first));
+            if (end == std::string::npos) break;
+            first = end + 1;
+        }
     }
-    const auto current = std::find(values.begin(), values.end(), cfg_value(row.key));
+    const char *now = cfg_value(row.key);
+    if (!strcmp(row.key, "AC_ASPECT") && !strcmp(now, "wide")) now = "fit";
+    const auto current = std::find(values.begin(), values.end(), now);
     int count = (int)values.size();
     int index = current == values.end() ? (direction > 0 ? 0 : count - 1)
                                        : ((int)(current - values.begin()) + direction + count) % count;
@@ -574,11 +591,16 @@ static void draw() {
         card(470, 116, 770, 320);
         text(f_head, 500, 138, NAVY, it[(size_t)f].label);
         text(f_body, 500, 186, NAVY, info(f), 710);
-        if (damaged) {
+        if (cache_status == CACHE_FALLBACK) {
             card(470, 448, 770, 178);
-            text(f_head, 500, 460, RED, "The shader folder is damaged");
-            text(f_body, 500, 500, NAVY, "Windows cannot read the folder shader-cache: the disk's file system needs a repair, and shaders are "
-                 "lost until then. Back up your saves, run  chkdsk C: /f  in a terminal opened as administrator, answer Y and restart the PC.", 710);
+            text(f_head, 500, 460, NAVY, "Using a backup shader cache");
+            text(f_body, 500, 500, NAVY, "The original folder failed a read/write check. Shaders will be stored in "
+                 "%LOCALAPPDATA%\\TacticBunnies\\shader-cache and may compile again on first use.", 710);
+        } else if (cache_status == CACHE_UNAVAILABLE) {
+            card(470, 448, 770, 178);
+            text(f_head, 500, 460, RED, "Shader cache unavailable");
+            text(f_body, 500, 500, NAVY, "Both shader cache folders failed a read/write check. Check free space and folder permissions. "
+                 "Some shaders may fail to compile.", 710);
         }
     } else if (screen == SETTINGS) {
         const float gap = 12, tab_width = (1200 - gap * (group_count - 1)) / group_count;
@@ -817,7 +839,9 @@ int main(int, char **) {
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     look();
-    std::thread checker(check_folder);
+    cfg_init();
+    const char *cache = cfg_get("AC_SHADER_CACHE");
+    std::thread checker(check_folder, cache && *cache ? dir / fs::path(reinterpret_cast<const char8_t *>(cache)) : dir / L"shader-cache");
 
     while (!quit) {
         SDL_Event e;

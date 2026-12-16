@@ -80,22 +80,22 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_FG] = "%.0f fps (%.0f x%d FG)",
     [UI_MENU_GRAPHICS] = "Picture",
-    [UI_MENU_OUTPUT_RES] = "Game resolution",
-    [UI_MENU_OUTPUT_RES_DESC] = "The size the game draws its picture and interface in. 1280 x 720 is the lightest, for "
-                                "weaker GPUs. Above 1920 x 1080 the game needs more memory (about 240 MB more at "
-                                "2560 x 1440, 790 MB at 3840 x 2160) and GPU time. Takes effect after a restart. "
-                                "Automatic takes the screen's size: up to 1920 x 1080, and up to 3840 x 2160 while an "
-                                "upscaler runs.",
+    [UI_MENU_OUTPUT_RES] = "Internal resolution",
+    [UI_MENU_OUTPUT_RES_DESC] = "The size of the 16:9 picture before it is scaled to your window. Larger sizes use "
+                                "more GPU time and memory. Takes effect after a restart.",
     [UI_MENU_UPSCALER] = "Scaling to the window",
     [UI_MENU_UPSCALER_DESC] = "How the picture is scaled to the window. FSR keeps edges and detail sharper than "
                               "bilinear, and sharpens the picture even when it already fits the window.",
     [UI_MENU_UPSCALER_FSR] = "AMD FSR 1", [UI_MENU_UPSCALER_BILINEAR] = "Bilinear",
     [UI_MENU_ASPECT] = "Picture shape",
-    [UI_MENU_ASPECT_DESC] = "On a screen that is not 16:9 (21:9, 32:9, 16:10 like the Steam Deck). Fill the screen "
-                            "widens the camera to the screen's shape: more of the world shows at the sides (above and "
-                            "below on a taller screen), while menus and movies keep 16:9. 16:9 (original) keeps the "
-                            "game's own view, with black bars. On a 16:9 screen the two are the same.",
-    [UI_MENU_ASPECT_FIT] = "16:9 (original)", [UI_MENU_ASPECT_WIDE] = "Fill the screen",
+    [UI_MENU_ASPECT_DESC] = "Keep 16:9 with bars, stretch to fill, or expand the view to show more scenery on wider or taller screens.",
+    [UI_MENU_ASPECT_STRETCH] = "Stretch to fill",
+    [UI_MENU_HUD_AREA] = "HUD area",
+    [UI_MENU_HUD_AREA_DESC] = "Place the game UI at the picture edges, in a centred 16:9 area, or inside a 90% safe area.",
+    [UI_MENU_HUD_EDGES] = "Picture edges",
+    [UI_MENU_HUD_CENTER] = "Centered 16:9",
+    [UI_MENU_HUD_INSET] = "Centered 90%",
+    [UI_MENU_ASPECT_FIT] = "16:9 (original)", [UI_MENU_ASPECT_WIDE] = "Expand view",
     [UI_MENU_FOV] = "Field of view",
     [UI_MENU_FOV_DESC] = "How much of the world the camera shows, in percent of the game's own (50 degrees vertically in play). Cutscenes keep the game's own framing.",
     [UI_MENU_DRAW_DISTANCE] = "Draw distance",

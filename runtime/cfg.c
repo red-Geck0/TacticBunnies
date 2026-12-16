@@ -43,7 +43,7 @@ static const char *const known[] = {
     "DUMP_KEY", "DUMP_LOG", "DUMP_N", "DUMP_SKIP_RUNS", "DUMP_TEX", "DUMP_UBO", "DYN_DELTA", "EXEFS", "FEEDBACK", "FIX_C0", "FIX_ZERO", "FLIGHT", "FLIGHT_AT", "FLIGHT_DIR", "FLIGHT_FRAMES",
     "FLIGHT_SPIKE_MS", "FLIGHT_THUMBS", "FLUSH_STAMP", "FOV", "FOV_PATCH", "FPS", "FPS_UNLOCK", "FRAME_GENERATION", "FRAME_GENERATION_METHOD", "FREEZE_IDLE", "FREE_CORES",
     "FSR4_ANY_VERSION", "FSR4_LIB", "FSR4_MODEL", "FULLSCREEN", "FXAA", "GPL", "GPL_DRAW_BUILD", "GPU", "GPU_INDEX", "GPU_NAME", "GPU_PASSES", "HDR", "HDR_GAME_NITS",
-    "HDR_HUE", "HDR_PEAK_NITS", "HDR_UI_NITS", "HIGHFPS_FIX", "HOSTFN_DIRECT", "HOST_LIBC", "HOST_LIBC_AB", "HUD", "INPUT", "INPUT_RECORD", "INPUT_SCRIPT", "LANG", "LANG_DIR", "LIB_PREBUILD",
+    "HDR_HUE", "HDR_PEAK_NITS", "HDR_UI_NITS", "HIGHFPS_FIX", "HOSTFN_DIRECT", "HOST_LIBC", "HOST_LIBC_AB", "HUD", "HUD_AREA", "INPUT", "INPUT_RECORD", "INPUT_SCRIPT", "LANG", "LANG_DIR", "LIB_PREBUILD",
     "LIB_PREBUILD_KEEP", "LIB_PREBUILD_THREADS", "LOCALE", "LOD_GUARD", "LOW_LATENCY", "LOW_LATENCY_BACKEND", "LSTICK_DEADZONE", "MEMORY", "MENU_LANG", "MENU_PAUSE", "MENU_TEST",
     "MENU_TEST_DIR", "MENU_TEST_FOCUS", "MENU_TEST_KEYS", "MENU_TEST_SET", "MINIMAL_LAYOUT", "MIRROR_CHUNKS", "MIRROR_GAP", "MIRROR_LAZY", "MODS_DIR", "MODS_DISABLED", "MODS_ORDER", "MODS_REBUILD", "MOTION", "MOUSE_SENS", "MOVIE_HOST", "MOVIE_PACE", "MOVIE_TRACK",
     "NGX_LOG", "NOHUD_PATCH", "ONE_PER_CORE", "OPERATION_MODE", "OUTPUT_RES", "PAD_LAYOUT", "PATCH_OUTPUT", "PATCH_SCENE", "PCSS", "PCSS_K", "PERF_OVERLAY", "PERF_SLOW_MS", "PHOTO_PATCH", "PIPELINE_CACHE", "PIPE_MEMO", "PIPE_PREBUILD", "PIPE_SKIP", "PIPE_SYNC", "PIPE_WAIT",
@@ -67,7 +67,7 @@ static const char *const known[] = {
 static const struct { const char *key, *section; } sections[] = {
     {"FPS", "frame rate"}, {"FPS_UNLOCK", "frame rate"},
     {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
-    {"HUD", "display"},
+    {"HUD", "display"}, {"HUD_AREA", "display"},
     {"FULLSCREEN", "display"}, {"WINDOW_SIZE", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
     {"LOW_LATENCY", "display"},
     {"GPU_INDEX", "display"}, {"OUTPUT_RES", "display"}, {"RENDER_SCALE", "display"}, {"UPSCALER", "display"},
@@ -140,7 +140,7 @@ static const CfgMeta metas[] = {
     {"FRAME_GENERATION", "off", "off|auto|2x|3x|4x", LIVE},
     // vk_dlssg.c: automatic takes NVIDIA DLSS where NGX offers it, else AMD FSR 3 (vk_ffxfg.c, 2x); live between them
     {"FRAME_GENERATION_METHOD", "auto", "auto|dlss|fsr3", LIVE},
-    {"ASPECT", "wide", "fit|stretch|wide", LIVE}, {"FOV", "100", "70..140", LIVE},
+    {"ASPECT", "fit", "fit|stretch|expand", LIVE}, {"FOV", "100", "70..140", LIVE},
     {"DRAW_DISTANCE", "100", "100..400", LIVE},   // resolution.c res_drawdist_live: on what loads after a change
     {"ANISO", "auto", "auto|game|2|4|8|16", RESTART},   // vk_texture.c sampler_features
     // colour adjustment (vk_color.c); the preset is the menu's, the four values are what the present uses
@@ -158,6 +158,7 @@ static const CfgMeta metas[] = {
     // ambient occlusion (vk_ao.c; gi adds the bounced light): read again at the next present after a
     // change
     {"AO", "off", "off|low|high|gi", LIVE},
+    {"HUD_AREA", "screen", "screen|center|inset", LIVE},
     // ray tracing (vk_rt.c): the sun's shadows, or all of them with the ambient light and one bounce
     {"RT", "off", "off|shadows|full", RESTART},
     // Game
@@ -1005,21 +1006,6 @@ static int migrate_once(const char *key, const char *done, const char *keep, con
     return reset ? 2 : 1;
 }
 
-// ---- the picture's shape: one move to wide. Up to 1.11.0 aspect was fit or stretch; wide, which fills a window wider
-// or taller than 16:9 with a view of its shape and is the same as fit in a 16:9 one, is the default since. A fit or stretch line in
-// tacticbunnies.ini was chosen when there was no wide to choose, so it is removed once and the default applies. The
-// marker aspect_migrated = 1 goes into the file whether or not a line moved, so fit or stretch picked afterwards
-// stays. The environment's AC_ASPECT is a choice for one launch and is not looked at. Returns 0 when nothing ran
-// (already done), 1 when only the marker was set, 2 when the aspect line was removed as well; the caller saves.
-int cfg_migrate_aspect(void) {
-    const char *was;
-    int r = migrate_once("ASPECT", "ASPECT_MIGRATED", "wide", &was);
-    if (r == 2)
-        rt_log("cfg: tacticbunnies.ini aspect = %s dates from before the wide view; removed once so the default, wide, "
-               "applies (aspect_migrated = 1 marks it done: fit or stretch picked again stays)", was);
-    return r;
-}
-
 // ---- out of focus: one move to running on. Up to 1.21.0 assume_focus = 0 paused nothing; now it stops the
 // game at each Alt+Tab, which nobody who stored a 0 then has seen. So a stored value other than 1 is removed once and
 // the default, 1, applies. The marker assume_focus_migrated = 1 goes into the file whether or not a line moved, so a 0
@@ -1066,6 +1052,37 @@ int cfg_smaa(void) {
     return on;
 }
 
+#ifdef _WIN32
+// A directory listing may fail partway even though named files work. Test
+// creation and re-opening directly, with exclusive creation for concurrent starts.
+static int cache_usable(const char *dir) {
+    char probe[1200];
+    if (!*dir || snprintf(probe, sizeof probe, "%s/.check-%llu-%u.tmp", dir,
+                          (unsigned long long)plat_now_ns(), plat_thread_id()) >= (int)sizeof probe) return 0;
+    plat_file_mkdir_p(dir);
+    PlatFile *file = plat_fs_create(probe, NULL);
+    if (!file) return 0;
+    int ok = plat_file_pwrite(file, "x", 1, 0) == 1;
+    plat_file_close(file);
+    file = plat_file_open(probe);
+    char byte;
+    ok = ok && file && plat_file_pread(file, &byte, 1, 0) == 1 && byte == 'x';
+    if (file) plat_file_close(file);
+    plat_file_delete(probe);
+    return ok;
+}
+
+enum ShaderCacheStatus cfg_shader_cache(char *path, unsigned capacity) {
+    if (cache_usable(path)) return CACHE_PRIMARY;
+    char local[1024], fallback[1100];
+    if (!plat_getenv("LOCALAPPDATA", local, sizeof local)) return CACHE_UNAVAILABLE;
+    int n = snprintf(fallback, sizeof fallback, "%s/TacticBunnies/shader-cache", local);
+    if (n < 0 || (unsigned)n >= capacity || !cache_usable(fallback)) return CACHE_UNAVAILABLE;
+    strcpy(path, fallback);
+    return CACHE_FALLBACK;
+}
+#endif
+
 void cfg_init(void) {
     load_ini();
     if (legacy_upscaler())
@@ -1076,8 +1093,7 @@ void cfg_init(void) {
                "turns it off)");
     // Saved at once, but no file is made only for the marker: without tacticbunnies.ini it stays pending in memory and goes
     // in with the first save that makes the file (a menu change, F11), the only way a stored output_res can appear.
-    int moved = cfg_migrate_deck_res(profile_of()), shape = cfg_migrate_aspect(), focus = cfg_migrate_focus();
-    if (moved < shape) moved = shape;
+    int moved = cfg_migrate_deck_res(profile_of()), focus = cfg_migrate_focus();
     if (moved < focus) moved = focus;
     if (moved == 2 || (moved == 1 && find_ini() && plat_file_exists(ini_path))) cfg_save();
 }

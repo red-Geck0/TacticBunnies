@@ -60,7 +60,8 @@ def build(log):
     runtime = OUT / 'obj/runtime'
     inputs = [ROOT / 'launcher/launcher.cpp', runtime / 'cfg.o', runtime / 'platform/win32.o',
               *sorted((runtime / 'third_party/imgui').glob('*.o'))]
-    if not LAUNCHER.exists() or any(f.stat().st_mtime > LAUNCHER.stat().st_mtime for f in inputs):
+    dependencies = [*inputs, ROOT / 'runtime/window_sizes.h', ROOT / 'runtime/cfg.h']
+    if not LAUNCHER.exists() or any(f.stat().st_mtime > LAUNCHER.stat().st_mtime for f in dependencies):
         rc, new, old = ROOT / 'build/launcher.rc', OUT / 'launcher.new.exe', OUT / 'launcher.old.exe'
         rc.write_text('1 ICON "runtime/tacticbunnies.ico"\n')
         run(log, 'Compiling the launcher', LLVM / 'llvm-windres.exe', rc, 'build/launcher_rc.o')

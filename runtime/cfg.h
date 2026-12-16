@@ -9,6 +9,12 @@ const char *cfg_get(const char *name);
 // Reads tacticbunnies.ini once, from mem_init after the address space is claimed and before any setting is read. Logs the file, its key count, unknown keys and environment overrides.
 void cfg_init(void);
 
+#ifdef _WIN32
+// Test the requested shader cache, substituting a per-user cache on failure.
+enum ShaderCacheStatus { CACHE_PRIMARY, CACHE_FALLBACK, CACHE_UNAVAILABLE };
+enum ShaderCacheStatus cfg_shader_cache(char *path, unsigned capacity);
+#endif
+
 // Replaces the loaded keys with those of the file at path (tests). 1 when the file was read, 0 when missing.
 // Not thread-safe: nothing else may call cfg_get meanwhile.
 int cfg_load(const char *path);
@@ -32,12 +38,8 @@ const char *cfg_device_profile(void);
 // fixed. Not thread-safe against readers of the settings.
 void cfg_force_profile(int deck);
 int cfg_migrate_deck_res(int deck);
-// The one-time move of a stored aspect = fit or stretch to the default, wide (cfg.c; cfg_init runs it and saves). Marks
-// tacticbunnies.ini with aspect_migrated = 1. Returns 0 when nothing ran, 1 when only the marker was set, 2 when the
-// aspect line was removed too. Not thread-safe against cfg_load.
-int cfg_migrate_aspect(void);
 // The one-time move of a stored assume_focus other than 1 to the default, 1 (cfg.c; cfg_init runs it and saves). Marks
-// tacticbunnies.ini with assume_focus_migrated = 1. Returns as cfg_migrate_aspect. Not thread-safe against cfg_load.
+// tacticbunnies.ini with assume_focus_migrated = 1. Returns 2 after a reset, 1 for a new marker, or 0 after migration. Not thread-safe against cfg_load.
 int cfg_migrate_focus(void);
 // Writes the keys cfg_set changed since the last save into tacticbunnies.ini next to tacticbunnies.exe (cfg_save_to: the file at path).
 // Only those lines change: the last line of a changed key gets the new value, a missing key goes under its section

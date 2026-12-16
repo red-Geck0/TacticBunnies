@@ -308,6 +308,11 @@ static void init_paths(void *param) {
     else if (root[0]) snprintf(xlate_exe, sizeof xlate_exe, "%s/build/xlate/ac_xlate" PLAT_EXE_SUFFIX, root);
     if (cache_cfg && *cache_cfg && strlen(cache_cfg) < sizeof cache_dir) strcpy(cache_dir, cache_cfg);
     else if (exe_dir[0]) snprintf(cache_dir, sizeof cache_dir, "%s/shader-cache", exe_dir);
+#ifdef _WIN32
+    enum ShaderCacheStatus status = cfg_shader_cache(cache_dir, sizeof cache_dir);
+    if (status == CACHE_FALLBACK) rt_log("gfx_shader: using fallback cache %s", cache_dir);
+    if (status == CACHE_UNAVAILABLE) rt_log("gfx_shader: cannot write shader cache or fallback, trying existing files in %s", cache_dir);
+#endif
     xlate_identity();
     if (cache_dir[0]) pack_open();
     use_preload_start();
@@ -925,9 +930,11 @@ static void use_preload(void *arg) {
         }
     }
     UsePreload st = {0};
-    plat_file_list(cache_dir, ".use", use_preload_file, &st);
+    int complete = plat_file_list(cache_dir, ".use", use_preload_file, &st);
     n += st.n, bad += st.bad;
-    plat_xchg32(&use_files_ready, 1);
+    // A partial directory listing cannot prove a shader is absent. Keep using
+    // named file reads on cache misses if enumeration failed.
+    if (complete) plat_xchg32(&use_files_ready, 1);
     rt_log("gfx_shader: %d use masks read in %.0f ms on a background thread (%d unreadable)", n,
            (plat_now_ns() - t0) / 1e6, bad);
     return;

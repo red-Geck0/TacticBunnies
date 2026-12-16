@@ -201,5 +201,44 @@ int res_wants_wide_overlay(const unsigned out[2]) { return (void)out, 0; }
 void res_fov_live(void) {}
 void res_drawdist_live(void) {}
 float res_wide_tick(void) { return 0; }
-void res_wide_window(unsigned w, unsigned h) { (void)w, (void)h; }
+static uint64_t window_extent;
+void res_wide_window(unsigned w, unsigned h) {
+    __atomic_store_n(&window_extent, ((uint64_t)w << 32) | h, __ATOMIC_RELAXED);
+}
+
+float res_expand_ratio(void) {
+    if (strcmp(cfg_value("AC_ASPECT"), "expand")) return 1;
+    uint64_t extent = __atomic_load_n(&window_extent, __ATOMIC_RELAXED);
+    unsigned w = (unsigned)(extent >> 32), h = (unsigned)extent;
+    return w && h ? (float)w * GAME_H / ((float)h * GAME_W) : 1;
+}
+
+// Fractions of the composed image occupied by the UI. The final blit may stretch
+// that image, so compensate on the long axis before compositing the UI.
+int res_hud_scale(float *sx, float *sy, int title) {
+    static unsigned seen = ~0u;
+    static int centered, stretch, expand;
+    static float inset;
+    unsigned version = cfg_version();
+    if (version != seen) {
+        const char *area = cfg_value("AC_HUD_AREA");
+        centered = !strcmp(area, "center") || !strcmp(area, "inset");
+        inset = !strcmp(area, "inset") ? 0.9f : 1.0f;
+        const char *shape = cfg_value("AC_ASPECT");
+        expand = !strcmp(shape, "expand");
+        stretch = !strcmp(shape, "stretch") || expand;
+        seen = version;
+    }
+    int menu = title && expand;
+    if (!centered && !menu) return 0;
+    *sx = *sy = menu ? 1.0f : inset;
+    uint64_t extent = __atomic_load_n(&window_extent, __ATOMIC_RELAXED);
+    unsigned w = (unsigned)(extent >> 32), h = (unsigned)extent;
+    if (stretch && w && h) {
+        double relative = ((double)w * GAME_H) / ((double)h * GAME_W);
+        if (relative > 1) *sx /= relative;
+        else *sy *= relative;
+    }
+    return *sx < 1 || *sy < 1;
+}
 float res_wide_shape(void) { return 0; }

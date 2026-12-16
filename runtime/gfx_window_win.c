@@ -57,7 +57,6 @@ static WINDOWPLACEMENT g_saved_place = {sizeof g_saved_place};   // the window b
 static int is_fullscreen(HWND h) { return !(GetWindowLongW(h, GWL_STYLE) & WS_OVERLAPPEDWINDOW); }
 
 #define cfg_fullscreen gfx_cfg_fullscreen
-#define cfg_window_size gfx_cfg_window_size
 
 unsigned gfx_window_dpi(void) { return (unsigned)plat_cas32(&g_dpi, 0, 0); }
 
@@ -69,6 +68,26 @@ static void outer_size(HWND h, int cw, int ch, int *ow, int *oh) {
     AdjustWindowRectExForDpi(&r, WND_STYLE, FALSE, 0, h ? GetDpiForWindow(h) : GetDpiForSystem());
     *ow = r.right - r.left;
     *oh = r.bottom - r.top;
+}
+
+// A window preset larger than the monitor would be clamped on each axis by
+// Windows, losing its aspect ratio. Fit the client and its frame as a unit.
+static void cfg_window_size(HWND window, int *cw, int *ch) {
+    gfx_cfg_window_size(cw, ch);
+    MONITORINFO mi = {sizeof mi};
+    if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY), &mi)) return;
+    int border_w, border_h;
+    outer_size(window, 0, 0, &border_w, &border_h);
+    int avail_w = mi.rcWork.right - mi.rcWork.left - border_w;
+    int avail_h = mi.rcWork.bottom - mi.rcWork.top - border_h;
+    if (avail_w <= 0 || avail_h <= 0 || (*cw <= avail_w && *ch <= avail_h)) return;
+    if ((int64_t)avail_w * *ch < (int64_t)avail_h * *cw) {
+        *ch = MulDiv(*ch, avail_w, *cw);
+        *cw = avail_w;
+    } else {
+        *cw = MulDiv(*cw, avail_h, *ch);
+        *ch = avail_h;
+    }
 }
 
 // Windows turns the display off and sleeps after the idle timeout, and gamepad input does not count as activity. While
@@ -121,7 +140,7 @@ static void apply_settings(HWND h) {
     note_applied();
     if (size_changed) {
         int cw, ch, ow, oh;
-        cfg_window_size(&cw, &ch);
+        cfg_window_size(h, &cw, &ch);
         outer_size(h, cw, ch, &ow, &oh);
         if (is_fullscreen(h)) {
             RECT *n = &g_saved_place.rcNormalPosition;
@@ -307,7 +326,7 @@ static void window_main(void *arg) {
                       .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW), .lpszClassName = L"TacticBunniesWindow"};
     RegisterClassExW(&wc);
     int cw, ch, ow, oh;
-    cfg_window_size(&cw, &ch);
+    cfg_window_size(NULL, &cw, &ch);
     outer_size(NULL, cw, ch, &ow, &oh);
     // The window opens behind the user's windows without taking focus: it shows the game's blank loading frames for a
     // while, and must not cover what the player works on meanwhile. The game still counts itself in focus until the
@@ -328,6 +347,7 @@ static void window_main(void *arg) {
         ImmAssociateContext(g_hwnd, NULL);
         // The frame was measured at the system DPI; the window may have opened on a monitor at another scale.
         plat_xchg32(&g_dpi, (int32_t)GetDpiForWindow(g_hwnd));
+        cfg_window_size(g_hwnd, &cw, &ch);
         outer_size(g_hwnd, cw, ch, &ow, &oh);
         SetWindowPos(g_hwnd, HWND_BOTTOM, 0, 0, ow, oh, SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         if (!background) {
