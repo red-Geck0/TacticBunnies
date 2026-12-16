@@ -548,7 +548,12 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LEVELS_NO_SAVE] = "A level starts from your saved game: start a new game and play to its first save.",
     [UI_MENU_LEVELS_INTRO] = "Start the game at any level. Your own save stays as it is.",
     [UI_MENU_LEVELS_CHAPTER_DESC] = "Shows the levels of this chapter in the order of the story.",
-    [UI_MENU_LEVELS_ROW_DESC] = "Restarts the game at this level (%s).\n\nIt is played in a copy of your save, with the "
+    [UI_MENU_LEVELS_CONFIRM] = "Load this level on a temporary copy? Unsaved progress will be lost.",
+    [UI_MENU_LEVELS_LOAD] = "Load level",
+    [UI_MENU_LEVELS_FAILED] = "Cannot prepare a private save. Wait for saving to finish and try again.",
+    [UI_MENU_LEVELS_WAIT] = "Loading level on a temporary save. Press B to stop.",
+    [UI_MENU_LEVELS_STOP] = "Automatic loading stopped. Your temporary session will not be saved.",
+    [UI_MENU_LEVELS_ROW_DESC] = "Loads this level (%s).\n\nIt is played in a copy of your save, with the "
                                 "heroes and weapons you have now. What you do there is not kept: the next normal start "
                                 "goes on with your own save.",
     [UI_MENU_LEVELS_BACK] = "Back to the chapters", [UI_MENU_LEVELS_BACK_DESC] = "Shows the list of chapters again.",

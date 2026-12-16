@@ -23,6 +23,7 @@
 
 #include "cfg.h"
 #include "host.h"
+#include "levels.h"
 #include "nvn_api.h"
 #include "nvn_hmap.h"
 #include "nvn_tex.h"
@@ -2397,6 +2398,14 @@ static void record_fixed(VkExec *ex, int anchor_title) {
     int hud = ex->pass_ncolor == 1 && ex->color[0].tex && (ex->color[0].tex->d.flags & NVN_TEXTURE_FLAGS_DISPLAY)
               && ex->pipe.vstream[0].stride == 56 && ex->pipe.vattr[1] == (16 << 8 | 0x25)
               && ex->pipe.vattr[2] == (20 << 8 | 0x25) && res_hud_scale(&sx, &sy, vk_usnap_title_camera());
+    if (level_pending() && ex->pipe.vstream[0].stride == 56 && ex->color[0].tex &&
+        (ex->color[0].tex->d.flags & NVN_TEXTURE_FLAGS_DISPLAY) && ex->vbuf[0].size >= 224) {
+        uint64_t handle = ex->tex[NVN_STAGE_FS][1];
+        const VkTexImage *atlas = handle ? vk_texture_by_id(NVN_HANDLE_TEX(handle), NULL, NULL) : NULL;
+        VkMemSpan span;
+        if (atlas && ex->vbuf[0].address && vk_mem_resolve(ex->vbuf[0].address, 224, &span) && !span.alloc)
+            level_ui(atlas->width, atlas->height, (const float *)(uintptr_t)ex->vbuf[0].address);
+    }
     const unsigned layout_bits = VK_EXEC_DIRTY_VIEWPORT | VK_EXEC_DIRTY_SCISSOR;
     if (hud) {
         // Cinematic bars and solid screen overlays use the same vertices as widgets,

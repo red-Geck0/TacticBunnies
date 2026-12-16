@@ -208,15 +208,17 @@ permissions or set `shader_cache` in `tacticbunnies.ini` to a writable directory
 ## Level selector (Kingdom Battle)
 
 F2, or Minus + L + R held for a moment, opens the menu at its Levels tab: 196 explorations and battles by world and
-chapter. D-pad and A choose, B goes back to the chapters, then closes. A level restarts the game (after a question) and
-goes through the title by itself. The same from a command line:
+chapter. D-pad and A choose, B goes back to the chapters, then closes. After confirmation, the selector uses the game's
+pause and title menus to load the level in the same process. Choose a level from the title screen or when the game
+can be paused. B stops automatic navigation. If a screen is unavailable, navigation stops after 20 seconds of game
+time. The session stays temporary even if navigation stops. To start directly from a command line:
 
     tacticbunnies.exe --levels [text]               the names, e.g. W02_C05_B01_MidBoss
     tacticbunnies.exe --level W02_C05_B01_MidBoss
 
-A level is played in a copy of the save slot used last, in `<profile>/levels`, made anew at each start; the player's own
-save is only read. "Return to my own save" on the tab, or any normal start, goes back to it. Without a started game there
-is nothing to copy and the game starts as usual.
+A level is played in a copy of the save slot used last, in `<profile>/levels`, made anew for each selection. The player's own
+save is only read. "Return to my own save" restarts the game to reconnect to it. A normal start also uses it.
+Without a started game there is nothing to copy and the game starts as usual.
 
 The game keeps checkpoints in explorations only, so a battle starts at the end of the exploration before it, scenes have
 no row, and neither have the battles that directly follow another one (W04_C05_B02, W04_C08_B03 and B04). Challenges,

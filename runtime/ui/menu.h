@@ -24,6 +24,7 @@ extern "C" {
 
 // ---- state, any thread
 int menu_is_open(void);
+int menu_levels_active(void);
 void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plus on the pad
 // --launcher (gfx_window_probe.c launcher_run): the menu is all there is. It stays open, its first button is "Play", which
 // saves and starts the game in a new process (AC_LAUNCHED tells main.c), and it has no notes about a running game.

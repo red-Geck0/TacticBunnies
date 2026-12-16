@@ -27,6 +27,7 @@
 #include "flight.h"
 #include "gfx.h"
 #include "host.h"
+#include "levels.h"
 #include "nvn_api.h"
 #include "vk.h"
 #include "vk_exec.h"
@@ -203,6 +204,7 @@ static void present_repeat(const tex_t *t, uint64_t at_ns, uint64_t value) {
 static void present_image(const tex_t *t, const int crop[4], uint64_t at_ns, uint64_t queued, uint64_t frame,
                           uint64_t value, float shape, uint64_t lid) {
     static volatile int32_t n_skipped;
+    level_frame();
     vk_exec_frame_log(t, frame);
     VkFgFrame fg;   // frame generation: the upscaler's inputs of this frame, before vk_dlaa_frame ends it
     memset(&fg, 0, sizeof fg);

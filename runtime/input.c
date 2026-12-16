@@ -793,6 +793,11 @@ static void poll_merged(int who, uint64_t *buttons, int32_t *lx, int32_t *ly, in
     }
     script_apply(who > 0, &b, sl, sr);
     if (who <= 0 && level_boot_press(frame_step_ticks())) b |= 1ull << B_A;
+    if (who <= 0 && level_pending() && !menu_is_open()) {
+        if (b & (1ull << B_B)) level_cancel();
+        b = level_buttons(frame_step_ticks());
+        sl[0] = sl[1] = sr[0] = sr[1] = 0;
+    }
     if (who == (players > 1 ? 0 : -1)) rec_apply(b, sl, sr);
     uint64_t raw = b;
     stick_bits(&raw, sl[0], sl[1], B_SL_LEFT);

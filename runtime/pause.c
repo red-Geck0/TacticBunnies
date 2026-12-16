@@ -43,6 +43,7 @@
 #include "gfx.h"
 #include "host.h"
 #include "input.h"
+#include "levels.h"
 #include "pause.h"
 #include "platform/platform.h"
 #include "ui/menu.h"
@@ -55,7 +56,7 @@ static const char *const why_text[] = {"", "menu", "out of focus", "menu and out
 
 // AC_ASSUME_FOCUS is looked up only while out of focus, and at each call, so a change takes effect at once.
 static int pause_reasons(void) {
-    int why = menu_is_open() && cfg_bool("AC_MENU_PAUSE") ? WHY_MENU : 0;
+    int why = menu_is_open() && (cfg_bool("AC_MENU_PAUSE") || menu_levels_active()) ? WHY_MENU : 0;
     if (!gfx_window_focused() && !cfg_bool("AC_ASSUME_FOCUS")) why |= WHY_FOCUS;
     return why;
 }
@@ -80,6 +81,7 @@ void pause_frame(const tex_t *t) {
     static unsigned count;
     static const char saving[] = "a save is being written", no_repeat[] = "this back end cannot repeat a picture",
                       refused[] = "the threads could not be stopped, tried again every 2 s";
+    level_pause_tick();
     int why = pause_reasons();
     if (__builtin_expect(!why, 1)) {
         if (__builtin_expect(held_by != NULL, 0)) {

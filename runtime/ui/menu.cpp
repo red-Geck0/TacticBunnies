@@ -1029,20 +1029,31 @@ static void restart_confirm(void) {
                                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize))
         return;
     g_modal = true;
-    ImGui::TextUnformatted(menu_text(UI_MENU_RESTART_CONFIRM));
+    const bool live = !menu_launcher && restart_level && *restart_level;
+    static bool failed;
+    if (ImGui::IsWindowAppearing()) failed = false;
+    ImGui::TextUnformatted(menu_text(live ? UI_MENU_LEVELS_CONFIRM : UI_MENU_RESTART_CONFIRM));
+    if (failed) ImGui::TextColored(ImVec4(1, 0.5f, 0.3f, 1), "%s", menu_text(UI_MENU_LEVELS_FAILED));
     bool saving = fs_save_busy() != 0;
     if (saving || !cfg_last_save_ok())
         ImGui::TextColored(ImVec4(0.95f, 0.45f, 0.35f, 1), "%s",
                            menu_text(saving ? UI_MENU_RESTART_SAVING : UI_MENU_SAVE_FAILED));
     ImGui::Spacing();
-    const char *yes = menu_text(UI_MENU_RESTART_YES), *no = menu_text(UI_MENU_RESET_NO);
+    const char *yes = menu_text(live ? UI_MENU_LEVELS_LOAD : UI_MENU_RESTART_YES), *no = menu_text(UI_MENU_RESET_NO);
     const ImGuiStyle &st = ImGui::GetStyle();
     float bw = fmaxf(ImGui::CalcTextSize(yes).x, ImGui::CalcTextSize(no).x) + st.FramePadding.x * 4;
     bool close = ImGui::Button(no, ImVec2(bw, 0));
     if (ImGui::IsWindowAppearing()) ImGui::SetItemDefaultFocus();
     ImGui::SameLine();
     ImGui::BeginDisabled(saving);
-    if (ImGui::Button(yes, ImVec2(bw, 0)) && cfg_save()) {
+    bool accepted = ImGui::Button(yes, ImVec2(bw, 0));
+    if (accepted && live) {
+        failed = !level_switch(restart_level);
+        if (!failed) {
+            close = true;
+            set_open(0);
+        }
+    } else if (accepted && cfg_save()) {
         if (restart_rebuild) cheats_rebuild_allow();
         if (restart_level) level_request(*restart_level ? restart_level : nullptr);
         if (menu_launcher) plat_setenv("AC_LAUNCHED", "1");
@@ -1308,11 +1319,12 @@ static void tab_menu(float scale) {
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
                                               UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,
                                               UI_MENU_TAB_MODS, UI_MENU_TAB_LEVELS};
-static int g_tab;               // the tab shown
+static std::atomic<int> g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
 
 static std::atomic<int> g_levels_asked;   // the next frame shows the Levels tab
+extern "C" int menu_levels_active(void) { return g_levels_asked.load() || g_tab.load() == TAB_LEVELS; }
 extern "C" void menu_levels(void) {
     if (g_failed_flag()) return;
     bool close = menu_is_open() && g_tab == TAB_LEVELS;
@@ -1817,7 +1829,8 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
 // The line save_pages.c leaves for a few seconds after a page switch or a refused one: at the top centre, over the
 // game and the menu.
 static void save_page_note_draw(const MenuTarget *t, float scale) {
-    const char *s = save_pages_note();
+    const char *s = level_pending() ? menu_text(UI_MENU_LEVELS_WAIT) :
+                    level_stopped() ? menu_text(UI_MENU_LEVELS_STOP) : save_pages_note();
     if (!s) return;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImVec2 sz = ImGui::CalcTextSize(s);
@@ -1884,7 +1897,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             if (const char *f = cfg_get("AC_MENU_TEST_FOCUS")) opt_focus_key(f);
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !save_pages_note()) {
+        } else if (!g_perf_mode && !save_pages_note() && !level_pending() && !level_stopped()) {
             return 0;
         }
     }
@@ -1913,7 +1926,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
         io.ClearInputKeys();
         io.ClearInputMouse();
         g_last_ns = 0;
-        g_focus_page = g_tab_request >= 0 ? g_tab_request : g_tab;   // opening: the first row has the cursor
+        g_focus_page = g_tab_request >= 0 ? g_tab_request : g_tab.load();   // opening: the first row has the cursor
         if (GImGui->OpenPopupStack.Size) ImGui::ClosePopupToLevel(0, false);   // a confirmation left open on closing
         g_modal = false;
     }

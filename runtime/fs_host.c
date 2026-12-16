@@ -49,6 +49,11 @@ static Dir dirs[NDIRS];
 static PlatMutex lock = PLAT_MUTEX_INIT;
 static char profile[1024], save_root[1100], work_root[1100];
 static volatile int32_t storage_ready;
+// Live level sessions stay isolated until process exit. Before the title
+// appears even the outgoing chapter's autosave is confined to its work tree.
+static volatile int32_t level_session;
+static char live_save[1024], staged_save[1024];
+static int next_level_dir;
 
 static void need(int c, const char *m) {
     if (!c) rt_fatal("fs: %s", m);
@@ -547,6 +552,10 @@ static void commit_main(void *arg) {
 
 static uint32_t save_commit(void) {
     save_wait_commit();   // the previous Commit
+    if (plat_cas32(&level_session, 0, 0)) {
+        plat_xchg32(&save_dirty, 0);
+        return 0;
+    }
     static int quiet;
     if (!plat_cas32(&save_dirty, 0, 0)) {
         if (!quiet++) rt_log("fs commit save: nothing changed (logged once)");
@@ -760,7 +769,7 @@ int fs_save_page_switch_for(int page, int load, int (*check)(const char *dir), v
     plat_mutex_lock(&tx_lock);
     int r = FS_PAGE_OK;
     if (!load && game_in_progress()) r = FS_PAGE_IN_GAME;
-    else if (sweeping || save_mounts || *ready_root || fs_save_busy()) r = FS_PAGE_BUSY;
+    else if (level_session || sweeping || save_mounts || *ready_root || fs_save_busy()) r = FS_PAGE_BUSY;
     else if (page == page_active) r = FS_PAGE_OK;
     else if (check && (r = check(save_root)) != FS_PAGE_OK) {
     } else if (page_swap(page_active, page)) {
@@ -794,7 +803,7 @@ static void level_storage(const uint64_t uid[2]) {
     need(snprintf(to, sizeof to, "%s/levels/save/%016llx%016llx", profile, (unsigned long long)uid[1],
                   (unsigned long long)uid[0]) < (int)sizeof to, "save path");
     // shortcut: a commit a crash left in save-tx is not looked at, the copy then has the save before it; recover first if it matters
-    if (copy_tree(from, to, NULL, 0, &n, &linked, &bytes) || !level_apply(to)) {
+    if (copy_tree(from, to, NULL, 0, &n, &linked, &bytes) || !level_write_copy(to, l)) {
         rt_log("level: the save could not be set to %s; the game starts as usual", l->unit);
         return;
     }
@@ -810,6 +819,69 @@ int fs_level_ready(void) {
     account_uid(uid);
     return snprintf(p, sizeof p, "%s/save/%016llx%016llx", rt_config()->profile, (unsigned long long)uid[1],
                     (unsigned long long)uid[0]) < (int)sizeof p && level_has_save(p);
+}
+
+// Commit is disabled only after the full private tree has been prepared.
+// The guest is stopped in the F2 menu. Never replace the player's mount
+// during an outstanding transaction or with an open save handle.
+static int level_idle(void) {
+    if (!save_mounts || save_writers || commit_pending || *ready_root) return 0;
+    for (int i = 0; i < NFILES; i++)
+        if (files[i].h && files[i].tag[0]) return 0;
+    return 1;
+}
+
+int fs_level_stage(const Level *level) {
+    if (!level || !kern_paused() || !storage_ready || !plat_mutex_trylock(&tx_lock)) return 0;
+    int ok = 0;
+    if (!plat_mutex_trylock(&lock)) goto done;
+    if (!level_idle() || (save_dirty && !level_session)) goto unlock;
+    char base[PATH_CAP], source[PATH_CAP], target[sizeof staged_save];
+    uint64_t uid[2], bytes = 0;
+    int files_copied = 0, links = 0;
+    account_uid(uid);
+    const char *root = rt_config()->profile;
+    if (snprintf(base, sizeof base, "%s/levels", root) >= (int)sizeof base || !make_dir(base)) goto unlock;
+    if (snprintf(source, sizeof source, "%s/save/%016llx%016llx", root, (unsigned long long)uid[1],
+                 (unsigned long long)uid[0]) >= (int)sizeof source) goto unlock;
+    if (snprintf(target, sizeof target, "%s/live-%d", base, next_level_dir)
+        >= (int)sizeof target) goto unlock;
+    if (remove_tree(target) || copy_tree(source, target, NULL, 0, &files_copied, &links, &bytes) ||
+        !level_write_copy(target, level)) goto unlock;
+    strcpy(staged_save, target);
+    plat_xchg32(&level_session, 1);
+    rt_log("level: staged %s in %s, player save commits disabled", level->unit, target);
+    ok = 1;
+unlock:
+    plat_mutex_unlock(&lock);
+done:
+    plat_mutex_unlock(&tx_lock);
+    return ok;
+}
+
+// Switch all save lookups together, after the old chapter has closed.
+int fs_level_activate(void) {
+    if (!plat_mutex_trylock(&tx_lock)) return 0;
+    int ok = 0;
+    if (plat_mutex_trylock(&lock)) {
+        if (*staged_save && level_idle()) {
+            if (!level_sync(*live_save ? live_save : work_root, staged_save)) {
+                rt_log("level: cannot identify cached slot summary");
+                plat_mutex_unlock(&lock);
+                plat_mutex_unlock(&tx_lock);
+                return -1;
+            }
+            strcpy(live_save, staged_save);
+            next_level_dir ^= 1;
+            *staged_save = 0;
+            plat_xchg32(&save_dirty, 0);
+            rt_log("level: switched save mount to %s", live_save);
+            ok = 1;
+        }
+        plat_mutex_unlock(&lock);
+    }
+    plat_mutex_unlock(&tx_lock);
+    return ok;
 }
 
 static void storage_init(void *param) {
@@ -902,7 +974,8 @@ static uint32_t host_path_kind(const char *path, char *out, size_t cap, int *kin
     plat_mutex_lock_shared(&lock);
     for (int i = 0; i < NMOUNTS; i++)
         if (mounts[i].kind && strlen(mounts[i].name) == n && !strncmp(mounts[i].name, path, n)) {
-            strcpy(root, mounts[i].root);
+            int save = mounts[i].kind == M_SAVE || mounts[i].kind == M_SAVE_RO;
+            strcpy(root, save && *live_save ? live_save : mounts[i].root);
             k = mounts[i].kind;
         }
     plat_mutex_unlock_shared(&lock);
@@ -1104,7 +1177,6 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     if (romfs_owns(path)) return romfs_open(out, path, mode);
     fs_trace(mode & FS_OPEN_WRITE ? "write" : "read", path);
     if (!out || !(mode & (FS_OPEN_READ | FS_OPEN_WRITE)) || (mode & ~7)) return FS_R_INVALID_ARGUMENT;
-    if (!(mode & FS_OPEN_WRITE)) level_boot_file(path);
     char p[PATH_CAP];
     int kind = M_FREE;
     uint32_t r = host_path_kind(path, p, sizeof p, &kind);
@@ -1123,6 +1195,7 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
             if (kind == M_SAVE || kind == M_SAVE_RO) snprintf(files[i].tag, sizeof files[i].tag, "%s", path);
             *out = FILE_BASE + (uint64_t)i;
             plat_mutex_unlock(&lock);
+            if (kind == M_SAVE && !save_writer) level_boot_file(path);
             if (save_writer) {
                 plat_inc32(&save_writers);
                 save_touched();
@@ -1984,6 +2057,19 @@ static void probe_save_tx(const uint64_t *uid) {
           FS_R_UNSUPPORTED_OPEN && RES(S_CREATE_FILE, U("ro:/x"), 0) == FS_R_UNSUPPORTED_OPEN &&
           RES(S_RENAME_FILE, U("save:/tx_a.sav"), U("ro:/y")) == FS_R_INVALID_PATH, "MountSaveDataReadOnly");
     CALL(S_UNMOUNT, U("ro"));
+    // The outgoing chapter can autosave before the title appears. Neither that
+    // commit nor subsequent writes to a live level may replace the real save.
+    plat_xchg32(&level_session, 1);
+    CHECK(tx_commit() == 0 && tx_read_committed("tx_a.sav") == committed, "outgoing level autosave");
+    snprintf(staged_save, sizeof staged_save, "%s/test-level", profile);
+    CHECK(make_dir(staged_save), "private level directory");
+    strcpy(live_save, staged_save);
+    *staged_save = 0;
+    CHECK(tx_read(a) == -1, "private level mount");
+    CHECK(tx_write(a, 42) && tx_commit() == 0 && tx_read(a) == 42 &&
+          tx_read_committed("tx_a.sav") == committed, "private level autosave");
+    *live_save = 0;
+    plat_xchg32(&level_session, 0);
     CHECK(RES(S_DELETE_FILE, U(a)) == 0 && RES(S_DELETE_FILE, U(b)) == 0 && tx_commit() == 0 &&
           tx_read_committed("tx_a.sav") == -1, "Commit of deletions");
     printf("save tx: uncommitted writes visible to the game and dropped by a restart and by Unmount, commits kept; a "

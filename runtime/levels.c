@@ -1,11 +1,13 @@
 // The level selector's list and its save edit (levels.h). levels.tsv next to the exe is made from the player's own game by
 // tools/level_save.py export: the fields of Level in order.
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "host.h"
 #include "levels.h"
+#include "input_map.h"
 #include "platform/platform.h"
 
 static Level *list;
@@ -150,16 +152,210 @@ static int each_file(const char *dir, const Level *l) {
     return ok;
 }
 
+int level_write_copy(const char *dir, const Level *level) { return each_file(dir, level); }
 int level_has_save(const char *save_dir) { return each_file(save_dir, NULL); }
-int level_apply(const char *save_dir) { return level_requested() && each_file(save_dir, level_requested()); }
+
+// The game reads ProfileSummary only at boot. Returning to the castle title
+// retains three 80-byte slot records, including the last chapter region.
+// Match all three records against the outgoing profile while the guest is
+// stopped. An unknown layout or a second match must never be written to.
+typedef struct {
+    uint8_t used, padding[7];
+    uint64_t region[2], checkpoint[2];
+    int32_t stats[7], team[3];
+} SlotSummary;
+_Static_assert(sizeof(SlotSummary) == 80, "ProfileSummary slot layout");
+
+static int region_id(const char *s, uint64_t *id) {
+    unsigned long long hi, lo;
+    if (!s || sscanf(s, "%16llx%16llx", &hi, &lo) != 2) return 0;
+    id[0] = hi;
+    id[1] = lo;
+    return 1;
+}
+
+static int summaries(const char *s, SlotSummary expected[3]) {
+    static const char *keys[] = {"myLastCompletedChapterRegionNumber", "myLastCompletedChapterNumber",
+                                 "myChaptersCompletedCount", "myChallengesCompletedCount",
+                                 "myDlcChallengesCompletedCount", "myCollectiblesCount", "myPuzzlePiecesCollectedCount"};
+    s = strstr(s, "\"SlotsSummaries\":[");
+    for (int i = 0; i < 3; i++) {
+        if (!s || !(s = strstr(s, "\"myIsUsed\":"))) return 0;
+        expected[i].used = !strncmp(s + strlen("\"myIsUsed\":"), "true", 4);
+        const char *key = "\"Region With Inside Chapter Checkpoint\":\"";
+        if (!(s = strstr(s, key)) || !region_id(s + strlen(key), expected[i].checkpoint)) return 0;
+        for (int j = 0; j < 7; j++) {
+            if (!(s = strstr(s, keys[j]))) return 0;
+            expected[i].stats[j] = atoi(s + strlen(keys[j]) + 2);
+        }
+        if (!(s = strstr(s, "\"myTeamMembers\":["))) return 0;
+        s = strchr(s, '[');
+        for (int j = 0; j < 3; j++) {
+            expected[i].team[j] = atoi(s + 1);
+            if (j < 2 && !(s = strchr(s + 1, ','))) return 0;
+        }
+    }
+    return 1;
+}
+
+static int matches(const SlotSummary *p, const SlotSummary *expected) {
+    for (int i = 0; i < 3; i++, p++, expected++)
+        if (p->used != expected->used || memcmp(p->checkpoint, expected->checkpoint, 16) ||
+            memcmp(p->stats, expected->stats, sizeof p->stats) || memcmp(p->team, expected->team, sizeof p->team))
+            return 0;
+    return 1;
+}
+
+int level_sync(const char *current, const char *target) {
+    size_t cap;
+    char *from = read_save(current, "RKB_Profile", &cap), *to = read_save(target, "RKB_Profile", &cap);
+    SlotSummary before[3] = {0}, after[3] = {0};
+    int slot = to ? slot_of(to) : -1;
+    int ok = slot >= 0 && from && slot_of(from) == slot && summaries(from, before) && summaries(to, after);
+    free(from);
+    free(to);
+    if (!ok || !kern_paused()) return 0;
+    if (!memcmp(before[slot].checkpoint, after[slot].checkpoint, 16)) return 1;
+    RtRange alias = mem_layout()->alias;
+    SlotSummary *found = NULL;
+    for (uint64_t a = alias.base; a < alias.base + alias.size;) {
+        RtMemoryInfo m;
+        if (mem_query(a, &m) || !m.size || m.base + m.size <= a) return 0;
+        a = m.base + m.size;
+        if ((m.perm & 3) != 3) continue;
+        for (uint64_t p = m.base; p + sizeof before <= a; p += 8) {
+            SlotSummary *row = (SlotSummary *)(uintptr_t)p;
+            if (row[slot].stats[0] != before[slot].stats[0] || !matches(row, before)) continue;
+            if (found) return 0;
+            found = row;
+        }
+    }
+    if (!found) return 0;
+    SlotSummary *row = found + slot;
+    mem_thaw((uintptr_t)row, sizeof *row);
+    memcpy(row->checkpoint, after[slot].checkpoint, 16);
+    if (!memcmp(row->region, before[slot].checkpoint, 16)) memcpy(row->region, after[slot].checkpoint, 16);
+    return 1;
+}
 
 // ---- the title screens
 static volatile int32_t boot_on;
+static volatile int32_t switching;
+static volatile int64_t pulse;
+static uint64_t started, next_press;
+static int opened, quitting;
+static volatile int32_t activated, activate_request;
+
+void level_pause_tick(void) {
+    if (!__atomic_load_n(&activate_request, __ATOMIC_ACQUIRE) || !level_pending() || !kern_pause()) return;
+    int status = fs_level_activate();
+    if (status < 0) level_cancel();
+    if (status > 0) plat_xchg32(&activated, 1);
+    if (status) plat_xchg32(&activate_request, 0);
+    kern_resume();
+}
+static volatile int64_t stopped_until;
+
+int level_stopped(void) {
+    uint64_t until = (uint64_t)__atomic_load_n(&stopped_until, __ATOMIC_RELAXED);
+    return until && plat_now_ns() < until;
+}
+
+void level_cancel(void) {
+    if (!plat_xchg32(&switching, 0)) return;
+    plat_xchg64(&stopped_until, (int64_t)plat_now_ns() + 8000000000ll);
+    rt_log("level: automatic loading stopped; save remains isolated");
+}
+
+// Only navigate the game's menus when the corresponding screen is visible.
+// Screen observations belong to one replay frame. Buttons expire on game time.
+static struct {
+    int logo, prompt, story, slots, pause, rows, selected, question;
+} screen;
+
+int level_pending(void) { return __atomic_load_n(&switching, __ATOMIC_ACQUIRE); }
+
+int level_switch(const char *unit) {
+    const Level *level = levels_at(levels_find(unit));
+    if (level_pending() || !fs_level_stage(level)) return 0;
+    level_request(unit);
+    plat_xchg32(&boot_on, 0);
+    started = frame_step_ticks();
+    next_press = started + 24;
+    opened = quitting = 0;
+    plat_xchg32(&activate_request, 0);
+    plat_xchg32(&activated, 0);
+    plat_xchg64(&stopped_until, 0);
+    plat_xchg64(&pulse, 0);
+    memset(&screen, 0, sizeof screen);
+    plat_xchg32(&switching, 1);
+    return 1;
+}
+
+// The title logo, story ribbon, file cards, pause dimmer and confirmation
+// badge have fixed rectangles on the original 1920x1080 canvas in every language.
+void level_ui(unsigned w, unsigned h, const float *v) {
+    float x = v[0], y = v[1], right = v[28];
+    if (w == 1024 && h == 512 && ((fabsf(x + 614) <= 2 && y < 0) || (x < -800 && y > 150)))
+        screen.logo = 1;
+    if (w == 128 && h == 128 && y == 0 && fabsf(right - x - 60) <= 1) screen.prompt = 1;
+    if (w == 1024 && h == 128) {
+        if (fabsf(x + 140) <= 2 && fabsf(y + 118) <= 2) screen.story = 1;
+        if (fabsf(x + 230) <= 2 && fabsf(y - 80) <= 2) screen.slots = 1;
+    }
+    if (w == 1024 && h == 128 && x < -400 && x > -600 && y < 0 && y > -50 && right > 0) {
+        if (fabsf(right - x - 768) < 3) screen.selected = ++screen.rows;
+        else if (fabsf(right - x - 563) < 3) screen.rows++;
+    }
+    // The pause artwork changes by world. Its dimmer and stacked ribbons do not.
+    if (w == 1 && h == 1 && fabsf(x + 1024) < 2 && fabsf(y + 1024) < 2 && fabsf(right - 1024) < 2)
+        screen.pause = 1;
+    if (w == 512 && h == 512 && fabsf(x - 162) <= 2 && fabsf(y + 238) <= 2) screen.question = 1;
+}
+
+uint64_t level_buttons(uint64_t tick) {
+    uint64_t p = (uint64_t)__atomic_load_n(&pulse, __ATOMIC_ACQUIRE);
+    return level_pending() && tick < (p >> 8) ? 1ull << (p & 63) : 0;
+}
+
+static void press(int button, uint64_t tick) {
+    plat_xchg64(&pulse, (int64_t)((tick + 6) << 8) | button);
+    next_press = tick + 50;
+}
+
+void level_frame(void) {
+    if (!level_pending()) return;
+    uint64_t tick = frame_step_ticks();
+    if (tick - started > 1200) {
+        level_cancel();
+    } else if (tick >= next_press) {
+        if ((screen.logo && screen.prompt) || screen.story || screen.slots) {
+            if (!activated) plat_xchg32(&activate_request, 1);
+            if (activated) press(B_A, tick);
+        } else if (screen.pause && screen.rows >= 3 && screen.selected) {
+            opened = 1;
+            quitting = screen.selected == screen.rows;
+            press(quitting ? B_A : B_UP, tick);
+        } else if (quitting && screen.question) {
+            press(B_A, tick);
+            quitting = 0;
+        } else if (!opened && !activated) {
+            opened = 1;
+            press(B_PLUS, tick);
+        }
+    }
+    memset(&screen, 0, sizeof screen);
+}
 
 void level_boot_start(void) { plat_xchg32(&boot_on, 1); }
 
 void level_boot_file(const char *path) {
-    if (path && strstr(path, "_ChapterProgress") && plat_xchg32(&boot_on, 0)) rt_log("level: the game loads the slot");
+    // Returning from an exploration can resume from the world checkpoint.
+    // Both progress files in the temporary slot point to the selected unit.
+    if (!path || (!strstr(path, "_ChapterProgress.SAVE") && !strstr(path, "_WorldProgress.SAVE"))) return;
+    if (plat_xchg32(&boot_on, 0)) rt_log("level: the game loads the slot");
+    if (level_pending() && activated && plat_xchg32(&switching, 0))
+        rt_log("level: loading the private save via %s without restart", path);
 }
 
 int level_boot_press(uint64_t tick) {
