@@ -2357,7 +2357,39 @@ static VkViewport draw_viewport(VkExec *ex) {
     return v;
 }
 
-static void record_fixed(VkExec *ex) {
+// Title graphics use a 1920 x 1080 canvas with the origin at its centre.
+// The logo, copyright and mode ribbons are separate screen-space batches.
+// The start prompt can share the last font batch with the copyright.
+static void title_anchor(VkExec *ex, const VkTexImage *atlas, float *dx, float *dy) {
+    const NVNbufferRange *range = &ex->vbuf[0];
+    VkMemSpan span;
+    const unsigned quad_bytes = 4 * 56;
+    if (range->size < quad_bytes || range->size % quad_bytes ||
+        !vk_mem_resolve(range->address, range->size, &span) || span.alloc) return;
+    const float *v = (const float *)(uintptr_t)range->address;
+    float x = v[0], y = v[1];
+    if (atlas->width == 1024 && atlas->height == 512 && x < -800 && y > 150) {
+        *dx = *dy = 0; // upper left logo
+    } else if (atlas->format == VK_FORMAT_R8_UNORM && x < -800 && y < -440) {
+        *dx = 0;
+        *dy *= 2; // lower left copyright
+        // Each glyph uses four consecutive vertices and six indices. The
+        // copyright line ends where the first glyph of the higher row begins.
+        unsigned quads = (unsigned)(range->size / quad_bytes);
+        for (unsigned i = 1; i < quads; i++) {
+            if (v[i * 56 + 1] > -440) {
+                ex->title_prefix = i * 6;
+                break;
+            }
+        }
+    } else if ((atlas->width == 1024 && atlas->height == 128 && v[28] > 960) ||
+               (atlas->format == VK_FORMAT_R8_UNORM && x > 0 && y < 0 && y > -440)) {
+        *dx *= 2; // mode ribbons and labels
+    }
+}
+
+static void record_fixed(VkExec *ex, int anchor_title) {
+    ex->title_prefix = 0;
     VkCommandBuffer cb = ex->cb;
     // Snowdrop's UI batches on the display image use a 56-byte vertex with
     // packed colours at 16 and 20. The scene composite uses a 64-byte quad.
@@ -2372,10 +2404,12 @@ static void record_fixed(VkExec *ex) {
         uint64_t handle = ex->tex[NVN_STAGE_FS][1];
         const VkTexImage *atlas = handle ? vk_texture_by_id(NVN_HANDLE_TEX(handle), NULL, NULL) : NULL;
         hud = atlas && (atlas->width > 1 || atlas->height > 1);
-    }
-    if (hud) {
         dx = ex->pass_w * (1 - sx) * 0.5f;
         dy = ex->pass_h * (1 - sy) * 0.5f;
+        if (hud && anchor_title && vk_usnap_title_camera() && res_expand_ratio() != 1)
+            title_anchor(ex, atlas, &dx, &dy);
+    }
+    if (hud) {
         ex->dirty |= layout_bits;
     }
     if (ex->dirty & VK_EXEC_DIRTY_VIEWPORT) {
@@ -2748,7 +2782,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     vk_dlaa_draw(ex, vs);
     vk_ao_draw(ex);
-    record_fixed(ex);
+    record_fixed(ex, 1);
     repeat_stats(ex, info);
     float fxaa[16];
     if ((mo_ovr_on = vk_dlaa_fxaa_off(ex, fs, fxaa))) {
@@ -2862,7 +2896,15 @@ static void op_draw_idx(VkExec *ex, const p_draw_idx *d) {
     }
     uint32_t inst = d->instances > 0 ? (uint32_t)d->instances : 1;
     int rt = vk_rt_draw_begin(ex, B.st.vs, B.st.fs, d->prim, (uint64_t)d->count * inst, d->ibuf ^ (uint64_t)(uint32_t)d->base_vertex << 40);
-    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count, inst, 0, d->base_vertex, (uint32_t)d->base_instance);
+    uint32_t first = 0;
+    if (ex->title_prefix && ex->title_prefix < (uint32_t)d->count && d->prim == NVN_DRAW_PRIMITIVE_TRIANGLES &&
+        d->itype == NVN_INDEX_TYPE_UNSIGNED_SHORT && !d->base_vertex && d->count % 6 == 0) {
+        first = ex->title_prefix;
+        vkCmdDrawIndexed(ex->cb, first, inst, 0, 0, (uint32_t)d->base_instance);
+        ex->recorded++;
+        record_fixed(ex, 0); // centre the remaining text with its button icon
+    }
+    vkCmdDrawIndexed(ex->cb, (uint32_t)d->count - first, inst, first, d->base_vertex, (uint32_t)d->base_instance);
     if (rt) vk_rt_draw_end(ex, rt);
     ex->recorded++;
     if (vk_dump_armed)

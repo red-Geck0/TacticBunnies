@@ -194,7 +194,9 @@ render targets stay 16:9. The game still decides which objects to draw using its
 so objects near the new edges may pop in. HUD area can follow the picture edges, retain its 16:9
 proportions in the centre, or use a 90% safe area. These choices also apply to game UI panels.
 With Expand view, the title and mode selection keep their original UI proportions over the expanded
-castle scene, regardless of the gameplay HUD area. The window and picture shape can change during
+castle scene, regardless of the gameplay HUD area. The logo and copyright follow the left corners,
+the mode list follows the right edge and the start prompt stays centred.
+The window and picture shape can change during
 play. Internal resolution takes effect at restart.
 
 On Windows the launcher and game test shader cache access by writing and reopening a temporary file.
