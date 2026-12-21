@@ -1,5 +1,4 @@
-// PNG writer (png.h): 8-bit RGB. Moved out of flight.c, which wrote its 320x180 thumbnails with a fixed-Huffman
-// stream, so the photo mode's screenshots (photo.c) share it; it now takes any size and RGB or RGBA input. No
+// PNG writer (png.h): 8-bit RGB or RGBA of any size, for the flight recorder's thumbnails (flight.c). No
 // compression library is linked (the release builds link none, on either OS), so the deflate is our own:
 //   - each row takes the filter (PNG 9.2: none, sub, up, average, Paeth) whose residuals have the smallest sum of
 //     absolute values, the heuristic of the PNG specification's 12.8 and of libpng;
@@ -7,7 +6,7 @@
 //     of lazy matching (a match is put off when the next position has a longer one), as zlib's deflate_slow;
 //   - dynamic Huffman blocks (RFC 1951 3.2.7) of at most BLOCK tokens, code lengths limited to 15 (7 for the code
 //     length code) by halving the counts until the tree fits.
-// Measured on a 1920x1080 photo of Harmony Square (a photo.c screenshot), clang -O2, one thread of a Core Ultra 9
+// Measured on a 1920x1080 screenshot, clang -O2, one thread of a Core Ultra 9
 // 285H: the former fixed-Huffman stream with Paeth rows gave 4,744,385 bytes (zlib level 1 through Pillow: 4,728,994),
 // this writer 3,395,680 bytes in 234 ms (zlib level 6: 3,300,515); the same picture scaled to 3840x2160 9,225,641
 // bytes in 897 ms (level 6: 8,901,958). Every test picture (random, flat, 1x1, one row, one column) decoded back

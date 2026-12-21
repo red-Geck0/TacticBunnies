@@ -241,4 +241,3 @@ int res_hud_scale(float *sx, float *sy, int title) {
     }
     return *sx < 1 || *sy < 1;
 }
-float res_wide_shape(void) { return 0; }

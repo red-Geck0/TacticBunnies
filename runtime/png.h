@@ -1,5 +1,5 @@
-// PNG writer shared by the flight recorder's thumbnails (flight.c) and the photo mode's screenshots (photo.c):
-// 8-bit RGB, every row Paeth-filtered, one fixed-Huffman deflate block. No compression library is linked.
+// PNG writer for the flight recorder's thumbnails (flight.c): 8-bit RGB or RGBA, dynamic-Huffman deflate of its
+// own (png.c). No compression library is linked.
 #pragma once
 #include <stddef.h>
 #include <stdint.h>
