@@ -1,6 +1,6 @@
 // The hardware Opus decoder service ("hwopus").
 //
-// Astral Chain reaches nn::codec through the SDK's HardwareOpusDecoder C++ class, whose constructor opens this service
+// A game reaches nn::codec through the SDK's HardwareOpusDecoder C++ class, whose constructor opens this service
 // and hands it a transfer memory for the decoder's work area. The decode itself runs here, on the host, with libopus;
 // the guest work buffer is reserved by the SDK and left unused because libopus keeps its state in host memory.
 //

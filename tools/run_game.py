@@ -2,14 +2,14 @@
 
 The user's profile (--profile, else build/profile-<exe dir name>, build_game.py's default, else build/profile) is never written: each
 run copies it to <exe dir>/prof-<tag>, swaps in the save backup, and deletes the copy afterwards. The log records how
-many other astralchain.exe and ninja.exe processes ran, because timings taken next to them are not comparable.
+many other tacticbunnies.exe and ninja.exe processes ran, because timings taken next to them are not comparable.
 
-    python tools/run_game.py build/v143 --save <backup> --seconds 15 --tag idle --env AC_TRACE=perf
-    python tools/run_game.py build/v143 --save <backup> --script <input.txt> --seconds 18 --tag fight --quiet \
-        --env AC_TRACE=perf,sched
+    python tools/run_game.py build/mrkb --save <backup> --seconds 15 --tag idle --env TB_TRACE=perf
+    python tools/run_game.py build/mrkb --save <backup> --script <input.txt> --seconds 18 --tag fight --quiet \
+        --env TB_TRACE=perf,sched
 
 <backup> is a folder of build/save-backup; --script defaults to tools/input/load_save.txt (title screen to the first
-save slot), and a recording made with AC_INPUT_RECORD replays the same way.
+save slot), and a recording made with TB_INPUT_RECORD replays the same way.
 """
 import argparse
 import ctypes
@@ -32,7 +32,7 @@ SAVES = ROOT / 'build' / 'save-backup'
 SLOTS = ROOT / 'build' / 'run-slots'
 GPU_LOCK = ROOT / 'build' / '.gpu-run.lock'
 LOCK_OFFSET = 1 << 16   # Windows byte-range lock sits past the holder text, so other processes can still read it
-MAX_RUNS = int(os.environ.get('AC_MAX_RUNS', '3'))   # more parallel runs exhaust device memory (16 GB RX 9070)
+MAX_RUNS = int(os.environ.get('TB_MAX_RUNS', '3'))   # more parallel runs exhaust device memory (16 GB RX 9070)
 
 
 def count(image):
@@ -41,12 +41,12 @@ def count(image):
 
 
 def busy():
-    return count('astralchain.exe') + count('ninja.exe')
+    return count('tacticbunnies.exe') + count('ninja.exe')
 
 
 def keep_in_background(proc):
     """Push the game window behind the user's windows as soon as it appears, for builds older than
-    AC_BACKGROUND_WINDOW."""
+    TB_BACKGROUND_WINDOW."""
     user32 = ctypes.windll.user32
     user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
     user32.SetWindowPos.argtypes = (wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
@@ -163,10 +163,10 @@ def profile_copy(src, dest, save):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('exe_dir', type=Path, help='build directory holding astralchain.exe')
+    ap.add_argument('exe_dir', type=Path, help='build directory holding tacticbunnies.exe')
     ap.add_argument('--profile', type=Path, help='profile to copy; default: build/profile-<exe dir name>, else build/profile')
     ap.add_argument('--save', help='directory name under build/save-backup; default: the profile as it is')
-    ap.add_argument('--script', type=Path, default=ROOT / 'tools' / 'input' / 'load_save.txt', help='AC_INPUT_SCRIPT')
+    ap.add_argument('--script', type=Path, default=ROOT / 'tools' / 'input' / 'load_save.txt', help='TB_INPUT_SCRIPT')
     ap.add_argument('--seconds', type=float, required=True,
                     help='game time to run: the run ends once the world clock (game time since the save loaded) passed '
                          'this many seconds (shot is taken of that frame)')
@@ -174,7 +174,7 @@ def main():
     ap.add_argument('--shot', type=Path, help='PNG of the last frame; turns async pipeline builds off (boot.c)')
     ap.add_argument('--log', type=Path, help='default: <exe dir>/logs/<tag>.log')
     ap.add_argument('--env', action='append', default=[], metavar='KEY=VALUE', help='extra environment, repeatable')
-    ap.add_argument('--quiet', action='store_true', help='wait until no other astralchain.exe or ninja.exe runs (benchmarks)')
+    ap.add_argument('--quiet', action='store_true', help='wait until no other tacticbunnies.exe or ninja.exe runs (benchmarks)')
     ap.add_argument('--show', action='store_true', help='open the window on top; by default it opens behind other windows')
     a = ap.parse_args()
 
@@ -190,18 +190,18 @@ def main():
         prof = exe_dir / f'prof-{a.tag}'
         profile_copy(profile_of(exe_dir, a.profile), prof, a.save)
 
-        env = dict(os.environ, AC_ASSUME_FOCUS='1', AC_INPUT='none', AC_INPUT_SCRIPT=str(a.script.resolve()))
+        env = dict(os.environ, TB_ASSUME_FOCUS='1', TB_INPUT='none', TB_INPUT_SCRIPT=str(a.script.resolve()))
         if not a.show:
-            env['AC_BACKGROUND_WINDOW'] = '1'
+            env['TB_BACKGROUND_WINDOW'] = '1'
         for kv in a.env:
             k, _, v = kv.partition('=')
             env[k] = v
-        args = [str(exe_dir / 'astralchain.exe'), '--profile', str(prof), '--seconds', str(a.seconds)]
+        args = [str(exe_dir / 'tacticbunnies.exe'), '--profile', str(prof), '--seconds', str(a.seconds)]
         if a.shot:
             args += ['--shot', str(a.shot.resolve())]
         try:
             with open(log, 'w', encoding='utf-8', errors='replace') as f:
-                f.write(f'run_game: others running before: astralchain.exe {count("astralchain.exe")}, ninja.exe {count("ninja.exe")}\n')
+                f.write(f'run_game: others running before: tacticbunnies.exe {count("tacticbunnies.exe")}, ninja.exe {count("ninja.exe")}\n')
                 f.flush()
                 start = time.time()
                 proc = subprocess.Popen(args, cwd=exe_dir, env=env, stdout=f, stderr=subprocess.STDOUT)
@@ -209,7 +209,7 @@ def main():
                     threading.Thread(target=keep_in_background, args=(proc,), daemon=True).start()
                 rc = proc.wait()
                 f.write(f'run_game: rc={rc} wall={time.time() - start:.0f}s; others running after: '
-                        f'astralchain.exe {count("astralchain.exe")}, ninja.exe {count("ninja.exe")}\n')
+                        f'tacticbunnies.exe {count("tacticbunnies.exe")}, ninja.exe {count("ninja.exe")}\n')
         finally:
             shutil.rmtree(prof, ignore_errors=True)
     finally:

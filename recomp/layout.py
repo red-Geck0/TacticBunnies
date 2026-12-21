@@ -19,12 +19,9 @@ ALIGN = 0x200000
 ADDRESS_LIMIT = 1 << 39
 ORDER = ['main'] + [f'subsdk{i}' for i in range(10)] + ['sdk']
 
-# Astral Chain parses the RomFS image at a fixed address baked into the game binary (content manager init, 1.0.0
-# f_70005693e0 and 1.0.1 f_700056e800, which pass it to the reader setup). The image must be mapped there before the
-# game boots; the modules that follow (sdk) go above the end of the image. The address moved with 1.0.1 (its data
-# segment starts there), so it is chosen per game version, never guessed.
-#
-# [mrkb] Mario + Rabbids reads its RomFS through nn::fs only: no fixed image address (0), and the modules follow each
+# A game that parses its RomFS image at a fixed address baked into its binary needs the image mapped there before it
+# boots, with the modules that follow (sdk) above the end of the image; the address is chosen per game version, never
+# guessed. Mario + Rabbids reads its RomFS through nn::fs only: no fixed image address (0), and the modules follow each
 # other as on the console.
 ROMFS_BASES = {
     'mrkb': 0,               # the merged base + update dump, main build 3b39e0c06b8841f1
@@ -33,7 +30,7 @@ ROMFS_BASE = ROMFS_BASES['mrkb']
 
 
 def base_of(version='mrkb'):
-    """The fixed RomFS address of a game version tag ('v0', 'v101')."""
+    """The fixed RomFS address of a game version tag ('mrkb')."""
     try:
         return ROMFS_BASES[version]
     except KeyError:

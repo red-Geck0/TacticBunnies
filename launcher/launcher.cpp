@@ -522,32 +522,32 @@ struct Setting {
 struct SettingsGroup { const char *name; std::vector<Setting> rows; };
 static const SettingsGroup groups[] = {
     {"Display", {
-        {"Fullscreen", "AC_FULLSCREEN"},
-        {"Window size", "AC_WINDOW_SIZE"},
-        {"Frame rate", "AC_FPS"}, {"Above 60 FPS", "AC_FPS_UNLOCK"},
-        {"Presentation", "AC_VK_PRESENT"}, {"Performance overlay", "AC_PERF_OVERLAY"},
+        {"Fullscreen", "TB_FULLSCREEN"},
+        {"Window size", "TB_WINDOW_SIZE"},
+        {"Frame rate", "TB_FPS"}, {"Above 60 FPS", "TB_FPS_UNLOCK"},
+        {"Presentation", "TB_VK_PRESENT"}, {"Performance overlay", "TB_PERF_OVERLAY"},
     }},
     {"Picture", {
-        {"Internal resolution", "AC_OUTPUT_RES", "auto|1920x1080|2560x1440|3200x1800|3840x2160"},
-        {"Picture shape", "AC_ASPECT"},
-        {"HUD area", "AC_HUD_AREA"},
+        {"Internal resolution", "TB_OUTPUT_RES", "auto|1920x1080|2560x1440|3200x1800|3840x2160"},
+        {"Picture shape", "TB_ASPECT"},
+        {"HUD area", "TB_HUD_AREA"},
     }},
     {"Graphics", {
-        {"Ambient occlusion", "AC_AO"}, {"Ray tracing", "AC_RT"}, {"HDR output", "AC_HDR"},
-        {"Anisotropic filtering", "AC_ANISO"}, {"Shadow resolution scale", "AC_SHADOW_SCALE", "1|2|3|4"},
-        {"Anti-aliasing", "AC_ANTI_ALIASING"}, {"Low latency", "AC_LOW_LATENCY"},
+        {"Ambient occlusion", "TB_AO"}, {"Ray tracing", "TB_RT"}, {"HDR output", "TB_HDR"},
+        {"Anisotropic filtering", "TB_ANISO"}, {"Shadow resolution scale", "TB_SHADOW_SCALE", "1|2|3|4"},
+        {"Anti-aliasing", "TB_ANTI_ALIASING"}, {"Low latency", "TB_LOW_LATENCY"},
     }},
     {"Upscaling", {
-        {"Upscaling", "AC_UPSCALING", "off|auto|dlss|xess|fsr3"}, {"Quality", "AC_UPSCALING_QUALITY"},
-        {"Frame generation", "AC_FRAME_GENERATION"}, {"Generation method", "AC_FRAME_GENERATION_METHOD"},
+        {"Upscaling", "TB_UPSCALING", "off|auto|dlss|xess|fsr3"}, {"Quality", "TB_UPSCALING_QUALITY"},
+        {"Frame generation", "TB_FRAME_GENERATION"}, {"Generation method", "TB_FRAME_GENERATION_METHOD"},
     }},
     {"Controls", {
-        {"Controller layout", "AC_PAD_LAYOUT"}, {"Button prompts", "AC_PROMPTS"},
-        {"Motion controls", "AC_MOTION"}, {"Trigger rumble", "AC_RUMBLE_TRIGGERS"},
-        {"Rumble strength", "AC_RUMBLE_STRENGTH", "0|25|50|75|100|130|150|200|250|300"},
+        {"Controller layout", "TB_PAD_LAYOUT"}, {"Button prompts", "TB_PROMPTS"},
+        {"Motion controls", "TB_MOTION"}, {"Trigger rumble", "TB_RUMBLE_TRIGGERS"},
+        {"Rumble strength", "TB_RUMBLE_STRENGTH", "0|25|50|75|100|130|150|200|250|300"},
     }},
     {"Audio", {
-        {"Master volume", "AC_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "AC_AUDIO_OUTPUT"},
+        {"Master volume", "TB_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "TB_AUDIO_OUTPUT"},
     }},
 };
 static constexpr int group_count = sizeof groups / sizeof groups[0];
@@ -555,17 +555,17 @@ static int group_index;
 
 static std::string setting_label(const Setting &row) {
     std::string value = cfg_value(row.key);
-    if (!strcmp(row.key, "AC_ASPECT")) {
+    if (!strcmp(row.key, "TB_ASPECT")) {
         if (value == "expand") return "Expand view";
         return value == "stretch" ? "Stretch to fill" : "Keep aspect ratio";
     }
-    if (!strcmp(row.key, "AC_HUD_AREA")) {
+    if (!strcmp(row.key, "TB_HUD_AREA")) {
         if (value == "center") return "Centered 16:9";
         if (value == "inset") return "Centered 90%";
         return "Picture edges";
     }
     if (value == "gi") return "High + bounce light";
-    if (value == "full" && !strcmp(row.key, "AC_RT")) return "Shadows + light";
+    if (value == "full" && !strcmp(row.key, "TB_RT")) return "Shadows + light";
     const char *choices = cfg_meta(row.key)->values;
     if (choices && !strcmp(choices, "0|1"))
         return value == "0" ? "Off" : "On";
@@ -582,7 +582,7 @@ static std::string setting_label(const Setting &row) {
 static void change_setting(const Setting &row, int direction) {
     if (cfg_from_env(row.key)) return;
     std::vector<std::string> values;
-    if (!strcmp(row.key, "AC_WINDOW_SIZE")) {
+    if (!strcmp(row.key, "TB_WINDOW_SIZE")) {
         for (const auto &size : kWindowSizes)
             values.push_back(std::to_string(size[0]) + "x" + std::to_string(size[1]));
     } else {
@@ -596,7 +596,7 @@ static void change_setting(const Setting &row, int direction) {
         }
     }
     const char *now = cfg_value(row.key);
-    if (!strcmp(row.key, "AC_ASPECT") && !strcmp(now, "wide")) now = "fit";
+    if (!strcmp(row.key, "TB_ASPECT") && !strcmp(now, "wide")) now = "fit";
     const auto current = std::find(values.begin(), values.end(), now);
     int count = (int)values.size();
     int index = current == values.end() ? (direction > 0 ? 0 : count - 1)
@@ -867,7 +867,7 @@ static void mouse(float x, float y, bool click) {
 }
 
 static Pad style(SDL_Gamepad *g) {          // the prompts setting of the game, else the pad's own kind
-    const std::string p = cfg_value("AC_PROMPTS");
+    const std::string p = cfg_value("TB_PROMPTS");
     if (p == "xbox") return XBOX;
     if (p == "playstation") return PLAYSTATION;
     if (p == "nintendo") return NINTENDO;
@@ -977,7 +977,7 @@ int main(int, char **) {
     ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     look();
     cfg_init();
-    const char *cache = cfg_get("AC_SHADER_CACHE");
+    const char *cache = cfg_get("TB_SHADER_CACHE");
     std::thread checker(check_folder, cache && *cache ? dir / fs::path(reinterpret_cast<const char8_t *>(cache)) : dir / L"shader-cache");
 
     while (!quit) {

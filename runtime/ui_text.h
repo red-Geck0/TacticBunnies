@@ -6,7 +6,7 @@
 typedef enum {
     // Software keyboard
     UI_SWKBD_TITLE,          // caption of the text-entry window
-    UI_SWKBD_PROMPT,         // prompt when the game gives no header, guide or sub text (Astral Chain names a horse)
+    UI_SWKBD_PROMPT,         // prompt when the game gives no header, guide or sub text
     UI_SWKBD_DEFAULT_NAME,   // text the entry starts with when the game gives none, so a controller can confirm it
     UI_SWKBD_OK,
     UI_SWKBD_CANCEL,
@@ -90,11 +90,6 @@ typedef enum {
     UI_MENU_MODS_INSTALLED,
     UI_MENU_MODS_NONE,           // no mod folder yet: where to unpack one
     UI_MENU_MODS_OPEN, UI_MENU_MODS_OPEN_DESC,
-    // DLCs (dlc.c): the dlc setting, the folder, the DLCs loaded at this start
-    UI_MENU_DLC_GROUP, UI_MENU_DLC, UI_MENU_DLC_DESC,
-    UI_MENU_DLC_LOADED,          // printf: the names of the DLCs loaded at this start
-    UI_MENU_DLC_NONE,            // dlc on, but no DLC folder was found at this start
-    UI_MENU_DLC_OPEN, UI_MENU_DLC_OPEN_DESC,
     UI_MENU_MODS_ROW_DESC,       // printf: files it replaces, files it adds (as of this start)
     UI_MENU_MODS_OVERRIDDEN,     // printf: files a higher mod serves instead, that mod's name
     UI_MENU_MODS_MOVE_HINT,
@@ -148,7 +143,7 @@ typedef enum {
     UI_MENU_RESTART, UI_MENU_RESTART_DESC, UI_MENU_RESTART_CONFIRM, UI_MENU_RESTART_YES, UI_MENU_RESTART_SAVING,
     UI_MENU_LSTICK_DEADZONE, UI_MENU_RSTICK_DEADZONE, UI_MENU_STICK_DEADZONE_DESC,
     UI_MENU_STICK_DEADZONE_NOW, UI_MENU_TRIGGER_THRESHOLD, UI_MENU_TRIGGER_THRESHOLD_DESC,
-    UI_MENU_TRIGGER_THRESHOLD_NOW, UI_MENU_STICK_SENS, UI_MENU_STICK_SENS_DESC,
+    UI_MENU_TRIGGER_THRESHOLD_NOW,
     UI_MENU_MOUSE_SENS, UI_MENU_MOUSE_SENS_DESC,
     UI_MENU_WALK_KEY, UI_MENU_WALK_KEY_DESC, UI_MENU_WALK_KEY_TAKEN, UI_MENU_WALK_SCALE, UI_MENU_WALK_SCALE_DESC,
 
@@ -260,32 +255,6 @@ typedef enum {
     UI_MENU_CHEAT_CODE_DESC, UI_MENU_CHEAT_KEY_DESC /* "%s": the buttons */, UI_MENU_CHEAT_DATA_DESC,
     UI_MENU_CHEAT_MASTER, UI_MENU_CHEAT_MASTER_DESC, UI_MENU_CHEAT_RESTORE, UI_MENU_CHEAT_RESTORE_DESC,
     UI_MENU_CHEAT_REBUILD, UI_MENU_CHEAT_REBUILD_DESC, UI_MENU_CHEAT_UNSUPPORTED, UI_MENU_CHEAT_UNSUPPORTED_DESC,
-    // Save pages (save_pages.c): the Game tab's rows and the line a switch leaves at the top of the screen
-    UI_MENU_SAVE_PAGES, UI_MENU_SAVE_PAGES_DESC, UI_MENU_SAVE_PAGE, UI_MENU_SAVE_PAGE_DESC, UI_MENU_SAVE_PAGE_TITLE_ONLY,
-    UI_MENU_SAVE_PAGE_NOTE /* "%d", "%d": the page, the pages */, UI_MENU_SAVE_PAGE_BUSY, UI_MENU_SAVE_PAGE_IN_GAME,
-    UI_MENU_SAVE_PAGE_REFUSED, UI_MENU_SAVE_PAGE_FAILED,
-    // The Load saves tab (save_load.c, ui/menu.cpp tab_load): its rows, their descriptions, the confirmation and the
-    // line a load leaves at the top of the screen
-    UI_MENU_TAB_LOAD, UI_MENU_LOAD_INTRO, UI_MENU_LOAD_PAGE /* "%d": the page */,
-    UI_MENU_LOAD_PAGE_ACTIVE /* "%d": the page */, UI_MENU_LOAD_NONE,
-    UI_MENU_LOAD_ROW /* "%s", "%d", "%s": the slot (A or B), the File, the player's name */,
-    UI_MENU_LOAD_NEWER, UI_MENU_LOAD_OLDER,
-    UI_MENU_LOAD_SUMMARY /* "%s", "%d", "%s", "%s": the name, the File, the play time, the date */,
-    UI_MENU_LOAD_ROW_DESC /* "%s", "%d", "%s", "%s", "%s", "%s", "%s", "%s": the file, the page, the slot, LOAD_DESC_NEWER
-                             or LOAD_DESC_OLDER or nothing, LOAD_SUMMARY, the play style, LOAD_CONFIRM_LOST,
-                             LOAD_NEXT_SAVE */,
-    UI_MENU_LOAD_DESC_NEWER, UI_MENU_LOAD_DESC_OLDER,
-    UI_MENU_LOAD_NEXT_SAVE /* "%s", "%s": the slot's other file, its LOAD_SUMMARY or LOAD_EMPTY_FILE */,
-    UI_MENU_LOAD_EMPTY_FILE,
-    UI_MENU_LOAD_CHECKPOINT_ROW /* "%d", "%s": the File, the name */, UI_MENU_LOAD_CHECKPOINT,
-    UI_MENU_LOAD_CHECKPOINT_DESC /* "%s", "%d", "%s", "%s": the file, the page, LOAD_SUMMARY, the saves naming it or
-                                    LOAD_NO_OWNER */,
-    UI_MENU_LOAD_NO_OWNER, UI_MENU_LOAD_BAD, UI_MENU_LOAD_BAD_DESC, UI_MENU_LOAD_PENDING,
-    UI_MENU_LOAD_CONFIRM /* "%d", "%d": the file's number, the page */, UI_MENU_LOAD_CONFIRM_LOST, UI_MENU_LOAD_YES,
-    UI_MENU_LOAD_NOTE_LOADING /* "%s", "%d": the file, the page */, UI_MENU_LOAD_NOTE_DONE /* "%s", "%d" */,
-    UI_MENU_LOAD_NOTE_FAILED /* "%s": the file */, UI_MENU_LOAD_NOTE_BUSY, UI_MENU_LOAD_NOTE_PAGE_FAILED,
-    UI_MENU_LOAD_NOTE_MISSING, UI_MENU_LOAD_NOTE_REFUSED,
-    UI_MENU_PLAY_STYLE_CASUAL, UI_MENU_PLAY_STYLE_STANDARD, UI_MENU_PLAY_STYLE_ULTIMATE, UI_MENU_PLAY_STYLE_UNCHAINED,
     // The Levels tab (levels.c, ui/menu.cpp tab_levels)
     UI_MENU_TAB_LEVELS, UI_MENU_LEVELS_NONE, UI_MENU_LEVELS_NO_SAVE, UI_MENU_LEVELS_INTRO,
     UI_MENU_LEVELS_CONFIRM,
@@ -305,7 +274,7 @@ typedef enum {
 // the longest Russian description is about 850 bytes; the probe checks every menu text leaves room for a note.
 enum { UI_DESC_BYTES = 2048 };
 
-// Reads the catalogs (lang/*.mo beside the executable, or AC_LANG_DIR) once; main() calls it after the log opens and
+// Reads the catalogs (lang/*.mo beside the executable, or TB_LANG_DIR) once; main() calls it after the log opens and
 // before any other thread starts, and nothing changes them afterwards, so the functions below take no lock.
 void ui_text_init(void);
 // UTF-8 text for id in the language of ov_language() (the software keyboard); English when that language's catalog
@@ -328,19 +297,14 @@ const char *ui_text_lang_at(int i);
 // 1 for English and for a catalog with menu text: the languages the Menu tab offers. A keyboard catalog (only the
 // UI_SWKBD_* ids) is not one.
 int ui_text_is_menu_lang(const char *lang);
-// The language's own name (the catalog's X-Astral-Language-Name), and the system font its script needs
-// (X-Astral-Font-Lang: "ja", "ko", "zh-Hans", "zh-Hant" or "" for none).
+// The language's own name (the catalog's X-Language-Name), and the system font its script needs
+// (X-Font-Lang: "ja", "ko", "zh-Hans", "zh-Hant" or "" for none).
 const char *ui_text_lang_name(const char *lang);
 const char *ui_text_font_lang(const char *lang);
 // Parses the catalog at path as the one of lang without loading it: the number of entries it would use (translations
 // whose English source is this build's and that the checks accept), -1 for a file it refuses. For the probe.
 int ui_text_catalog_check(const char *path, const char *lang);
-// Menu text: ui_text_in(menu language, id). The menu language is AC_MENU_LANG when a menu catalog has it; unset, the
+// Menu text: ui_text_in(menu language, id). The menu language is TB_MENU_LANG when a menu catalog has it; unset, the
 // system UI language when one does (its base language too, and pt-BR for Portugal's Portuguese), else English. Follows
 // a live change of the setting.
 const char *menu_text(UiTextId id);
-// The inputs bound to a Switch action (input_map.h B_*) as the Controls tab's remapping rows label them, in the menu
-// language: its keys with " / " between two ("Left mouse / Z"), the gamepad button of the layout the rows show when
-// no key is bound, "" when neither is. Returns the length written to out (UTF-8, cut to n - 1 bytes). Any thread
-// (ui/binds_page.cpp; it copies the tables under the input lock).
-size_t ui_bind_label(int action, char *out, size_t n);

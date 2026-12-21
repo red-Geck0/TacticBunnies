@@ -5,18 +5,18 @@ metadata in data/shader-answers.bin) name the shaders and bind states players ac
 sha256 over stage, the NVN control section, the code and c1) and the 152-byte packed answers it was translated for.
 This tool reads the shaders from the extracted RomFS (tools/shader_census.py inventory), keeps the recorded variants
 whose shader is in this game version, adds each shader's default variant (every texture slot a 2D texture, as the
-translator's default bind state), and writes them next to astralchain.exe in the record layouts of runtime/gfx_shader.c:
+translator's default bind state), and writes them next to tacticbunnies.exe in the record layouts of runtime/gfx_shader.c:
 
     seed-programs.bin  "ACSPRG": stage, length, c1 length, code hash, control section, code, c1
     seed-answers.bin   "ACSANS": stage, code hash, input id (zero: the runtime computes it), answers, priority
 
-Then it runs `astralchain.exe --prepare-shaders`, which translates every record into the build's shader cache, writes
+Then it runs `tacticbunnies.exe --prepare-shaders`, which translates every record into the build's shader cache, writes
 shader-prepared.bin and builds every variant's stage library or compute pipeline once, so the GPU driver's own disk cache
 holds them (vk_pipeline.c "stage library prebuild"). The seed files can be deleted afterwards.
 
 A driver whose shader compiler crashes on a variant crashes on it in every run. The translations and shader-prepared.bin
 are written by then, and the journal the run leaves names the variants the driver was building (vk_pipeline.c skip_init),
-so only the driver step runs again (`astralchain.exe --warm-shaders`), up to RETRIES times, and skips them.
+so only the driver step runs again (`tacticbunnies.exe --warm-shaders`), up to RETRIES times, and skips them.
 
 Game-derived output stays in the build directory (ignored). Needs Python 3.14 (compression.zstd), so run it in
 .venv-py314 or the embeddable 3.14:
@@ -25,7 +25,7 @@ Game-derived output stays in the build directory (ignored). Needs Python 3.14 (c
                                                      [--romfs DIR]     # instead of build\\extracted\\<version>
 
 --recordings turns the runtime's own recording into the shippable metadata (a zero input id and the priority byte the
-prepare reads; the recording is written by play, kept in generated/ and bundled by tools/make_release.py):
+prepare reads; the recording is written by play, kept in generated/):
 
     .venv-py314\\Scripts\\python tools\\prepare_shaders.py --recordings C:\\...\\aa\\shader-answers.bin --out generated
 """
@@ -52,7 +52,7 @@ JOURNAL = 'shader-prepare-journal.bin'                     # vk_pipeline.c skip_
 RETRIES = 3
 DEFAULT_PRIORITY = 2                                       # no warm-row list for this port: every variant is "rest"
 
-BUNDLED = ROOT / 'data' / 'shader-answers.bin'             # release folder layout (tools/make_release.py)
+BUNDLED = ROOT / 'data' / 'shader-answers.bin'             # release folder layout
 if not BUNDLED.is_file():
     BUNDLED = ROOT / 'generated' / 'shader-answers.bin'    # dev: generated from a recording
 
@@ -95,7 +95,7 @@ def answer_record(stage, code_hash, answers, priority):
 
 
 def driver_crashed(out):
-    """astralchain.exe died while the graphics driver built variants: the journal it left names at least one."""
+    """tacticbunnies.exe died while the graphics driver built variants: the journal it left names at least one."""
     p = out / JOURNAL
     data = p.read_bytes() if p.is_file() else b''
     return any(any(data[i:i + 32]) for i in range(0, len(data), 64))
@@ -113,7 +113,7 @@ def recordings(path, out):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('build', type=Path, nargs='?', help='build directory holding astralchain.exe (build\\v101)')
+    ap.add_argument('build', type=Path, nargs='?', help='build directory holding tacticbunnies.exe (build\\v101)')
     ap.add_argument('--version', default='v101', help='build/extracted/<version>')
     ap.add_argument('--romfs', type=Path, help='RomFS directory (default build/extracted/<version>/romfs)')
     ap.add_argument('--answers', help='a shader-answers.bin of recorded variants (default data/ or generated/)')
@@ -167,15 +167,15 @@ def main():
           f'{time.monotonic() - t0:.1f} s', flush=True)
     if a.no_run:
         return 0
-    exe = out / ('astralchain.exe' if os.name == 'nt' else 'astralchain')
+    exe = out / ('tacticbunnies.exe' if os.name == 'nt' else 'tacticbunnies')
     r = subprocess.run([str(exe), '--prepare-shaders'], cwd=str(out))
     for _ in range(RETRIES):
         if not r.returncode or not driver_crashed(out):
             break
         print(f'prepare_shaders: the graphics driver crashed while building shaders (rc={r.returncode}); building them '
-              'again without the variants it was building (astralchain.exe --warm-shaders)', flush=True)
+              'again without the variants it was building (tacticbunnies.exe --warm-shaders)', flush=True)
         r = subprocess.run([str(exe), '--warm-shaders'], cwd=str(out))
-    print(f'astralchain.exe --prepare-shaders: rc={r.returncode}; total {time.monotonic() - t0:.1f} s')
+    print(f'tacticbunnies.exe --prepare-shaders: rc={r.returncode}; total {time.monotonic() - t0:.1f} s')
     return r.returncode
 
 

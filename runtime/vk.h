@@ -34,7 +34,7 @@ typedef struct VkCtx {
     VmaAllocator vma;
     VkSemaphore timeline;                   // one timeline semaphore; values are issued by vk_sync.c
     VkDebugUtilsMessengerEXT messenger;
-    volatile int32_t validation_errors;        // errors seen by the messenger (AC_VK_VALIDATION=1)
+    volatile int32_t validation_errors;        // errors seen by the messenger (TB_VK_VALIDATION=1)
     int validation;                         // layer active
     int has_custom_border_color, has_eds, has_eds2, has_eds3, has_vertex_input_dynamic_state,
         has_conditional_rendering, has_transform_feedback, has_texel_buffer_alignment, has_provoking_vertex, has_device_fault, has_memory_budget,
@@ -45,9 +45,9 @@ typedef struct VkCtx {
         has_nv_low_latency2,                // VK_NV_low_latency2 + VK_KHR_present_id (vk_lowlat.c, Reflex)
         has_amd_anti_lag;                   // VK_AMD_anti_lag (vk_lowlat.c, Anti-Lag 2)
     // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that
-    // an earlier draw of the pass wrote. AC_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
+    // an earlier draw of the pass wrote. TB_FEEDBACK=0: VK_FEEDBACK_OFF (sampled in GENERAL without a barrier, the
     // old behaviour); VK_FEEDBACK_LAYOUT with VK_EXT_attachment_feedback_loop_layout and dynamicRenderingLocalRead
-    // (attachable images get feedback usage, a by-region barrier inside the pass); else (or AC_FEEDBACK=restart)
+    // (attachable images get feedback usage, a by-region barrier inside the pass); else (or TB_FEEDBACK=restart)
     // VK_FEEDBACK_RESTART (the pass ends and restarts behind the full barrier).
     int feedback;                           // VK_FEEDBACK_*
     uint32_t min_imported_host_alignment;   // VK_EXT_external_memory_host
@@ -61,7 +61,7 @@ typedef struct {
     uint32_t sbuf_align;               // nonzero: storage buffers bind at their address rounded down to this
     uint32_t sg_size;                  // requiredSubgroupSize on sg_pin_stages (32)
     VkShaderStageFlags sg_pin_stages;  // 0: no pin, stages run at the device's subgroupSize
-    int gpl;                           // VK_EXT_graphics_pipeline_library enabled with fast linking (AC_GPL=0: off)
+    int gpl;                           // VK_EXT_graphics_pipeline_library enabled with fast linking (TB_GPL=0: off)
     int amd;                           // an AMD GPU (vendor 0x1002), any driver
     int amd_sc;                        // AMD's Windows driver branch for RDNA 1 and 2 ("AMD proprietary shader compiler")
     int radv_rdna2;                    // RADV on an RDNA 2 GPU (GFX10.3): colour targets get a format list (vk_texture.c
@@ -69,7 +69,7 @@ typedef struct {
 } VkCaps;
 extern VkCaps vk_caps;
 void vk_caps_driver(VkPhysicalDevice p);             // first, before vkCreateDevice: vk_caps.amd, amd_sc, radv_rdna2
-void vk_caps_features(VkPhysicalDeviceFeatures *f);   // before vkCreateDevice (AC_VK_NO_FLOAT64 clears shaderFloat64)
+void vk_caps_features(VkPhysicalDeviceFeatures *f);   // before vkCreateDevice (TB_VK_NO_FLOAT64 clears shaderFloat64)
 // Before vkCreateDevice, with the driver's graphics pipeline library feature and properties: sets vk_caps.gpl,
 // 1 = enable the extensions (VK_KHR_pipeline_library, VK_EXT_graphics_pipeline_library) and the feature.
 int vk_caps_gpl(const VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT *f,
@@ -144,12 +144,12 @@ void vk_fsr_presharp_set(int on);  // the present thread, per present: its pictu
 void vk_present_shape_set(float shape);
 int vk_fsr_presharp_copied(void);  // the last vk_fsr_record left such a picture for its caller to copy 1:1
 void vk_fsr_release(void);   // before the device goes away
-// Colour adjustment on the present (vk_color.c): with AC_COLOR_* away from their defaults, records a pass that writes
+// Colour adjustment on the present (vk_color.c): with TB_COLOR_* away from their defaults, records a pass that writes
 // src's crop rectangle {x, y, w, h}, adjusted, into an RGBA16F image of that size in GENERAL and returns it (the caller
 // scales that one instead, crop {0, 0, w, h}); VK_NULL_HANDLE = nothing recorded. src is in GENERAL, fmt its format.
 VkImage vk_color_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, const int crop[4]);
 void vk_color_release(void);   // before the device goes away
-// HDR output (vk_hdr.c). vk_hdr_wanted: AC_HDR, read once. vk_hdr_surface_format: the HDR10 surface format when wanted
+// HDR output (vk_hdr.c). vk_hdr_wanted: TB_HDR, read once. vk_hdr_surface_format: the HDR10 surface format when wanted
 // and offered (1). vk_hdr_set_active: gfx_present.c says whether the swapchain is HDR10 (vk_hdr_active). vk_hdr_encode:
 // like vk_color_record, src's crop as PQ code values (RGBA16F, crop {0, 0, w, h}), the scene set by vk_hdr_set_scene
 // taking the window texture's place where it was not drawn over. vk_hdr_ui_target / vk_hdr_ui_compose:
@@ -168,18 +168,18 @@ int vk_hdr_encode_fg(VkCommandBuffer cb, unsigned slot, const VkImageView *src, 
                      VkFormat src_fmt, uint32_t w, uint32_t h);
 void vk_hdr_to_srgb8(const uint8_t *in, uint8_t *out, size_t px, int a2r);
 void vk_hdr_release(void);   // before the device goes away
-float vk_hdr_ratio(float *hue);   // the display's peak over the game's white (1 while SDR); hue: AC_HDR_HUE as 0..1
+float vk_hdr_ratio(float *hue);   // the display's peak over the game's white (1 while SDR); hue: TB_HDR_HUE as 0..1
 void vk_hdr_scene(VkImage win, VkImage scene, VkFormat fmt, uint32_t w, uint32_t h);   // win's HDR scene (vk_sdhdr.c)
-int vk_rt_mode(void);          // vk_rt.c, AC_RT: 0 off, 1 the sun's shadows, 2 all light
+int vk_rt_mode(void);          // vk_rt.c, TB_RT: 0 off, 1 the sun's shadows, 2 all light
 void vk_rt_unavailable(void);  // the device lacks the extensions: off for this run
 void vk_rt_frame(void);        // at each present
 void vk_rt_release(void);
 void vk_sdhdr_frame(void);     // at each present: the frame's state reset
 void vk_sdhdr_release(void);   // before the device goes away
-// vk_contact.c: screen-space contact shadows on the game's composed scene colour (AC_CONTACT_SHADOWS)
+// vk_contact.c: screen-space contact shadows on the game's composed scene colour (TB_CONTACT_SHADOWS)
 int vk_contact_strength(void);   // percent, 0 = off
 void vk_contact_release(void);   // before the device goes away
-// vk_ao.c: screen-space ambient occlusion on the game's light target (AC_AO; live)
+// vk_ao.c: screen-space ambient occlusion on the game's light target (TB_AO; live)
 void vk_ao_frame(void);     // at each present: the setting read again when it changed, the frame's state reset
 void vk_ao_release(void);   // before the device goes away
 void vk_present_flip(void);
@@ -189,7 +189,7 @@ VkSwapchainKHR vk_present_lock(void);
 void vk_present_unlock(void);
 void vk_present_frame_id(uint64_t id);   // the present thread, before a blit: the low-latency frame it shows
 
-// ---- low latency (vk_lowlat.c, AC_LOW_LATENCY): NVIDIA Reflex, AMD Anti-Lag 2 or the built-in sleep
+// ---- low latency (vk_lowlat.c, TB_LOW_LATENCY): NVIDIA Reflex, AMD Anti-Lag 2 or the built-in sleep
 int vk_lowlat_mode(void);                 // 0 off, 1 on, 2 boost
 int vk_lowlat_wants_reflex(void);         // vk_device.c: enable VK_NV_low_latency2 and VK_KHR_present_id when present
 int vk_lowlat_wants_antilag(void);        // and VK_AMD_anti_lag
@@ -216,7 +216,7 @@ void vk_queue_unlock(void);
 // Copy of the last presented swapchain image, for probes: on, the next presents read the image back into a host buffer
 // and wait for the GPU. *px stays valid until the next present; the format is the swapchain's. Returns 0 with no frame.
 // The rectangle {x, y, w, h} of a dw x dh swapchain image a cw x ch picture is presented in (gfx_present.c,
-// AC_ASPECT; in the shape of vk_present_shape_set when one is set); the rest is black.
+// TB_ASPECT; in the shape of vk_present_shape_set when one is set); the rest is black.
 void gfx_fit_rect(int cw, int ch, int dw, int dh, int out[4]);
 void vk_present_capture(int on);
 void vk_present_shot(const char *path);   // the next present's swapchain image goes to path as a PNG
@@ -272,15 +272,15 @@ enum { VK_MCLS_NONE, VK_MCLS_HOST_NOACC, VK_MCLS_HOST_UNC, VK_MCLS_HOST_CACHED, 
 enum { VK_MUSE_VB, VK_MUSE_IB, VK_MUSE_UBO, VK_MUSE_SSBO, VK_MUSE_IND, VK_MUSE_COPY_SRC, VK_MUSE_GPU_WRITE,
        VK_MUSE_CPU_READ, VK_MUSE_N };
 void vk_mem_count(int cls, int use, uint64_t bytes);
-// AC_TRACE=perf dirty census (vk_memory.c): the replay notes each imported pool it binds as a vertex, index, uniform,
+// TB_TRACE=perf dirty census (vk_memory.c): the replay notes each imported pool it binds as a vertex, index, uniform,
 // storage or indirect buffer; at the start of every submit the pages the CPU wrote in such pools since the previous
 // submit are counted from the shared page generations and logged as `mem: dirty` every 60 frames. Nothing when tracing
 // is off: VK_MEM_BOUND is one flag test at the call site.
 void vk_mem_bound_note(void *pool);
 #define VK_MEM_BOUND(sp) do { if ((rt_trace & RT_TRACE_PERF) && (sp).pool) vk_mem_bound_note((sp).pool); } while (0)
 void vk_mem_dirty_submit(void);                   // vk_sync_submit, under its lock, before the replay
-// VRAM mirror of buffer-bound pools (vk_memory.c). vk_mirror_on: AC_MEMORY=mirror|verify, or the
-// device class is discrete and AC_MEMORY is unset or auto; set at device selection. The replay (submitting thread
+// VRAM mirror of buffer-bound pools (vk_memory.c). vk_mirror_on: TB_MEMORY=mirror|verify, or the
+// device class is discrete and TB_MEMORY is unset or auto; set at device selection. The replay (submitting thread
 // under vk_sync_submit's lock) calls:
 // - VK_MEM_USE at a vertex, index, uniform, storage or indirect binding of n bytes (0: to the end of the pool) of a
 //   span vk_mem_resolve returned: the pool's mirror is created on first use and sp.buffer becomes it (same offsets);
@@ -295,7 +295,7 @@ void vk_mem_dirty_submit(void);                   // vk_sync_submit, under its l
 // vk_sync.c records the copies the mirrors' first accesses queued (vk_mem_mirror_pending) into a prologue command
 // buffer with vk_mem_mirror_prologue and submits it right before each part.
 extern int vk_mirror_on;
-extern int vk_need_on;   // shadow storage watches only the pages the GPU used (vk_memory.c, AC_WATCH_USED)
+extern int vk_need_on;   // shadow storage watches only the pages the GPU used (vk_memory.c, TB_WATCH_USED)
 void vk_mem_use(VkMemSpan *sp, uint64_t n);
 void vk_mem_pick(VkMemSpan *sp, uint64_t n, int write);
 #define VK_MEM_USE(sp, n) do { if ((vk_mirror_on || vk_need_on) && (sp).pool) vk_mem_use(&(sp), (n)); } while (0)
@@ -317,7 +317,7 @@ const uint8_t *vk_usnap_bytes(uint64_t addr, uint64_t n);   // the snapshot's co
 int vk_usnap_copy(uint64_t addr, uint64_t n, void *dst);    // the same bytes copied to dst fast; 0: not in it
 void vk_usnap_shutdown(void);                    // vk_exec_draw_shutdown: frees the arenas
 // Giant write-back attribution (vk_exec_draw.c): per (shader, binding) aggregates of written binds of 1 MiB and up,
-// for the mirror stats line; silent while nothing was noted. AC_TRACE=perf only.
+// for the mirror stats line; silent while nothing was noted. TB_TRACE=perf only.
 void vk_wrote_attrib_log(void);
 void vk_mem_mirror_begin(void);
 int vk_mem_mirror_end(VkCommandBuffer cb, uint64_t fence);
@@ -338,12 +338,12 @@ int vk_mem_mirror_probe(uint64_t addr);   // --probe-vkexec: the pool at addr ge
 void vk_mem_class_log(const VkPhysicalDeviceProperties *p, const VkPhysicalDeviceMemoryProperties *m);   // once
 int vk_mem_class_of(uint64_t addr);               // VK_MCLS_* of the pool at addr (NONE when unbacked)
 void vk_mem_census(uint64_t frame);               // at each present: pool census and traffic, logged at frame 1800 and,
-                                                  // with AC_TRACE=perf, every 1800 frames
+                                                  // with TB_TRACE=perf, every 1800 frames
 // VRAM in use and its budget, summed over the DEVICE_LOCAL heaps. exact 1: VK_EXT_memory_budget (the whole process),
-// 0: this allocator's own allocations against the heap sizes. 0 when unknown. Under AC_VRAM_LIMIT_MIB the budget is at
+// 0: this allocator's own allocations against the heap sizes. 0 when unknown. Under TB_VRAM_LIMIT_MIB the budget is at
 // most the limit and the usage leaves out the guest pools imported into a device-local heap.
 int vk_mem_vram(uint64_t *used, uint64_t *budget, int *exact);
-// AC_VRAM_LIMIT_MIB in bytes, 0 without a limit: the video memory the port acts as if the card had (vk_memory.c).
+// TB_VRAM_LIMIT_MIB in bytes, 0 without a limit: the video memory the port acts as if the card had (vk_memory.c).
 uint64_t vk_mem_vram_limit(void);
 // VRAM headroom (vk_headroom.c): the VMA callbacks that see new device memory, and the thread that allocates the next
 // block of each memory type in use ahead of the render thread.
@@ -368,7 +368,7 @@ void vk_mem_snap_stats(uint64_t *checks, uint64_t *calls, uint64_t *untracked); 
 // completes, or, with alloc non-NULL, until the caller's vmaDestroyBuffer after vk_upload_flush(1). The replay calls
 // vk_upload_flush(0) before each submission that may read uploaded images; queue order and the batch's closing
 // barrier make the uploads visible to it. Returns the batch sequence number; wait=1 blocks until it completed.
-// AC_FIX_ZERO (default 1): physical pools are zeroed once at creation and GPU-only images with memory of their own
+// TB_FIX_ZERO (default 1): physical pools are zeroed once at creation and GPU-only images with memory of their own
 // are cleared when created; 0 leaves both as the driver hands them out.
 int vk_fix_zero(void);
 VkCommandBuffer vk_upload_begin(void);
@@ -388,13 +388,13 @@ void vk_defer_buffer(VkBuffer buf, VmaAllocation alloc);
 // have completed, without waiting for the frames in flight, which never see it.
 void vk_defer_buffer_upload(VkBuffer buf, VmaAllocation alloc);
 VmaPool vk_scratch_pool(const VkBufferCreateInfo *bi);   // the ASTC decoder's scratch pool for bi; NULL: the default pool
-// ---- ASTC (vk_astc.c). AC_ASTC = auto | gpu | native | cpu | check; see vk_astc.c.
+// ---- ASTC (vk_astc.c). TB_ASTC = auto | gpu | native | cpu | check; see vk_astc.c.
 enum { VK_ASTC_CPU, VK_ASTC_GPU, VK_ASTC_NATIVE, VK_ASTC_CHECK };
 int vk_astc_mode(void);                 // decided once per device (logged); VK_ASTC_CPU before vk_init
 int vk_astc_native(VkFormat astc_fmt);  // 1: images of this ASTC format are created as such and get the raw blocks
 int vk_astc_gpu(void);                  // 1: ASTC images decoded to RGBA8 by the compute decoder (vk_astc_record)
-int vk_astc_bc(void);                   // the recompression of those images: 0 none (RGBA8), 1 BC3 (AC_ASTC_BC=1),
-                                        // 2 BC1 for the textures the alpha scan proves opaque (AC_ASTC_BC=bc1,
+int vk_astc_bc(void);                   // the recompression of those images: 0 none (RGBA8), 1 BC3 (TB_ASTC_BC=1),
+                                        // 2 BC1 for the textures the alpha scan proves opaque (TB_ASTC_BC=bc1,
                                         // the default), BC3 for the rest; the per-texture choice is vk_texture.c's.
                                         // 0 turns into 1 when video memory is short (vk_astc_low_memory).
 int vk_astc_low_memory(void);           // vk_texture.c, video memory over its budget or full: new ASTC images are BC3
@@ -420,7 +420,7 @@ int vk_astc_record_host(VkCommandBuffer cb, VkBuffer src, VkDeviceSize src_size,
                         uint32_t bw, uint32_t bh, int srgb, int bc, VkImage img, VkImageAspectFlags aspect,
                         VkBuffer readback);
 void vk_astc_stats(uint64_t *dispatches, uint64_t *texels);   // since start
-// AC_ASTC_TIME=1: GPU timestamps around each vk_astc_record's dispatches (logged per footprint and the largest one)
+// TB_ASTC_TIME=1: GPU timestamps around each vk_astc_record's dispatches (logged per footprint and the largest one)
 void vk_astc_time_enable(int on);
 int vk_astc_time_get(uint32_t bw, uint32_t bh, uint64_t *texels, uint64_t *calls, double *us);   // totals so far
 void vk_astc_time_summary(void);        // logs the totals
@@ -460,13 +460,13 @@ typedef struct {
     uint8_t fb_usage;              // created with ATTACHMENT_FEEDBACK_LOOP usage (VK_FEEDBACK_LAYOUT, attachable images)
     uint8_t fb_learned;            // a draw sampled it while it was a written attachment of the open pass: its passes
                                    // attach it in ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT (vk_exec.c vk_exec_pass_begin)
-    float scale;                   // 1, or AC_SHADOW_SCALE for a shadow map made larger
+    float scale;                   // 1, or TB_SHADOW_SCALE for a shadow map made larger
                                    // than the game's (vk_texture.c texture_scale_of): width and height above are the
                                    // larger ones, the game's regions are multiplied by it
-    uint8_t skip;                  // AC_TEX_MIP_SKIP: the game's levels below this one are not in the image (vk_texture.c
+    uint8_t skip;                  // TB_TEX_MIP_SKIP: the game's levels below this one are not in the image (vk_texture.c
                                    // mip_skip_of). Image level i holds the game's level i + skip; width, height and
                                    // levels above are the image's.
-    uint8_t format_list;           // made with a format list (AC_TARGET_COMPRESSION): views take `format` or view_twin;
+    uint8_t format_list;           // made with a format list (TB_TARGET_COMPRESSION): views take `format` or view_twin;
                                    // a view in another format makes it again without one (vk_texture_unlist)
     VkFormat view_twin;            // format_list: the listed sRGB or UNORM twin of `format`, or VK_FORMAT_UNDEFINED
     uint64_t mem_size;             // bound: the bytes of pool memory from addr the image is bound over (its memory
@@ -477,9 +477,9 @@ typedef struct {
     uint32_t sync_wsub[4], sync_rsub[4];   // levels [0, 1) and layers [2, 3) covering what was attached, and sampled,
                                            // in that epoch
 } VkTexImage;
-// The image level that holds the game's level `lv` of t; -1 for a level AC_TEX_MIP_SKIP left out of the image.
+// The image level that holds the game's level `lv` of t; -1 for a level TB_TEX_MIP_SKIP left out of the image.
 static inline int vk_tex_level(const VkTexImage *t, uint32_t lv) { return lv < t->skip ? -1 : (int)(lv - t->skip); }
-int vk_tex_mip_skip(void);                         // AC_TEX_MIP_SKIP: the larger side from which level 0 is left out; 0 off
+int vk_tex_mip_skip(void);                         // TB_TEX_MIP_SKIP: the larger side from which level 0 is left out; 0 off
 // The window texture the backend presents (vk_backend.c): *scene and *format become the float scene (its size or
 // smaller) a draw into it sampled since its last present, when the swapchain is HDR10; else *scene is VK_NULL_HANDLE.
 // vk_hdr_set_scene: the present thread hands that scene to the vk_hdr_encode of the blit that follows. fg (may be
@@ -528,7 +528,7 @@ int vk_texture_small_dirty(void);                   // a small mirrored target h
 void vk_texture_write_back_small(uint64_t fence);   // writes those rendered by work up to fence back to storage
 int vk_texture_nvn_format(const VkTexImage *img);   // the NVN format of the texture the image was made for
 void vk_texture_debug(const VkTexImage *img, uint32_t *uploads, int *last_change, int *pages_written);   // vk_dump
-void vk_dump_request(void);   // vk_dump: dump the next full frame (F12 with AC_DUMP_KEY=1)
+void vk_dump_request(void);   // vk_dump: dump the next full frame (F12 with TB_DUMP_KEY=1)
 uint64_t vk_dump_shader_hash(const GfxShader *s);   // the sh_<hash> the dump names this shader with
 int vk_texture_slot_swz(int id, uint8_t swz[4]);    // vk_dump: swizzle of the descriptor in slot id
 int vk_texture_read_image(const tex_t *t, const view_t *v, const NVNcopyRegion *r, uint8_t *dst, uint64_t row,
@@ -580,11 +580,11 @@ VkCommandBuffer vk_sync_split(void);
 // Callbacks run in the order they were added, after those of earlier values; a value already done runs at once there.
 void vk_completion_add(uint64_t fence, void (*fn)(void *), void *arg);
 // gfx_vulkan_backend (vk_backend.c): presents go to a present thread and run after the submissions made before them.
-void rdoc_init(void);                     // runtime/rdoc.c: AC_RDOC debug capture; before vkCreateInstance
+void rdoc_init(void);                     // runtime/rdoc.c: TB_RDOC debug capture; before vkCreateInstance
 int rdoc_active(void);
 void rdoc_after_present(uint64_t frame);
 void vk_present_drain(void);               // returns once every queued present was submitted to gfx_queue
-int vk_replay_async(void);                 // AC_REPLAY_ASYNC (default 1): submissions replay on the replay thread
+int vk_replay_async(void);                 // TB_REPLAY_ASYNC (default 1): submissions replay on the replay thread
 void vk_program_release(const prog_t *p);  // GfxBackend.program_release: vk_pipeline.c; weak no-op in vk_backend.c
 void vk_backend_shutdown(void);            // presents, vk_sync_shutdown, vk_mem_shutdown, vk_shutdown in that order
 
@@ -644,7 +644,7 @@ typedef struct {
     const VkPipeBinding *bindings;
     uint32_t vs_inputs;                    // Locations the vertex shader reads
     // Independent layouts (vk_caps.gpl): set 0 holds the vertex stage's bindings, set 1 the fragment stage's; bindings
-    // are ordered by set. One of the two sets at most is a push set. n_sets 1: everything in set 0 (AC_GPL=0, compute).
+    // are ordered by set. One of the two sets at most is a push set. n_sets 1: everything in set 0 (TB_GPL=0, compute).
     VkDescriptorSetLayout set_layout1;
     int push1;
     uint32_t n_sets;
@@ -661,14 +661,14 @@ VkPipeline vk_pipeline_graphics(const VkPipeState *s, const VkPipeInfo **info);
 // The replay's variant: after vk_pipeline_async_enable a missing pipeline is built by background workers and this
 // returns VK_NULL_HANDLE with *pending 1 until it is ready (the draw is skipped); otherwise as vk_pipeline_graphics.
 // wait_ms > 0 waits up to that long for a pending pipeline first. Pipelines built in a run are recorded to
-// pipeline-keys.bin next to the pipeline cache and prebuilt at the next boot (AC_PIPE_PREBUILD=0: not).
+// pipeline-keys.bin next to the pipeline cache and prebuilt at the next boot (TB_PIPE_PREBUILD=0: not).
 VkPipeline vk_pipeline_graphics_async(const VkPipeState *s, const VkPipeInfo **info, int *pending, uint32_t wait_ms);
-// rt_boot calls it unless --shot is given; AC_PIPE_SYNC=1 makes it a no-op. Probes never call it.
+// rt_boot calls it unless --shot is given; TB_PIPE_SYNC=1 makes it a no-op. Probes never call it.
 void vk_pipeline_async_enable(void);
 int vk_pipeline_async_on(void);   // 1 after vk_pipeline_async_enable: graphics shaders are translated in the background too
 // Boot prewarm, before the guest runs (rt_boot): loads the shaders pipeline-keys.bin names, translating the ones not
 // cached under the current translator from their stored inputs, and builds every recorded pipeline, on all cores.
-// No-op without vk_pipeline_async_enable, with AC_PIPE_PREBUILD=0 or with AC_GPU=null.
+// No-op without vk_pipeline_async_enable, with TB_PIPE_PREBUILD=0 or with TB_GPU=null.
 void vk_pipeline_prewarm(void);
 VkPipeline vk_pipeline_compute(const GfxShader *cs, const VkPipeInfo **info);
 // Records every dynamic state that VkPipeState determines, after binding a graphics pipeline: cull mode, front face,
@@ -697,7 +697,7 @@ VkFormat vk_vertex_format(int nvn_format, int *type);     // attribute format (s
 PFN_vkCmdPushDescriptorSetKHR vk_pipeline_push_fn(void);  // after the first vk_pipeline_* call
 VkPipelineCache vk_pipeline_cache(void);   // pipeline-cache.bin's cache (driver-synchronised); VK_NULL_HANDLE: none
 void vk_pipeline_cache_hold(int on);       // 1: no save of the cache until 0 (a library building into it, vk_xess.c)
-// Descriptor update templates (after the first vk_pipeline_* call): NULL when templates are off (AC_DESC_TEMPLATE=0,
+// Descriptor update templates (after the first vk_pipeline_* call): NULL when templates are off (TB_DESC_TEMPLATE=0,
 // a device below Vulkan 1.1) or, for the push variant, vkCmdPushDescriptorSetWithTemplateKHR is missing.
 PFN_vkCmdPushDescriptorSetWithTemplateKHR vk_pipeline_push_tpl_fn(void);
 PFN_vkUpdateDescriptorSetWithTemplate vk_pipeline_update_tpl_fn(void);

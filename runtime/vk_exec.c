@@ -47,7 +47,7 @@ static VkExec X;
 static int x_ready;
 static _Thread_local int x_here;   // this thread is inside vk_exec_record (vk_exec_inline_begin)
 
-// ---- AC_TRACE=gfx frame counters
+// ---- TB_TRACE=gfx frame counters
 
 VkExecFrame vk_exec_frame;
 static struct { const uint8_t *mem; uint32_t w, h, fmt, n; } fw[64];   // textures written this frame
@@ -151,7 +151,7 @@ static int view_format(const tex_t *t, const view_t *v, int blocks, VkFormat *ou
 }
 
 // ---- 3D BC render targets
-// A 3D BC texture has no block views (vk_texture.c create_tex, AC_BLOCK_VIEWS_3D): on RDNA2 cards such an image
+// A 3D BC texture has no block views (vk_texture.c create_tex, TB_BLOCK_VIEWS_3D): on RDNA2 cards such an image
 // made BLOCK_TEXEL_VIEW_COMPATIBLE and 2D_ARRAY_COMPATIBLE took GPU writes past the end of its memory (issue #5). Draws
 // into it through an uncompressed view of its blocks (agl's BC4 encoder fills 32x32x32 and 64x64x64 volumes and their
 // levels at the logo) go to a stand-in: a 2D array of the blocks of one level in the view's format, one layer per
@@ -440,7 +440,7 @@ static void resolve_rt(VkExec *ex) {
         for (int i = 0; i < 8; i++) mixed |= ex->color[i].image && ex->color[i].scale < scale;
         if (mixed && mixed_logs < 4)
             mixed_logs++, rt_log("vk_exec: a pass mixes an enlarged shadow map (scale %g) with targets of the game's size "
-                                 "(%ux%u): its draws do not fit; AC_SHADOW_SCALE=1 avoids it", scale, w, h);
+                                 "(%ux%u): its draws do not fit; TB_SHADOW_SCALE=1 avoids it", scale, w, h);
     }
     // A declared colour target can have no image (the game passes NULL, or resolve_target left it out). The pipeline
     // counts the colours up to the last format it has, and VkRenderingInfo must carry the same count: a pass that
@@ -574,7 +574,7 @@ static VkImageMemoryBarrier2 layout_barrier(VkImage img, VkImageAspectFlags aspe
                                    .subresourceRange = {aspect, 0, VK_REMAINING_MIP_LEVELS, 0, VK_REMAINING_ARRAY_LAYERS}};
 }
 
-// AC_TRACE=perf: the barriers of the replay by what asked for them, summed over the submissions between two logs
+// TB_TRACE=perf: the barriers of the replay by what asked for them, summed over the submissions between two logs
 // (bar_log). The source of the barrier before names the work recorded between the two: a pass after VK_BAR_PASS, a
 // clear after VK_BAR_CLEAR, and so on.
 static struct {
@@ -639,11 +639,11 @@ static void bar_log(uint64_t subs) {
 // the last one. Measured in Harmony Square on an Arc 140T at 1080p: 135 of the 173 full barriers of a frame were pass
 // begins behind a pass, and leaving the memory barriers of all pass begins out took 1.13 ms of the 7.7 ms of GPU time
 // a frame (a wrong picture: the ceiling). Two steps take most of it back:
-// - AC_BAR_NARROW (default 1): a pass begin that follows nothing but passes which wrote attachments only takes a
+// - TB_BAR_NARROW (default 1): a pass begin that follows nothing but passes which wrote attachments only takes a
 //   barrier whose source is the attachment writes (and stages) of those passes instead of every write of every
 //   command; its destination stays every later command and memory access. Same orderings for what was recorded; the
 //   driver waits for and flushes less (0.25 ms of 7.4 a frame there, A/B in one run).
-// - AC_BAR_ELIDE (default 1): such a pass begin takes no barrier at all when it touches nothing those passes touched.
+// - TB_BAR_ELIDE (default 1): such a pass begin takes no barrier at all when it touches nothing those passes touched.
 //   0.27 ms of 7.2 a frame there on top of the narrow barriers; with them and the clears kept for the next pass
 //   (clear_later), 0.55 ms of 7.4 (7 %), and 173 barriers a frame become 64, 49 of them narrow.
 // The chain is what was recorded since the last barrier: chain_at says it is passes only, chain_other that one of
@@ -677,7 +677,7 @@ static int chain_knob(int elide) {
     if (mode[elide] < 0) {
         mode[elide] = rt_knob(elide ? "BAR_ELIDE" : "BAR_NARROW", "1");
         if (mode[elide] != 1)
-            rt_log("vk_exec: pass begins %s: %s (AC_BAR_%s)", elide ? "without a barrier where no hazard is known"
+            rt_log("vk_exec: pass begins %s: %s (TB_BAR_%s)", elide ? "without a barrier where no hazard is known"
                                                                     : "behind a barrier of attachment writes only",
                    mode[elide] == 2 ? "in the B blocks" : mode[elide] ? "on" : "off", elide ? "ELIDE" : "NARROW");
     }
@@ -1123,7 +1123,7 @@ static int whole_target(const VkExec *ex, const VkExecTarget *t) {
     return s->x <= 0 && s->y <= 0 && (int64_t)s->x + s->w >= t->width && (int64_t)s->y + s->h >= t->height;
 }
 
-// AC_CLEAR_LOAD (default 1; 0 records every whole-target clear at once, as before; ab alternates with the AC_AB
+// TB_CLEAR_LOAD (default 1; 0 records every whole-target clear at once, as before; ab alternates with the TB_AB
 // blocks): whole-target clears wait for the next pass's load op (clear_later).
 static int clears_later_on(void) {
     static int mode = -1;
@@ -1222,13 +1222,13 @@ static void set_rt(VkExec *ex, const p_set_rt *r) {
 
 // ---- command buffer parts
 // NVN starts the GPU as soon as commands are submitted; one Vulkan command buffer per submission starts it only after
-// the whole replay. Between passes, once AC_SPLIT_DRAWS (64; 0 off) draws and dispatches were recorded since the
+// the whole replay. Between passes, once TB_SPLIT_DRAWS (64; 0 off) draws and dispatches were recorded since the
 // last part, the part goes to the queue (vk_sync_split) and the replay continues in a new command buffer. Only
 // command-buffer state is lost there (bindings and dynamic state: vk_exec_draw_new_cb, ex->dirty); barriers, layouts and
 // queries are not: a barrier's first scope is everything earlier in submission order, image layouts belong to the image,
 // and occlusion queries end with their pass. Fences, completion callbacks and reports stay per submission: only the last
 // part signals the value. nxnative commits every 64 draws between passes; MacNativeGames after 30, then every 40.
-// A part also spans at least AC_SPLIT_US (1000) of replay time: a split costs about 40 us of the render thread
+// A part also spans at least TB_SPLIT_US (1000) of replay time: a split costs about 40 us of the render thread
 // (vkQueueSubmit2, a command buffer, the mirror prologue), and a fight frame of 2,000 draws made 15 parts on the 7900X;
 // a millisecond of recording is a fraction of a millisecond of GPU work, so the GPU still starts early.
 static int split_n = -1, split_draws, part_start;
@@ -1237,9 +1237,9 @@ static uint64_t n_parts, n_subs;
 
 static void maybe_split(VkExec *ex) {
     if (split_n < 0) {
-        split_n = cfg_int("AC_SPLIT_DRAWS");
+        split_n = cfg_int("TB_SPLIT_DRAWS");
         if (split_n < 0) split_n = 0;
-        int us = cfg_int("AC_SPLIT_US");
+        int us = cfg_int("TB_SPLIT_US");
         split_ns = us > 0 ? (uint64_t)us * 1000 : 0;
         rt_log("vk: replay command buffer split every %d draws between passes, parts of at least %d us%s", split_n,
                us > 0 ? us : 0, split_n ? "" : " (off)");

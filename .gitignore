@@ -12,7 +12,7 @@ __pycache__/
 /config.local.toml
 
 # Game inputs and everything derived from them. Never commit these.
-# tools/check_content.py enforces the same rule in CI and the pre-commit hook.
+# tools/check_content.py checks the same rule before a commit.
 /game/
 /build/
 /generated/
@@ -99,6 +99,6 @@ desktop.ini
 
 # The game dump this build reads
 /targets/
-# Profile data of another game
+# PGO profiles (tools/pgo_profile.py)
 /tools/data/pgo/
 /tools/nxextract/target/

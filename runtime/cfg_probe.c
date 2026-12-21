@@ -45,33 +45,33 @@ int probe_cfg(void) {
         "Realtime=0\r\n"
         "[Display]\r\n"
         "GPU_name = \"My GPU 1\"\r\n"
-        "AC_Locale = de-DE\r\n"
+        "TB_Locale = de-DE\r\n"
         "lang =\r\n"
         "trace = a\r\n"
         "trace = b\r\n"
         "no_such_setting = 1\r\n"
         "no equals sign\r\n"
         "last = no newline at the end";
-    plat_setenv("AC_LOCALE", NULL);
-    plat_setenv("AC_FPS", NULL);
+    plat_setenv("TB_LOCALE", NULL);
+    plat_setenv("TB_FPS", NULL);
     CHECK(plat_file_write(path, ini, sizeof ini - 1), "write the probe ini");
     CHECK(cfg_load(path) == 1, "load the probe ini");
-    CHECK(EQ(cfg_get("AC_FPS"), "30"), "value read, whitespace trimmed, lower-case key");
-    CHECK(EQ(cfg_get("AC_REALTIME"), "0"), "key without spaces, mixed case");
-    CHECK(EQ(cfg_get("AC_GPU_NAME"), "My GPU 1"), "quoted value, section ignored");
-    CHECK(EQ(cfg_get("AC_LOCALE"), "de-DE"), "AC_ prefix accepted in the file");
-    CHECK(cfg_get("AC_LANG") == NULL, "empty value is unset");
-    CHECK(EQ(cfg_get("AC_TRACE"), "b"), "later line wins");
-    CHECK(cfg_get("AC_CLOTH_REALTIME") == NULL, "absent key is NULL");
-    CHECK(cfg_get("AC_comment") == NULL, "comment is not a key");
-    CHECK(EQ(cfg_get("AC_NO_SUCH_SETTING"), "1"), "unknown key is still readable");
-    plat_setenv("AC_FPS", "60");
-    CHECK(EQ(cfg_get("AC_FPS"), "60"), "environment overrides the file");
-    plat_setenv("AC_FPS", NULL);
-    CHECK(EQ(cfg_get("AC_FPS"), "30"), "file value returns when the variable is removed");
+    CHECK(EQ(cfg_get("TB_FPS"), "30"), "value read, whitespace trimmed, lower-case key");
+    CHECK(EQ(cfg_get("TB_REALTIME"), "0"), "key without spaces, mixed case");
+    CHECK(EQ(cfg_get("TB_GPU_NAME"), "My GPU 1"), "quoted value, section ignored");
+    CHECK(EQ(cfg_get("TB_LOCALE"), "de-DE"), "TB_ prefix accepted in the file");
+    CHECK(cfg_get("TB_LANG") == NULL, "empty value is unset");
+    CHECK(EQ(cfg_get("TB_TRACE"), "b"), "later line wins");
+    CHECK(cfg_get("TB_CLOTH_REALTIME") == NULL, "absent key is NULL");
+    CHECK(cfg_get("TB_comment") == NULL, "comment is not a key");
+    CHECK(EQ(cfg_get("TB_NO_SUCH_SETTING"), "1"), "unknown key is still readable");
+    plat_setenv("TB_FPS", "60");
+    CHECK(EQ(cfg_get("TB_FPS"), "60"), "environment overrides the file");
+    plat_setenv("TB_FPS", NULL);
+    CHECK(EQ(cfg_get("TB_FPS"), "30"), "file value returns when the variable is removed");
     plat_file_delete(path);
     CHECK(cfg_load(path) == 0, "missing file is not an error");
-    CHECK(cfg_get("AC_FPS") == NULL, "missing file leaves no keys");
+    CHECK(cfg_get("TB_FPS") == NULL, "missing file leaves no keys");
 
     // cfg_set / cfg_save: only changed lines move, comments stay, a missing key goes under its section
     static const char before[] =
@@ -107,18 +107,18 @@ int probe_cfg(void) {
         "\r\n"
         "[audio]\r\n"
         "volume = 40\r\n";
-    plat_setenv("AC_MOTION", NULL);
-    plat_setenv("AC_VOLUME", NULL);
-    plat_setenv("AC_RUMBLE_STRENGTH", NULL);
+    plat_setenv("TB_MOTION", NULL);
+    plat_setenv("TB_VOLUME", NULL);
+    plat_setenv("TB_RUMBLE_STRENGTH", NULL);
     CHECK(plat_file_write(path, before, sizeof before - 1), "write the save ini");
     CHECK(cfg_load(path) == 1, "load the save ini");
     unsigned v0 = cfg_version();
-    cfg_set("AC_FPS", "30");
-    cfg_set("AC_MOTION", "0");
-    cfg_set("AC_RUMBLE_STRENGTH", "80");
-    cfg_set("AC_VOLUME", "40");
+    cfg_set("TB_FPS", "30");
+    cfg_set("TB_MOTION", "0");
+    cfg_set("TB_RUMBLE_STRENGTH", "80");
+    cfg_set("TB_VOLUME", "40");
     CHECK(cfg_version() == v0 + 4, "cfg_set bumps the version");
-    CHECK(EQ(cfg_get("AC_FPS"), "30") && EQ(cfg_get("AC_VOLUME"), "40"), "cfg_set values are read back at once");
+    CHECK(EQ(cfg_get("TB_FPS"), "30") && EQ(cfg_get("TB_VOLUME"), "40"), "cfg_set values are read back at once");
     CHECK(cfg_save_to(path) == 1, "cfg_save_to writes");
     uint64_t got_n = 0;
     uint8_t *got = plat_file_read(path, &got_n);
@@ -130,16 +130,16 @@ int probe_cfg(void) {
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof after - 1 && !memcmp(got, after, got_n), "a save with nothing changed keeps the file");
     free(got);
-    CHECK(cfg_load(path) == 1 && EQ(cfg_get("AC_FPS"), "30") && EQ(cfg_get("AC_MOTION"), "0") &&
-          EQ(cfg_get("AC_RUMBLE_STRENGTH"), "80") && EQ(cfg_get("AC_VOLUME"), "40") &&
-          EQ(cfg_get("AC_ROMFS_MODS"), "C:\\mods"), "the saved file reads back");
-    const char *held = cfg_get("AC_VOLUME");
-    plat_setenv("AC_VOLUME", "70");
-    cfg_set("AC_VOLUME", "90");
-    CHECK(cfg_from_env("AC_VOLUME") && EQ(cfg_get("AC_VOLUME"), "70"), "environment wins over cfg_set");
+    CHECK(cfg_load(path) == 1 && EQ(cfg_get("TB_FPS"), "30") && EQ(cfg_get("TB_MOTION"), "0") &&
+          EQ(cfg_get("TB_RUMBLE_STRENGTH"), "80") && EQ(cfg_get("TB_VOLUME"), "40") &&
+          EQ(cfg_get("TB_ROMFS_MODS"), "C:\\mods"), "the saved file reads back");
+    const char *held = cfg_get("TB_VOLUME");
+    plat_setenv("TB_VOLUME", "70");
+    cfg_set("TB_VOLUME", "90");
+    CHECK(cfg_from_env("TB_VOLUME") && EQ(cfg_get("TB_VOLUME"), "70"), "environment wins over cfg_set");
     CHECK(EQ(held, "40"), "a pointer cfg_get handed out stays valid after cfg_set");
-    plat_setenv("AC_VOLUME", NULL);
-    CHECK(!cfg_from_env("AC_VOLUME") && EQ(cfg_get("AC_VOLUME"), "90"), "cfg_set value returns without the variable");
+    plat_setenv("TB_VOLUME", NULL);
+    CHECK(!cfg_from_env("TB_VOLUME") && EQ(cfg_get("TB_VOLUME"), "90"), "cfg_set value returns without the variable");
     plat_file_delete(path);
     CHECK(cfg_save_to(path) == 1, "cfg_save_to creates a missing file");
     got = plat_file_read(path, &got_n);
@@ -167,17 +167,17 @@ int probe_cfg(void) {
     // cfg_reset: the key's active lines leave tacticbunnies.ini, the commented example stays
     static const char rbase[] = "[audio]\n# volume = 100\n[input]\nmotion = 0\n";
     static const char *const vol[] = {"VOLUME"};
-    plat_setenv("AC_VOLUME", NULL);
+    plat_setenv("TB_VOLUME", NULL);
     CHECK(plat_file_write(path, rbase, sizeof rbase - 1), "write the reset ini");
     CHECK(cfg_load(path) == 1, "load the reset ini");
-    cfg_set("AC_VOLUME", "40");
+    cfg_set("TB_VOLUME", "40");
     CHECK(cfg_save_to(path) == 1 && cfg_last_save_ok(), "reset: volume saved");
     got = plat_file_read(path, &got_n);
     CHECK(got && strstr((const char *)got, "\nvolume = 40\n"), "reset: the active line is in the file");
     free(got);
     unsigned v1 = cfg_version();
     CHECK(cfg_reset(vol, 1) == 1, "reset: one key reset");
-    CHECK(cfg_version() > v1 && cfg_get("AC_VOLUME") == NULL, "reset: the value is gone in memory, the version moved");
+    CHECK(cfg_version() > v1 && cfg_get("TB_VOLUME") == NULL, "reset: the value is gone in memory, the version moved");
     CHECK(cfg_reset(vol, 1) == 0, "reset: a key already reset counts 0");
     CHECK(cfg_save_to(path) == 1, "reset: save");
     got = plat_file_read(path, &got_n);
@@ -185,31 +185,31 @@ int probe_cfg(void) {
           "reset: no active volume line, the commented example and the other keys stay");
     if (got && (got_n != sizeof rbase - 1 || memcmp(got, rbase, got_n))) fprintf(stderr, "---- saved:\n%s\n----\n", got);
     free(got);
-    cfg_set("AC_VOLUME", "55");
-    CHECK(cfg_reset(vol, 1) == 1 && cfg_get("AC_VOLUME") == NULL, "reset: a value set after a save resets too");
-    cfg_set("AC_VOLUME", "60");
-    CHECK(cfg_save_to(path) == 1 && EQ(cfg_get("AC_VOLUME"), "60"), "reset then set before the save: the set wins");
+    cfg_set("TB_VOLUME", "55");
+    CHECK(cfg_reset(vol, 1) == 1 && cfg_get("TB_VOLUME") == NULL, "reset: a value set after a save resets too");
+    cfg_set("TB_VOLUME", "60");
+    CHECK(cfg_save_to(path) == 1 && EQ(cfg_get("TB_VOLUME"), "60"), "reset then set before the save: the set wins");
     got = plat_file_read(path, &got_n);
     CHECK(got && strstr((const char *)got, "\nvolume = 60\n"), "reset then set: the new line is written");
     free(got);
 
     // an active line with an empty value has no entry in memory; Reset still removes it from the file
     static const char rempty[] = "[audio]\n# volume = 100\nvolume =\n[input]\nmotion = 0\n";
-    CHECK(plat_file_write(path, rempty, sizeof rempty - 1) && cfg_load(path) == 1 && cfg_get("AC_VOLUME") == NULL,
+    CHECK(plat_file_write(path, rempty, sizeof rempty - 1) && cfg_load(path) == 1 && cfg_get("TB_VOLUME") == NULL,
           "reset: load an ini with an empty value");
     CHECK(cfg_reset(vol, 1) == 0 && cfg_save_to(path) == 1, "reset: an empty-valued key saves");
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof rbase - 1 && !memcmp(got, rbase, got_n), "reset: the empty-valued line is gone");
     free(got);
-    cfg_set("AC_VOLUME", "60");
+    cfg_set("TB_VOLUME", "60");
     CHECK(cfg_save_to(path) == 1, "reset: volume 60 again for the environment case");
 
     // a key the environment sets is skipped and keeps its file line
-    CHECK(cfg_load(path) == 1 && EQ(cfg_get("AC_VOLUME"), "60"), "reset: reload");
-    plat_setenv("AC_VOLUME", "70");
+    CHECK(cfg_load(path) == 1 && EQ(cfg_get("TB_VOLUME"), "60"), "reset: reload");
+    plat_setenv("TB_VOLUME", "70");
     CHECK(cfg_reset(vol, 1) == 0, "reset: an environment-set key is skipped");
-    plat_setenv("AC_VOLUME", NULL);
-    CHECK(EQ(cfg_get("AC_VOLUME"), "60"), "reset: the skipped key keeps its value");
+    plat_setenv("TB_VOLUME", NULL);
+    CHECK(EQ(cfg_get("TB_VOLUME"), "60"), "reset: the skipped key keeps its value");
     CHECK(cfg_save_to(path) == 1, "reset: save after a skip");
     got = plat_file_read(path, &got_n);
     CHECK(got && strstr((const char *)got, "\nvolume = 60\n"), "reset: the skipped key keeps its file line");
@@ -217,16 +217,16 @@ int probe_cfg(void) {
 
     // a failed save: the call fails, cfg_last_save_ok says so, the value stays set and a later save works
     CHECK(cfg_last_save_ok() == 1, "save status: ok after a good save");
-    cfg_set("AC_VOLUME", "20");
+    cfg_set("TB_VOLUME", "20");
     char bad[1100];
     snprintf(bad, sizeof bad, "%s", path);
     strcpy(plat_last_sep(bad) + 1, "no-such-dir/cfg-probe.ini");
-    CHECK(cfg_save_to(bad) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("AC_VOLUME"), "20"),
+    CHECK(cfg_save_to(bad) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("TB_VOLUME"), "20"),
           "save status: an unwritable path fails, the value stays");
-    cfg_set("AC_VOLUME", "21");
+    cfg_set("TB_VOLUME", "21");
     CHECK(plat_file_write(path, rbase, sizeof rbase - 1), "write the read-only ini");
     CHECK(plat_file_set_readonly(path, 1), "set the file read-only");
-    CHECK(cfg_save_to(path) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("AC_VOLUME"), "21"),
+    CHECK(cfg_save_to(path) == 0 && cfg_last_save_ok() == 0 && EQ(cfg_get("TB_VOLUME"), "21"),
           "save status: a read-only file fails, cfg_get returns the new value");
     plat_file_set_readonly(path, 0);
     CHECK(cfg_save_to(path) == 1 && cfg_last_save_ok() == 1, "save status: the retry after the failure works");
@@ -292,26 +292,26 @@ int probe_cfg(void) {
           "pad stick: a square gate's corner stays on the unit circle");
     input_pad_stick(0, 32767 / 2 + 1, 0.2f, st);
     CHECK(abs(st[1] - 32767 * 3 / 8) <= 3, "pad stick: half deflection past a 20% zone is (0.5 - 0.2) / 0.8 of full");
-    plat_setenv("AC_STICK_DEADZONE", "12");
-    plat_setenv("AC_LSTICK_DEADZONE", NULL);
-    plat_setenv("AC_RSTICK_DEADZONE", NULL);
+    plat_setenv("TB_STICK_DEADZONE", "12");
+    plat_setenv("TB_LSTICK_DEADZONE", NULL);
+    plat_setenv("TB_RSTICK_DEADZONE", NULL);
     CHECK(fabsf(input_pad_deadzone(0) - 0.12f) < 1e-6f && fabsf(input_pad_deadzone(1) - 0.12f) < 1e-6f,
           "pad dead zone: both sticks follow stick_deadzone while lstick/rstick are unset");
-    plat_setenv("AC_RSTICK_DEADZONE", "20");
+    plat_setenv("TB_RSTICK_DEADZONE", "20");
     CHECK(fabsf(input_pad_deadzone(0) - 0.12f) < 1e-6f && fabsf(input_pad_deadzone(1) - 0.20f) < 1e-6f,
           "pad dead zone: rstick_deadzone sets the right stick alone");
-    plat_setenv("AC_LSTICK_DEADZONE", "80");
+    plat_setenv("TB_LSTICK_DEADZONE", "80");
     CHECK(fabsf(input_pad_deadzone(0) - 0.5f) < 1e-6f, "pad dead zone: clamped to 50%");
-    plat_setenv("AC_STICK_DEADZONE", NULL);
-    plat_setenv("AC_LSTICK_DEADZONE", NULL);
-    plat_setenv("AC_RSTICK_DEADZONE", NULL);
-    plat_setenv("AC_TRIGGER_THRESHOLD", NULL);
+    plat_setenv("TB_STICK_DEADZONE", NULL);
+    plat_setenv("TB_LSTICK_DEADZONE", NULL);
+    plat_setenv("TB_RSTICK_DEADZONE", NULL);
+    plat_setenv("TB_TRIGGER_THRESHOLD", NULL);
     CHECK(input_pad_trigger_on() == 1638, "trigger threshold: 5% of the travel by default");
-    plat_setenv("AC_TRIGGER_THRESHOLD", "0");
+    plat_setenv("TB_TRIGGER_THRESHOLD", "0");
     CHECK(input_pad_trigger_on() == 0, "trigger threshold: 0 takes the slightest pull");
-    plat_setenv("AC_TRIGGER_THRESHOLD", "100");
+    plat_setenv("TB_TRIGGER_THRESHOLD", "100");
     CHECK(input_pad_trigger_on() == 31129, "trigger threshold: clamped to 95%");
-    plat_setenv("AC_TRIGGER_THRESHOLD", NULL);
+    plat_setenv("TB_TRIGGER_THRESHOLD", NULL);
     CHECK(input_stick_percent(32767, 0) > 99.99 && input_stick_percent(32767, 0) < 100.01 &&
               input_stick_percent(0, 0) == 0 && fabs(input_stick_percent(3000, -4000) - 5000 * 100.0 / 32767) < 1e-9,
           "stick percent: an axis's end is 100%, the centre 0%, round in between");
@@ -504,37 +504,37 @@ int probe_cfg(void) {
     CHECK(!strcmp(line, "none"), "edit: a stick direction without keys is none");
     // defaults live in the CfgMeta table: cfg_value and the typed accessors fall back to it
     cfg_load("cfg-probe-missing.ini");
-    plat_setenv("AC_FPS", NULL);
-    plat_setenv("AC_MOUSE_SENS", NULL);
-    plat_setenv("AC_FREE_CORES", NULL);
-    CHECK(cfg_bool("AC_FPS") == 1, "default: unset FPS is on (60)");
-    CHECK(EQ(cfg_value("AC_VK_PRESENT"), "mailbox") && cfg_int("AC_SPLIT_DRAWS") == 64, "default: text and integer");
+    plat_setenv("TB_FPS", NULL);
+    plat_setenv("TB_MOUSE_SENS", NULL);
+    plat_setenv("TB_FREE_CORES", NULL);
+    CHECK(cfg_bool("TB_FPS") == 1, "default: unset FPS is on (60)");
+    CHECK(EQ(cfg_value("TB_VK_PRESENT"), "mailbox") && cfg_int("TB_SPLIT_DRAWS") == 64, "default: text and integer");
     // The Steam Deck profile lays its values over the table's, and leaves the game's SMAA and 60 fps on
     cfg_force_profile(1);
-    CHECK(EQ(cfg_value("AC_VK_PRESENT"), "fifo") && cfg_int("AC_SPLIT_DRAWS") == 64,
+    CHECK(EQ(cfg_value("TB_VK_PRESENT"), "fifo") && cfg_int("TB_SPLIT_DRAWS") == 64,
           "deck profile: its values over the table's");
     CHECK(cfg_smaa(), "deck profile: the game's SMAA on");
-    CHECK(cfg_get("AC_FPS") == NULL && cfg_int("AC_FPS") == 60, "deck profile: 60 fps");
+    CHECK(cfg_get("TB_FPS") == NULL && cfg_int("TB_FPS") == 60, "deck profile: 60 fps");
     cfg_force_profile(0);
-    plat_setenv("AC_MOUSE_SENS", "2.5");
-    CHECK(cfg_double("AC_MOUSE_SENS") == 2.5, "double: the environment value");
-    plat_setenv("AC_MOUSE_SENS", "fast");
-    CHECK(cfg_double("AC_MOUSE_SENS") == 1.0, "double: a value that does not parse gives the default");
-    plat_setenv("AC_MOUSE_SENS", NULL);
-    cfg_set("AC_MOUSE_SENS", "3");
-    CHECK(cfg_double("AC_MOUSE_SENS") == 3.0 && cfg_int("AC_MOUSE_SENS") == 3, "a cfg_set value beats the default");
-    CHECK(cfg_bool("AC_FREE_CORES") == 0, "free_cores unset: off");
-    plat_setenv("AC_FREE_CORES", "0");
-    CHECK(cfg_bool("AC_FREE_CORES") == 0, "free_cores 0 gives the same as unset");
-    plat_setenv("AC_FREE_CORES", "1");
-    CHECK(cfg_bool("AC_FREE_CORES") == 1, "free_cores 1: on");
-    plat_setenv("AC_FREE_CORES", NULL);
+    plat_setenv("TB_MOUSE_SENS", "2.5");
+    CHECK(cfg_double("TB_MOUSE_SENS") == 2.5, "double: the environment value");
+    plat_setenv("TB_MOUSE_SENS", "fast");
+    CHECK(cfg_double("TB_MOUSE_SENS") == 1.0, "double: a value that does not parse gives the default");
+    plat_setenv("TB_MOUSE_SENS", NULL);
+    cfg_set("TB_MOUSE_SENS", "3");
+    CHECK(cfg_double("TB_MOUSE_SENS") == 3.0 && cfg_int("TB_MOUSE_SENS") == 3, "a cfg_set value beats the default");
+    CHECK(cfg_bool("TB_FREE_CORES") == 0, "free_cores unset: off");
+    plat_setenv("TB_FREE_CORES", "0");
+    CHECK(cfg_bool("TB_FREE_CORES") == 0, "free_cores 0 gives the same as unset");
+    plat_setenv("TB_FREE_CORES", "1");
+    CHECK(cfg_bool("TB_FREE_CORES") == 1, "free_cores 1: on");
+    plat_setenv("TB_FREE_CORES", NULL);
     // 0.1.9's pad_layout = xbox_prompts (cfg.c migrate): read as the Nintendo layout with the Xbox prompts, saved so
-    plat_setenv("AC_PAD_LAYOUT", NULL);
-    plat_setenv("AC_PROMPTS", NULL);
+    plat_setenv("TB_PAD_LAYOUT", NULL);
+    plat_setenv("TB_PROMPTS", NULL);
     static const char old_layout[] = "[input]\r\npad_layout = xbox_prompts\r\n";
     CHECK(plat_file_write(path, old_layout, sizeof old_layout - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_get("AC_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("AC_PROMPTS"), "xbox"),
+              EQ(cfg_get("TB_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TB_PROMPTS"), "xbox"),
           "0.1.9's pad_layout = xbox_prompts reads as nintendo with prompts = xbox");
     CHECK(cfg_save_to(path) == 1, "the read pad layout and prompts save");
     uint64_t saved_n = 0;
@@ -544,14 +544,14 @@ int probe_cfg(void) {
     free(saved);
     static const char old_layout_own[] = "[input]\r\npad_layout = xbox_prompts\r\nprompts = nintendo\r\n";
     CHECK(plat_file_write(path, old_layout_own, sizeof old_layout_own - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_get("AC_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("AC_PROMPTS"), "nintendo"),
+              EQ(cfg_get("TB_PAD_LAYOUT"), "nintendo") && EQ(cfg_get("TB_PROMPTS"), "nintendo"),
           "a prompts line of the file's own wins over 0.1.9's pad_layout = xbox_prompts");
     // The anti-aliasing of 1.10.1 and before (cfg.c migrate_aa, migrate_upscaling): dlaa = 1 / xess = 1 and
     // anti_aliasing = dlaa | xess | fsr3 are read as that upscaler in its native mode with SMAA behind it, saved in
     // their place; elsewhere than Windows dlaa and xess never ran and read as SMAA
-    plat_setenv("AC_ANTI_ALIASING", NULL);
-    plat_setenv("AC_UPSCALING", NULL);
-    plat_setenv("AC_UPSCALING_QUALITY", NULL);
+    plat_setenv("TB_ANTI_ALIASING", NULL);
+    plat_setenv("TB_UPSCALING", NULL);
+    plat_setenv("TB_UPSCALING_QUALITY", NULL);
     static const char old_dlaa[] = "[display]\r\ndlaa = 1\r\nxess = 1\r\n", old_xess[] = "[display]\nxess = 1\n";
     static const char old_aa_own[] = "[display]\nxess = 1\nanti_aliasing = fsr3\n";
     static const char aa_dlaa[] = "[display]\nanti_aliasing = dlaa\ndlss = performance\n";
@@ -559,7 +559,7 @@ int probe_cfg(void) {
     static const char aa_smaa[] = "[display]\nanti_aliasing = smaa\n";
     static const char aa_new[] = "[display]\nanti_aliasing = off\nupscaling = fsr3\nupscaling_quality = performance\n";
     static const char aa_stale[] = "[display]\nanti_aliasing = xess\nupscaling = off\n";
-#define UPS(up, q, aa) (EQ(cfg_upscaling(), up) && EQ(cfg_upscaling_quality(), q) && EQ(cfg_value("AC_ANTI_ALIASING"), aa))
+#define UPS(up, q, aa) (EQ(cfg_upscaling(), up) && EQ(cfg_upscaling_quality(), q) && EQ(cfg_value("TB_ANTI_ALIASING"), aa))
 #ifdef _WIN32
     CHECK(plat_file_write(path, old_dlaa, sizeof old_dlaa - 1) && cfg_load(path) == 1 && UPS("dlss", "native", "smaa"),
           "1.10.1's dlaa = 1 (with xess = 1, as DLAA ran then) reads as upscaling = dlss, native, with smaa");
@@ -581,13 +581,13 @@ int probe_cfg(void) {
     free(saved);
     CHECK(plat_file_write(path, aa_xess, sizeof aa_xess - 1) && cfg_load(path) == 1 && UPS("xess", "native", "smaa"),
           "anti_aliasing = xess reads as upscaling = xess, native");
-    plat_setenv("AC_ANTI_ALIASING", "dlaa");
+    plat_setenv("TB_ANTI_ALIASING", "dlaa");
     CHECK(cfg_load(path) == 1 && EQ(cfg_upscaling(), "xess"),
           "the environment's 1.10.1 anti_aliasing does not override a file's upscaling");
     plat_file_write(path, "[display]\n", 10);
     CHECK(cfg_load(path) == 1 && UPS("dlss", "native", "dlaa"),
-          "AC_ANTI_ALIASING=dlaa alone reads as upscaling = dlss, native for the run");
-    plat_setenv("AC_ANTI_ALIASING", NULL);
+          "TB_ANTI_ALIASING=dlaa alone reads as upscaling = dlss, native for the run");
+    plat_setenv("TB_ANTI_ALIASING", NULL);
 #else
     CHECK(plat_file_write(path, old_dlaa, sizeof old_dlaa - 1) && cfg_load(path) == 1 && UPS("off", "native", "smaa"),
           "off Windows 1.10.1's dlaa = 1 and xess = 1 leave the upscaler off and SMAA on");
@@ -619,29 +619,29 @@ int probe_cfg(void) {
 #undef UPS
     // The former ssaa (cfg.c migrate_ssaa): read as output_res while that is the default, and dropped at the next save
     // either way, so 1920x1080 picked afterwards stays
-    plat_setenv("AC_OUTPUT_RES", NULL);
+    plat_setenv("TB_OUTPUT_RES", NULL);
     static const char ssaa_1080[] = "[display]\nssaa = 2160p\noutput_res = 1920x1080\n";
     CHECK(plat_file_write(path, ssaa_1080, sizeof ssaa_1080 - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_value("AC_OUTPUT_RES"), "3840x2160"),
+              EQ(cfg_value("TB_OUTPUT_RES"), "3840x2160"),
           "ssaa = 2160p with output_res = 1920x1080 reads as 3840x2160");
-    cfg_set("AC_OUTPUT_RES", "1920x1080");
-    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && EQ(cfg_value("AC_OUTPUT_RES"), "1920x1080"),
+    cfg_set("TB_OUTPUT_RES", "1920x1080");
+    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && EQ(cfg_value("TB_OUTPUT_RES"), "1920x1080"),
           "1920x1080 picked after an ssaa line stays at the next start");
     saved = (char *)plat_file_read(path, &saved_n);
     CHECK(saved && !strstr(saved, "ssaa"), "the save drops the ssaa line");
     free(saved);
     static const char ssaa_own[] = "[display]\nssaa = 2160p\noutput_res = 2560x1440\n";
     CHECK(plat_file_write(path, ssaa_own, sizeof ssaa_own - 1) && cfg_load(path) == 1 &&
-              EQ(cfg_value("AC_OUTPUT_RES"), "2560x1440"),
+              EQ(cfg_value("TB_OUTPUT_RES"), "2560x1440"),
           "an output_res of the file's own wins over ssaa");
     // The one-time move of a stored assume_focus = 0 to the default, 1 (cfg.c cfg_migrate_focus). The test scripts set
-    // AC_ASSUME_FOCUS=1, which would hide the file's value: the checks run without it.
-    char *focus_env = getenv("AC_ASSUME_FOCUS") ? strdup(getenv("AC_ASSUME_FOCUS")) : NULL;
-    plat_setenv("AC_ASSUME_FOCUS", NULL);
+    // TB_ASSUME_FOCUS=1, which would hide the file's value: the checks run without it.
+    char *focus_env = getenv("TB_ASSUME_FOCUS") ? strdup(getenv("TB_ASSUME_FOCUS")) : NULL;
+    plat_setenv("TB_ASSUME_FOCUS", NULL);
     static const char focus_old[] = "[display]\r\nassume_focus = 0\r\n";
     static const char focus_done[] = "[display]\r\nassume_focus_migrated = 1\r\n";
     CHECK(plat_file_write(path, focus_old, sizeof focus_old - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 2 &&
-              !cfg_is_set("AC_ASSUME_FOCUS") && cfg_bool("AC_ASSUME_FOCUS") && cfg_save_to(path) == 1,
+              !cfg_is_set("TB_ASSUME_FOCUS") && cfg_bool("TB_ASSUME_FOCUS") && cfg_save_to(path) == 1,
           "focus migration: a stored 0 is removed and the default, 1, applies");
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof focus_done - 1 && !memcmp(got, focus_done, got_n),
@@ -650,60 +650,60 @@ int probe_cfg(void) {
         fprintf(stderr, "---- saved:\n%s\n----\n", got);
     free(got);
     CHECK(cfg_load(path) == 1 && cfg_migrate_focus() == 0, "focus migration: runs once");
-    cfg_set("AC_ASSUME_FOCUS", "0");   // the pause picked in the menu
-    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && !cfg_bool("AC_ASSUME_FOCUS"),
+    cfg_set("TB_ASSUME_FOCUS", "0");   // the pause picked in the menu
+    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && !cfg_bool("TB_ASSUME_FOCUS"),
           "focus migration: 0 picked after the move stays");
     CHECK(plat_file_write(path, focus_old, sizeof focus_old - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 2,
           "focus migration: a stored 0 again");
-    cfg_set("AC_ASSUME_FOCUS", "0");   // picked before the move was saved
-    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && !cfg_bool("AC_ASSUME_FOCUS"),
+    cfg_set("TB_ASSUME_FOCUS", "0");   // picked before the move was saved
+    CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && !cfg_bool("TB_ASSUME_FOCUS"),
           "focus migration: 0 picked in the same session stays");
     static const char focus_twice[] = "[display]\nassume_focus = 1\nAC_Assume_Focus = 0\n";
     CHECK(plat_file_write(path, focus_twice, sizeof focus_twice - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 2 &&
-              cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && cfg_bool("AC_ASSUME_FOCUS"),
+              cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_focus() == 0 && cfg_bool("TB_ASSUME_FOCUS"),
           "focus migration: every spelling and copy of the line goes");
     static const char focus_one[] = "[display]\nassume_focus = 1\n";
     CHECK(plat_file_write(path, focus_one, sizeof focus_one - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 1 &&
-              EQ(cfg_get("AC_ASSUME_FOCUS"), "1"),
+              EQ(cfg_get("TB_ASSUME_FOCUS"), "1"),
           "focus migration: a 1 line stays, the marker only");
     static const char display_settings[] = "[display]\naspect = stretch\nhud_area = center\nassume_focus = 0\n";
     CHECK(plat_file_write(path, display_settings, sizeof display_settings - 1) && cfg_load(path) && cfg_migrate_focus() == 2 &&
-              cfg_save_to(path) && cfg_load(path) && EQ(cfg_value("AC_ASPECT"), "stretch") && EQ(cfg_value("AC_HUD_AREA"), "center"),
+              cfg_save_to(path) && cfg_load(path) && EQ(cfg_value("TB_ASPECT"), "stretch") && EQ(cfg_value("TB_HUD_AREA"), "center"),
           "picture shape and HUD placement survive a first-run settings migration");
     float sx, sy;
     res_wide_window(3440, 1440);
     CHECK(res_hud_scale(&sx, &sy, 0) && fabs(sx - 2560.0 / 3440.0) < 0.0001 && sy == 1,
           "ultrawide: centred HUD spans the middle 2560 pixels");
-    cfg_set("AC_ASPECT", "expand");
+    cfg_set("TB_ASPECT", "expand");
     CHECK(fabs(res_expand_ratio() - 3440.0 / 2560) < 0.0001, "expand: wider horizontal view");
     res_wide_window(1280, 800);
     CHECK(fabs(res_expand_ratio() - 0.9) < 0.0001, "expand: taller vertical view");
     CHECK(res_hud_scale(&sx, &sy, 0) && sx == 1 && fabs(sy - 0.9) < 0.0001,
           "16:10: centred HUD spans the middle 720 lines after a live resize");
-    cfg_set("AC_HUD_AREA", "screen");
+    cfg_set("TB_HUD_AREA", "screen");
     CHECK(res_hud_scale(&sx, &sy, 1) && fabs(sy - 0.9) < 0.0001 && !res_hud_scale(&sx, &sy, 0),
           "expand: title UI stays proportional independently of gameplay HUD");
-    cfg_set("AC_ASPECT", "fit");
+    cfg_set("TB_ASPECT", "fit");
     CHECK(!res_hud_scale(&sx, &sy, 0), "fitted picture already contains a 16:9 HUD");
-    cfg_set("AC_HUD_AREA", "inset");
+    cfg_set("TB_HUD_AREA", "inset");
     CHECK(res_hud_scale(&sx, &sy, 0) && fabs(sx - 0.9) < 0.0001 && fabs(sy - 0.9) < 0.0001,
           "fitted picture can move the HUD in from its edges");
-    plat_setenv("AC_ASSUME_FOCUS", "0");   // one launch's choice
+    plat_setenv("TB_ASSUME_FOCUS", "0");   // one launch's choice
     CHECK(plat_file_write(path, focus_one, sizeof focus_one - 1) && cfg_load(path) == 1 && cfg_migrate_focus() == 1 &&
-              !cfg_bool("AC_ASSUME_FOCUS"),
+              !cfg_bool("TB_ASSUME_FOCUS"),
           "focus migration: the environment is left alone");
-    plat_setenv("AC_ASSUME_FOCUS", focus_env);
+    plat_setenv("TB_ASSUME_FOCUS", focus_env);
     free(focus_env);
     // The Steam Deck's one-time move from a stored 1080p output_res to the profile's 1280x720 (cfg.c cfg_migrate_deck_res)
     static const char deck_1080[] = "[display]\noutput_res = 1920x1080\n";
     static const char deck_done[] = "[display]\ndeck_res_migrated = 1\n";
     CHECK(plat_file_write(path, deck_1080, sizeof deck_1080 - 1) && cfg_load(path) == 1 && cfg_migrate_deck_res(0) == 0 &&
-              EQ(cfg_get("AC_OUTPUT_RES"), "1920x1080") && cfg_save_to(path) == 1,
+              EQ(cfg_get("TB_OUTPUT_RES"), "1920x1080") && cfg_save_to(path) == 1,
           "deck migration: off the Deck nothing runs");
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof deck_1080 - 1 && !memcmp(got, deck_1080, got_n), "deck migration: off the Deck the file stays");
     free(got);
-    CHECK(cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 2 && !cfg_is_set("AC_OUTPUT_RES") && cfg_save_to(path) == 1,
+    CHECK(cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 2 && !cfg_is_set("TB_OUTPUT_RES") && cfg_save_to(path) == 1,
           "deck migration: a stored 1920x1080 is reset on a Deck");
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof deck_done - 1 && !memcmp(got, deck_done, got_n),
@@ -711,25 +711,25 @@ int probe_cfg(void) {
     if (got && (got_n != sizeof deck_done - 1 || memcmp(got, deck_done, got_n))) fprintf(stderr, "---- saved:\n%s\n----\n", got);
     free(got);
     CHECK(cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 0, "deck migration: runs once");
-    cfg_set("AC_OUTPUT_RES", "1920x1080");   // a docked Deck picks 1080p again
+    cfg_set("TB_OUTPUT_RES", "1920x1080");   // a docked Deck picks 1080p again
     CHECK(cfg_save_to(path) == 1 && cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 0 &&
-              EQ(cfg_get("AC_OUTPUT_RES"), "1920x1080"),
+              EQ(cfg_get("TB_OUTPUT_RES"), "1920x1080"),
           "deck migration: 1920x1080 picked after the move stays");
     static const char deck_1440[] = "[display]\noutput_res = 2560x1440\n";
     CHECK(plat_file_write(path, deck_1440, sizeof deck_1440 - 1) && cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 1 &&
-              EQ(cfg_get("AC_OUTPUT_RES"), "2560x1440"),
+              EQ(cfg_get("TB_OUTPUT_RES"), "2560x1440"),
           "deck migration: another stored size stays, only the marker is set");
     static const char deck_800[] = "[display]\noutput_res = 1280x800\n";
     CHECK(plat_file_write(path, deck_800, sizeof deck_800 - 1) && cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 2 &&
-              !cfg_is_set("AC_OUTPUT_RES"),
+              !cfg_is_set("TB_OUTPUT_RES"),
           "deck migration: a size off the res set's grid (rendered as 1920x1080) is reset too");
     static const char deck_fresh[] = "[display]\n# output_res = 1920x1080\n";
     static const char deck_fresh_done[] = "[display]\n# output_res = 1920x1080\ndeck_res_migrated = 1\n";
-    plat_setenv("AC_OUTPUT_RES", "1920x1080");
+    plat_setenv("TB_OUTPUT_RES", "1920x1080");
     CHECK(plat_file_write(path, deck_fresh, sizeof deck_fresh - 1) && cfg_load(path) == 1 && cfg_migrate_deck_res(1) == 1 &&
-              EQ(cfg_get("AC_OUTPUT_RES"), "1920x1080") && cfg_save_to(path) == 1,
+              EQ(cfg_get("TB_OUTPUT_RES"), "1920x1080") && cfg_save_to(path) == 1,
           "deck migration: a fresh file gets the marker only, the environment's output_res is left alone");
-    plat_setenv("AC_OUTPUT_RES", NULL);
+    plat_setenv("TB_OUTPUT_RES", NULL);
     got = plat_file_read(path, &got_n);
     CHECK(got && got_n == sizeof deck_fresh_done - 1 && !memcmp(got, deck_fresh_done, got_n),
           "deck migration: a fresh file keeps its lines and gains the marker");
@@ -744,7 +744,7 @@ int probe_cfg(void) {
         if (!*m->def) continue;
         listed++;
         char name[96];
-        snprintf(name, sizeof name, "AC_%s", m->key);
+        snprintf(name, sizeof name, "TB_%s", m->key);
         plat_setenv(name, "");
         CHECK(EQ(cfg_value(name), m->def), "cfg_value returns the table default");
         int ok = 0;

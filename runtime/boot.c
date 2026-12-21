@@ -2,8 +2,7 @@
 // (MIT, Copyright (c) 2026 MacNativeGames contributors) and LAS Recomp runtime/main.c (lines 16-35, 141-159) @
 // da35b83 (MIT, Copyright (c) 2026 Peiikai).
 // The boot driver: the guest main thread runs the game's own nn::init::Start
-// with three host callbacks, the second of which runs DT_INIT of every loaded module (main and sdk for
-// Astral Chain); Start then calls nnMain.
+// with three host callbacks, the second of which runs DT_INIT of every loaded module; Start then calls nnMain.
 // --boot ends at the first nvnBootstrapLoader call; the return address is logged, not checked against a table.
 // With --seconds S the run continues past that call; rt_frame_presented ends it once the world clock passed S.
 #include <stdio.h>
@@ -32,7 +31,7 @@ static uint32_t ctor_state(const RtLoaded *m) { return LD32(m->ctor_flag); }
 static const char *caller(const Cpu *c, char *buf, int n) { return ldr_describe(c->x[30] - 4, buf, n); }
 
 // main.npdm META: the main thread's priority (+0xE), core (+0xF) and stack size (+0x1C). kernel.c builds the main
-// thread with the 1.2.1 values; a different npdm means a different game build.
+// thread with the values below; a different npdm means a different game build.
 static void check_npdm(void) {
     size_t n;
     uint8_t *npdm = ldr_read_verified(rt_config()->exefs, "main.npdm", &n);
@@ -77,7 +76,7 @@ static void cb_module_finis(Cpu *c) {
 // ---- checkpoints (host.h)
 static void stats_line(void) {
     RtStats s = rt_stats();
-    char calls[48] = "";   // a game run counts host calls only for AC_TRACE=host (main.c) or AC_CORE_DIAG
+    char calls[48] = "";   // a game run counts host calls only for TB_TRACE=host (main.c) or TB_CORE_DIAG
     if (s.host_calls) snprintf(calls, sizeof calls, ", %llu host calls", (unsigned long long)s.host_calls);
     rt_logf("boot: passed (%llu SVCs, %llu threads%s)\n", (unsigned long long)s.svcs, (unsigned long long)s.threads,
             calls);
@@ -100,7 +99,7 @@ void rt_boot_event(const char *what, Cpu *c, const char *detail) {
 
 // ---- --seconds S
 // A PNG with stored (uncompressed) deflate blocks: no compression library, and the shot is only read by tools.
-// rt_write_png (declared in vk.h) is shared with the AC_DUMP frame dump (vk_dump.c).
+// rt_write_png (declared in vk.h) is shared with the TB_DUMP frame dump (vk_dump.c).
 static uint32_t crc32_update(uint32_t crc, const uint8_t *p, size_t n) {
     static uint32_t table[256];
     if (!table[1])
@@ -185,9 +184,9 @@ static void save_shot(const tex_t *t, const char *path) {
     rt_logf("boot: shot %s (%ux%u)\n", path, w, h);
 }
 
-// AC_SHOTS=lo-hi:step [AC_SHOTS_DIR=dir]: every step-th present in [lo, hi] saved as <dir>/f<n>.png (n the
-// present), box-filtered to 480x270; AC_SHOTS=w<lo>-<hi>:<step> takes them by world-clock seconds instead, the first
-// present at or after each step (full size with AC_SHOTS_FULL=1), for finding short glitches. Pipeline builds stay asynchronous, so the
+// TB_SHOTS=lo-hi:step [TB_SHOTS_DIR=dir]: every step-th present in [lo, hi] saved as <dir>/f<n>.png (n the
+// present), box-filtered to 480x270; TB_SHOTS=w<lo>-<hi>:<step> takes them by world-clock seconds instead, the first
+// present at or after each step (full size with TB_SHOTS_FULL=1), for finding short glitches. Pipeline builds stay asynchronous, so the
 // pictures show what a player sees.
 static void series_shot(const tex_t *t, uint64_t n) {
     static int parsed;
@@ -195,14 +194,14 @@ static void series_shot(const tex_t *t, uint64_t n) {
     static const char *dir;
     static int full, world;
     if (!parsed) {
-        full = cfg_get("AC_SHOTS_FULL") != NULL;
-        const char *e = cfg_get("AC_SHOTS");
+        full = cfg_get("TB_SHOTS_FULL") != NULL;
+        const char *e = cfg_get("TB_SHOTS");
         double wl, wh, ws;
         if (e && e[0] == 'w' && sscanf(e + 1, "%lf-%lf:%lf", &wl, &wh, &ws) == 3 && ws > 0)   // world-clock seconds
             world = 1, lo = (unsigned long long)(wl * 1e6), hi = (unsigned long long)(wh * 1e6),
             step = (unsigned long long)(ws * 1e6), next = lo;
         else if (!e || sscanf(e, "%llu-%llu:%llu", &lo, &hi, &step) != 3 || !step) hi = 0;
-        dir = cfg_get("AC_SHOTS_DIR") ? cfg_get("AC_SHOTS_DIR") : ".";
+        dir = cfg_get("TB_SHOTS_DIR") ? cfg_get("TB_SHOTS_DIR") : ".";
         if (hi) plat_file_mkdir_p(dir);
         parsed = 1;
     }
@@ -218,7 +217,7 @@ static void series_shot(const tex_t *t, uint64_t n) {
     if (!bgra && fmt != NVN_FORMAT_RGBA8 && fmt != NVN_FORMAT_RGBA8_SRGB) return;
     uint32_t w = t->d.width, h = t->d.height, ow = full ? w : 480, oh = full ? h : 270;
     uint8_t *px = malloc(4ull * w * h), *out = malloc(4ull * ow * oh);
-    if (!px || !out) rt_fatal("boot: out of memory for a AC_SHOTS frame");
+    if (!px || !out) rt_fatal("boot: out of memory for a TB_SHOTS frame");
     view_t view;
     memset(&view, 0, sizeof view);
     NVNcopyRegion r = {.width = (int)w, .height = (int)h, .depth = 1};
@@ -251,10 +250,10 @@ void rt_frame_presented(const tex_t *t, uint64_t n) {
     const RtConfig *cfg = rt_config();
     series_shot(t, n);
     int64_t w = cfg->seconds ? frame_step_world_us() : -1;
-    static int present_shot;   // AC_PRESENT_SHOT=<file>: the window's picture half a second before the run ends
+    static int present_shot;   // TB_PRESENT_SHOT=<file>: the window's picture half a second before the run ends
     if (!present_shot && w >= 0 && (double)w >= cfg->seconds * 1e6 - 5e5) {
         present_shot = 1;
-        const char *ps = cfg_get("AC_PRESENT_SHOT");
+        const char *ps = cfg_get("TB_PRESENT_SHOT");
         if (ps && *ps) vk_present_shot(ps);
     }
     if (w < 0 || (double)w < cfg->seconds * 1e6) return;
@@ -293,7 +292,7 @@ static void guest_main(Cpu *c) {
 static void prewarm_main(void *arg) {
     (void)arg;
     vk_pipeline_prewarm();
-    const char *prep = cfg_get("AC_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
+    const char *prep = cfg_get("TB_TEST_PREPARE_SHADERS");   // Task 2.3 test hook; Task 2.6 builds the preparation
     if (prep && !strcmp(prep, "1")) {
         int cpus = (int)plat_cpu_usable();
         gfx_shader_prepare_recorded(cpus, cpus / 2 > 16 ? 16 : cpus / 2 < 1 ? 1 : cpus / 2);
@@ -303,7 +302,7 @@ static void prewarm_main(void *arg) {
 
 // The scene size and an output_res = auto were decided from the settings before the device existed (resolution.c
 // res_init); with the device up and before the game makes its render targets, what can really upscale here is known
-// (vk_dlaa.c vk_dlaa_upscaler_ok) and the sizes follow it (res_settle). Without a GPU (AC_GPU=null) nothing renders.
+// (vk_dlaa.c vk_dlaa_upscaler_ok) and the sizes follow it (res_settle). Without a GPU (TB_GPU=null) nothing renders.
 static void settle_resolution(void) {
     const char *gpu = rt_config()->gpu;
     if ((gpu && !strcmp(gpu, "null")) || !vk_init()) return;
@@ -312,7 +311,7 @@ static void settle_resolution(void) {
     for (uint32_t i = 0; i < m->memoryHeapCount; i++)
         if ((m->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && m->memoryHeaps[i].size > big)
             big = m->memoryHeaps[i].size;
-    uint64_t limit = vk_mem_vram_limit();   // AC_VRAM_LIMIT_MIB: the card size the port acts on
+    uint64_t limit = vk_mem_vram_limit();   // TB_VRAM_LIMIT_MIB: the card size the port acts on
     if (limit && big > limit) big = limit;
     res_settle(vk_dlaa_upscaler_ok(), (unsigned)(big >> 20));
     vk_dlaa_warm();   // the upscaler's own set-up for these sizes now, not at the first frame after a load
@@ -329,7 +328,7 @@ void rt_boot(void) {
     mods_exefs_switch();   // after the patch sets' settings: an enabled mod's ExeFS patches on
     frame_step_init();
     res_init();
-    quest_init();
+
     cheats_init();   // after the patch sets: a cheat's set follows its setting
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);
     cb_addr[1] = hostfn_register("<rtld module_inits>", cb_module_inits);

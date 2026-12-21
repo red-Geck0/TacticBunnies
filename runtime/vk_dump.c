@@ -1,10 +1,10 @@
-// AC_DUMP=<frame>: a frame dump for the Vulkan back end, which RenderDoc cannot capture (it hides
-// VK_EXT_external_memory_host). With AC_DUMP_KEY=1, F12 arms the next full frame at runtime (vk_dump_request, from
+// TB_DUMP=<frame>: a frame dump for the Vulkan back end, which RenderDoc cannot capture (it hides
+// VK_EXT_external_memory_host). With TB_DUMP_KEY=1, F12 arms the next full frame at runtime (vk_dump_request, from
 // gfx_present.c gfx_window_f12), for an artifact whose frame is not known in advance; without it F12 switches the
 // gameplay HUD. Between presents frame-1 and frame, the replay's command buffers also copy, after each
 // render pass, its colour and depth targets and, after each dispatch, the storage images it writes into host buffers;
 // the completion thread turns them into 8-bit PNGs once the submission is done. 3D textures (LUTs, volumes) sampled or
-// written in the frame are copied once each, slices side by side. Files in AC_DUMP_DIR (default "dump"):
+// written in the frame are copied once each, slices side by side. Files in TB_DUMP_DIR (default "dump"):
 //   pass_<seq>_t<i>_<w>x<h>_<vkformat>_<name>.png   colour target i (td: depth; img<slot>: storage image; lut<id>: 3D;
 //                                                    a BC target drawn through a block view: its blocks as that view)
 //   ..._tm.png                                       float formats: x/(1+x) of the same image (the plain one clamps)
@@ -13,23 +13,23 @@
 //   images.txt   per image: channel min/max, distinct texel values over the image and over its top quarter
 // Sampled 8-bit 2D textures up to TEX2D_CAP texels are copied once each as pass_<seq>_tex<id>_... at the end of the pass
 // that samples them; texture lines carry the storage address, mirror state, upload count and the image's and slot's
-// swizzle. Copies and texture clears are logged as "copy/clear after pass N". AC_DUMP_LOG=<from> also logs the
-// frames from..frame-1 to passes.txt, with PNGs only of targets up to 64K texels. AC_DUMP_BUF=<addr>:<size>[:...]
+// swizzle. Copies and texture clears are logged as "copy/clear after pass N". TB_DUMP_LOG=<from> also logs the
+// frames from..frame-1 to passes.txt, with PNGs only of targets up to 64K texels. TB_DUMP_BUF=<addr>:<size>[:...]
 // snapshots one GPU buffer range after every logged pass (buf_<pass>.bin and bufs.txt, see buf_snap);
-// AC_DUMP_BUF=cs writes every storage buffer of every dispatch. PNGs are opaque (a varying alpha goes to <name>_a.png). Integer formats are scaled by the image maximum, depth by its min..max range, SNORM
+// TB_DUMP_BUF=cs writes every storage buffer of every dispatch. PNGs are opaque (a varying alpha goes to <name>_a.png). Integer formats are scaled by the image maximum, depth by its min..max range, SNORM
 // as x/2+1/2, UNORM and sRGB bytes written as stored. Caps: MAX_PASSES passes copied, PNG_CAP bytes of PNGs.
-// AC_DUMP_TEX=<id>|<w>x<h>[,...]: those texture slots, or 2D textures of that size, are copied where first sampled,
+// TB_DUMP_TEX=<id>|<w>x<h>[,...]: those texture slots, or 2D textures of that size, are copied where first sampled,
 // whatever their format.
-// AC_DUMP_UBO=<n>: each listed pipeline also prints the first n vec4 of its user uniform blocks (c3 and up; 1 means 16,
+// TB_DUMP_UBO=<n>: each listed pipeline also prints the first n vec4 of its user uniform blocks (c3 and up; 1 means 16,
 // the cap is 4096), read from guest memory when the entry is listed. A block the submission rewrites with UpdateUniformBuffer shows its value from
 // before the submission (vk_exec_draw.c upd_note).
-// AC_DUMP_SKIP_RUNS=1: a render pass with the same targets as the render pass before it is logged but not copied
+// TB_DUMP_SKIP_RUNS=1: a render pass with the same targets as the render pass before it is logged but not copied
 // (the terrain decals draw one pass each into the G-buffer and would use up both caps).
-// AC_DUMP_AUTO=<vs>[:<fs>]: arms the next frame automatically when a draw with these shader hashes is recorded, so one
-// playthrough captures an effect whose frame is not known; F12 does the same on demand (AC_DUMP_KEY=1).
-// AC_DUMP_N=<n> (with F12 or AC_DUMP): dump that many consecutive frames, each into AC_DUMP_DIR/f<frame>/
-// (1 = AC_DUMP_DIR itself, the default). Consecutive presents are opposite phases of a 2-frame flicker.
-// AC_DUMP_DRAWS=<seq>: in the dumped frame, the render pass with that sequence number is split after every draw and its
+// TB_DUMP_AUTO=<vs>[:<fs>]: arms the next frame automatically when a draw with these shader hashes is recorded, so one
+// playthrough captures an effect whose frame is not known; F12 does the same on demand (TB_DUMP_KEY=1).
+// TB_DUMP_N=<n> (with F12 or TB_DUMP): dump that many consecutive frames, each into TB_DUMP_DIR/f<frame>/
+// (1 = TB_DUMP_DIR itself, the default). Consecutive presents are opposite phases of a 2-frame flicker.
+// TB_DUMP_DRAWS=<seq>: in the dumped frame, the render pass with that sequence number is split after every draw and its
 // depth target (its first colour target when it has none) is copied as pass_<seq>_d<draw>_...: the draw that puts a
 // shape into the scene is found in one session. Every draw of the dumped frame also logs a "draw N:" line with its
 // shaders' hashes, vertex count, instances, first/base vertex, index buffer and vertex streams, and a draw the replay
@@ -55,23 +55,23 @@
 #define TEX2D_CAP (1u << 20)        // texels of a sampled 2D texture that is dumped
 
 int vk_dump_armed;
-static uint64_t dump_frame, log_from;   // log_from: AC_DUMP_LOG, first frame logged to passes.txt without images
-static uint64_t dump_n = 1, dump_idx;   // AC_DUMP_N: consecutive frames per arm (F12), each into AC_DUMP_DIR/f<frame>/ (1: AC_DUMP_DIR itself)
-static char basedir[400];               // AC_DUMP_DIR; dir is the current frame's subdir when dump_n > 1
+static uint64_t dump_frame, log_from;   // log_from: TB_DUMP_LOG, first frame logged to passes.txt without images
+static uint64_t dump_n = 1, dump_idx;   // TB_DUMP_N: consecutive frames per arm (F12), each into TB_DUMP_DIR/f<frame>/ (1: TB_DUMP_DIR itself)
+static char basedir[400];               // TB_DUMP_DIR; dir is the current frame's subdir when dump_n > 1
 static char dir[400];
 static FILE *passes_f, *images_f;
 static int seq, finished, copied;      // copied: passes and dispatches of the dump frame whose images were copied
-static int skip_runs, dump_ubo;        // AC_DUMP_SKIP_RUNS, AC_DUMP_UBO (vec4 per block, 0 for none)
-static uint32_t want_tex[16][2];       // AC_DUMP_TEX: slot id and 0, or width and height
+static int skip_runs, dump_ubo;        // TB_DUMP_SKIP_RUNS, TB_DUMP_UBO (vec4 per block, 0 for none)
+static uint32_t want_tex[16][2];       // TB_DUMP_TEX: slot id and 0, or width and height
 static int nwant_tex;
 static uint64_t last_targets;          // targets_sig of the last render pass; 0 after a dispatch
 static const char *pass_skip;          // why the current pass copies nothing, or NULL
 static volatile int64_t png_bytes, inflight;
 static PlatMutex rec_lock = PLAT_MUTEX_INIT, img_lock = PLAT_MUTEX_INIT;
-static int dump_conf;                   // dump_config ran (AC_DUMP_DIR, ... parsed even without AC_DUMP)
-static uint64_t auto_vs, auto_fs;       // AC_DUMP_AUTO: arm on a draw with these shader hashes
+static int dump_conf;                   // dump_config ran (TB_DUMP_DIR, ... parsed even without TB_DUMP)
+static uint64_t auto_vs, auto_fs;       // TB_DUMP_AUTO: arm on a draw with these shader hashes
 static int auto_done;
-static int draws_pass = -1;             // AC_DUMP_DRAWS: pass split after every draw, or -1
+static int draws_pass = -1;             // TB_DUMP_DRAWS: pass split after every draw, or -1
 static int splitting;                   // vk_dump_after_draw is ending the pass: vk_dump_pass_end logs nothing
 static const GfxShader *last_vs, *last_fs;   // shaders of the draw being recorded (vk_dump_draw -> vk_dump_after_draw)
 
@@ -360,7 +360,7 @@ static const char *copy_out(VkExec *ex, VkImage image, VkFormat vf, VkImageAspec
     return copy_region(ex, image, vf, aspect, level, layer, 0, (VkExtent3D){w, h, d}, w, h, d, name);
 }
 
-// ---- AC_DUMP_BUF=<addr>:<size>[:<off>:<stride>:<w>:<h>]: after every pass and dispatch that is logged, the GPU
+// ---- TB_DUMP_BUF=<addr>:<size>[:<off>:<stride>:<w>:<h>]: after every pass and dispatch that is logged, the GPU
 // buffer range is copied to a host buffer; when it differs from the previous copy it goes to buf_<pass>.bin, and
 // bufs.txt gets the changed bytes' extent plus, with the grid arguments, one map per dword of the w x h records of
 // `stride` bytes at `off` (each record a letter: its value's index in the table under the map).
@@ -371,7 +371,7 @@ static uint8_t *bd_prev;
 static FILE *bufs_f;
 
 typedef struct { VkBuffer buf; VmaAllocation alloc; const uint8_t *map; int pass, slot; uint64_t size; } BufJob;
-static int bd_cs;   // AC_DUMP_BUF=cs: each storage buffer of every dispatch instead (buf_<pass>_s<slot>.bin)
+static int bd_cs;   // TB_DUMP_BUF=cs: each storage buffer of every dispatch instead (buf_<pass>_s<slot>.bin)
 
 static void buf_grid(const uint8_t *m) {
     for (uint32_t dw = 0; dw < bd_stride / 4; dw++) {
@@ -518,7 +518,7 @@ static uint64_t shader_hash(const GfxShader *s) {
 }
 
 // The 64-bit FNV hash the dump writes as sh_<hash>.spv and prints in passes.txt, without writing a file: the debug
-// AC_SKIP_FS / AC_SKIP_VS switches match the hashes the user reads from a dump.
+// TB_SKIP_FS / TB_SKIP_VS switches match the hashes the user reads from a dump.
 uint64_t vk_dump_shader_hash(const GfxShader *s) {
     static struct { const GfxShader *s; uint64_t h; } tab[1024];
     static int n;
@@ -794,7 +794,7 @@ void vk_dump_dropped(VkExec *ex, const char *why) {
     plat_mutex_unlock(&rec_lock);
 }
 
-// After the draw command of every draw of a logged frame: one line per draw, and with AC_DUMP_DRAWS the pass is ended
+// After the draw command of every draw of a logged frame: one line per draw, and with TB_DUMP_DRAWS the pass is ended
 // here and its first colour and depth targets are copied, the next draw reopening the pass (loadOp LOAD keeps its
 // contents).
 void vk_dump_after_draw(VkExec *ex, const char *kind, int64_t count, int64_t instances, int64_t first,
@@ -1018,31 +1018,31 @@ out:
 
 static void make_dirs(char *path) { plat_file_mkdir_p(path); }
 
-// AC_DUMP_DIR, AC_DUMP_UBO, AC_DUMP_SKIP_RUNS, AC_DUMP_TEX and AC_DUMP_BUF are parsed even when AC_DUMP is absent: F12
-// with AC_DUMP_KEY=1 (vk_dump_request) can arm a dump at any time, unlike AC_DUMP which names its frame at start.
+// TB_DUMP_DIR, TB_DUMP_UBO, TB_DUMP_SKIP_RUNS, TB_DUMP_TEX and TB_DUMP_BUF are parsed even when TB_DUMP is absent: F12
+// with TB_DUMP_KEY=1 (vk_dump_request) can arm a dump at any time, unlike TB_DUMP which names its frame at start.
 static void dump_config(void) {
     if (dump_conf) return;
     dump_conf = 1;
-    const char *sr = cfg_get("AC_DUMP_SKIP_RUNS");
+    const char *sr = cfg_get("TB_DUMP_SKIP_RUNS");
     skip_runs = sr && *sr && *sr != '0';
-    const char *du = cfg_get("AC_DUMP_UBO");
+    const char *du = cfg_get("TB_DUMP_UBO");
     dump_ubo = du && *du ? atoi(du) : 0;
     if (dump_ubo == 1) dump_ubo = 16;
     if (dump_ubo > 4096) dump_ubo = 4096;
     if (dump_ubo < 0) dump_ubo = 0;
-    const char *wt = cfg_get("AC_DUMP_TEX");
+    const char *wt = cfg_get("TB_DUMP_TEX");
     for (char *q = (char *)wt; q && *q && nwant_tex < 16; q += *q == ',') {
         uint32_t *w = want_tex[nwant_tex++];
         w[0] = (uint32_t)strtoul(q, &q, 10);
         w[1] = *q == 'x' ? (uint32_t)strtoul(q + 1, &q, 10) : 0;
     }
-    const char *d = cfg_get("AC_DUMP_DIR");
+    const char *d = cfg_get("TB_DUMP_DIR");
     snprintf(basedir, sizeof basedir, "%s", d && *d ? d : "dump");
-    const char *dn = cfg_get("AC_DUMP_N");
+    const char *dn = cfg_get("TB_DUMP_N");
     dump_n = dn && *dn ? strtoull(dn, NULL, 10) : 1;
     if (dump_n < 1) dump_n = 1;
     if (dump_n > 16) dump_n = 16;
-    const char *au = cfg_get("AC_DUMP_AUTO");
+    const char *au = cfg_get("TB_DUMP_AUTO");
     if (au && *au) {
         char *q;
         auto_vs = strtoull(au, &q, 16);
@@ -1050,12 +1050,12 @@ static void dump_config(void) {
         rt_log("vk_dump: auto will arm on vs %016llx fs %016llx", (unsigned long long)auto_vs,
                (unsigned long long)auto_fs);
     }
-    const char *dd = cfg_get("AC_DUMP_DRAWS");
+    const char *dd = cfg_get("TB_DUMP_DRAWS");
     if (dd && *dd) {
         draws_pass = atoi(dd);
         rt_log("vk_dump: pass %d of the dumped frame is copied after every draw", draws_pass);
     }
-    const char *bf = cfg_get("AC_DUMP_BUF");
+    const char *bf = cfg_get("TB_DUMP_BUF");
     if (bf && !strcmp(bf, "cs")) bd_cs = 1;
     else if (bf && *bf) {
         char *q;
@@ -1070,7 +1070,7 @@ static void dump_config(void) {
 }
 
 // Opens the logs for a frame. Only called when no dump is being written (vk_dump_init, vk_dump_request).
-// With AC_DUMP_N > 1 each frame of the run goes to its own AC_DUMP_DIR/f<frame>/ subdir.
+// With TB_DUMP_N > 1 each frame of the run goes to its own TB_DUMP_DIR/f<frame>/ subdir.
 static void dump_open(void) {
     if (dump_n > 1) snprintf(dir, sizeof dir, "%s/f%llu", basedir, (unsigned long long)dump_frame);
     else snprintf(dir, sizeof dir, "%s", basedir);
@@ -1094,16 +1094,16 @@ static void dump_open(void) {
 
 void vk_dump_init(void) {
     dump_config();
-    const char *e = cfg_get("AC_DUMP");
+    const char *e = cfg_get("TB_DUMP");
     if (!e || !*e || !(dump_frame = strtoull(e, NULL, 10))) return;
-    const char *lf = cfg_get("AC_DUMP_LOG");
+    const char *lf = cfg_get("TB_DUMP_LOG");
     if (lf && *lf) log_from = strtoull(lf, NULL, 10);
     dump_open();
     vk_dump_armed = 1;
     rt_log("vk_dump: frame %llu goes to %s", (unsigned long long)dump_frame, dir);
 }
 
-// F12 or AC_DUMP_AUTO: dump the next full frame. The request may come from the window thread or the replay thread while
+// F12 or TB_DUMP_AUTO: dump the next full frame. The request may come from the window thread or the replay thread while
 // a frame records; setting dump_frame one frame ahead means the current frame's remaining hooks skip it, and the next
 // frame is copied whole.
 static void dump_arm(const char *why) {

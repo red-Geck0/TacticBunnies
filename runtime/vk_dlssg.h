@@ -1,4 +1,4 @@
-// Frame generation (vk_dlssg.c, AC_FRAME_GENERATION = off, auto, 2x, 3x, 4x; AC_FRAME_GENERATION_METHOD = auto, dlss,
+// Frame generation (vk_dlssg.c, TB_FRAME_GENERATION = off, auto, 2x, 3x, 4x; TB_FRAME_GENERATION_METHOD = auto, dlss,
 // fsr3): frames made between the game's own, by NVIDIA DLSS Frame Generation (NGX) or AMD FSR 3 frame generation
 // (vk_ffxfg.c), from the frame's picture with its HUD, the HUD-less scene, the scene depth and the temporal upscaler's
 // motion vectors, presented by the present thread between the game's presents.

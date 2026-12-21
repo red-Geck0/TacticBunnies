@@ -4,7 +4,7 @@
 
 // Bits of libnx HidNpadButton (A=0 B=1 X=2 Y=3 StickL=4 StickR=5 L=6 R=7 ZL=8 ZR=9 Plus=10 Minus=11 Left=12 Up=13 Right=14
 // Down=15) and the stick directions (StickLLeft..Down 16-19, StickRLeft..Down 20-23, derived from the sticks).
-// Sticks are -32767..32767, up is +y. AC_INPUT=none reports no input. Callable from any thread.
+// Sticks are -32767..32767, up is +y. TB_INPUT=none reports no input. Callable from any thread.
 void input_poll(uint64_t *buttons, int32_t *lx, int32_t *ly, int32_t *rx, int32_t *ry);
 // The same for host UI (the text entry): never blocked. input_block(1) while a text entry is open: input_poll then
 // reports nothing; input_block(0) when it closes: what is held then stays hidden until it is released (the release
@@ -36,7 +36,7 @@ uint32_t input_release_gate(uint32_t wait, uint32_t held, uint64_t *buttons, int
 // Co-op (ov_input.c): input_players(2) while the game plays with two players, (1) when it goes back to one. With two,
 // a second gamepad is opened and each player reads its own sources: the gamepads take the players in the order they
 // were opened, the keyboard and the mouse the first player without a gamepad (player 1 when both have one). Under
-// AC_INPUT=none the script feeds the players (its "P2" lines player 2). input_players_connected: bit p for each player
+// TB_INPUT=none the script feeds the players (its "P2" lines player 2). input_players_connected: bit p for each player
 // with a source now. input_poll_player: player 0 or 1, the same bits and sticks as input_poll (also blocked by the text
 // entry and the menu, each player with a release gate of their own); 0 and nothing pressed for a player without a
 // source. Any thread.
@@ -56,7 +56,6 @@ void input_rumble_stop(void);
 // Minus+Plus combo and the neutral pad while the menu is open (input_map.c, window-system free): *held is the caller's memory
 // of the combo, sticks are lx, ly, rx, ry. Returns 1 in the poll where the combo goes down (toggle the menu once).
 int input_overlay_gate(int *held, uint64_t *buttons);   // L+R+Minus+Plus: 1 in the poll all four go down
-int input_save_page_gate(int *held, uint64_t *buttons);   // Minus+L / Minus+R: -1 / +1 in the poll they go down
 // Minus+L+R held a quarter second: 1 once (the level selector). *since: the caller's memory, 0 at first.
 int input_levels_gate(uint64_t *since, uint64_t *buttons, uint64_t now_ns);
 int input_menu_gate(int *held, int menu_open, uint64_t *buttons, int32_t sticks[4]);
@@ -65,7 +64,7 @@ int input_pad_read(uint64_t *buttons, int32_t *lx, int32_t *ly);
 int input_pad_kind(void);
 // First-run gamepad detection for the prompts' auto choice (romfs.c overlay_init, before input starts): inits the
 // SDL gamepad subsystem, opens the first gamepad and returns its kind, closing it again. Input's own start later
-// opens its own handle. PAD_KIND_NONE without a gamepad or with AC_INPUT=none. Any thread; idempotent.
+// opens its own handle. PAD_KIND_NONE without a gamepad or with TB_INPUT=none. Any thread; idempotent.
 int input_detect_pad_kind(void);
 // AUTO resolved through a first-run detection: the detected kind's mod, Nintendo for any other controller or none.
 // Callers with a live gamepad use input_prompts_auto_live instead.
@@ -73,7 +72,7 @@ int input_prompts_auto(void);
 // AUTO for the gamepad open now, for the settings menu. Both fall back to the controller a launcher names
 // (RECOMPLAUNCHER_PAD) while there is no gamepad at all, so the menu agrees with what the start loaded.
 int input_prompts_auto_live(void);
-// The gamepad layout in effect (PAD_LAYOUT_*, input_map.h; AC_PAD_LAYOUT, live); -1 without a gamepad. Any thread.
+// The gamepad layout in effect (PAD_LAYOUT_*, input_map.h; TB_PAD_LAYOUT, live); -1 without a gamepad. Any thread.
 int input_pad_layout(void);
 // The layout the loaded button prompts force (input_map.h PAD_LAYOUT_*), or -1 with the game's own prompts: the
 // Xbox mod forces the Xbox layout, the PlayStation mod the PlayStation layout (input_prompts_layout). Follows the
@@ -91,7 +90,7 @@ int input_pad_trigger_percent(double pct[2]);
 enum { PAD_LABEL_NONE, PAD_LABEL_A, PAD_LABEL_B, PAD_LABEL_X, PAD_LABEL_Y, PAD_LABEL_CROSS, PAD_LABEL_CIRCLE,
        PAD_LABEL_SQUARE, PAD_LABEL_TRIANGLE };
 int input_pad_label(int pad);
-// The menu's remapping rows (Controls tab). input_map_snapshot copies the tables in effect (after any changed AC_BIND_* line).
+// The menu's remapping rows (Controls tab). input_map_snapshot copies the tables in effect (after any changed TB_BIND_* line).
 // input_capture polls the keys, the mouse buttons and the gamepad for a press: reset 1 takes what is held now as the
 // start (a held key counts once released and pressed again) and returns NONE; then it returns KEY or PAD with *id the
 // key or pad id (input_map.h) pressed since the last call, or CANCEL for Esc. Keys count only while the game window is in front.
@@ -117,13 +116,13 @@ int input_rumble(uint16_t low, uint16_t high, uint32_t ms);
 int input_rumble_player(int player, uint16_t low, uint16_t high, uint32_t ms);
 // Motor value for a normalised amplitude: pow(a, curve) * strength, saturated to 0..65535. Pure.
 uint16_t rumble_motor(float a, float curve, float strength);
-// AC_RUMBLE_TRIGGERS=1: input_rumble also drives the impulse triggers (Xbox) with the high motor's value.
+// TB_RUMBLE_TRIGGERS=1: input_rumble also drives the impulse triggers (Xbox) with the high motor's value.
 int input_rumble_triggers_enabled(void);
 
-// Motion (AC_MOTION=0 turns it off, live). input_motion_start starts the sensor thread once: every 4 ms it reads the
+// Motion (TB_MOTION=0 turns it off, live). input_motion_start starts the sensor thread once: every 4 ms it reads the
 // gamepad's gyro and accelerometer (when it has them) and feeds motion_global(). Callable from any thread.
 void input_motion_start(void);
-// AC_MOTION is not "0" (a live setting: read again when cfg_version changes). Off: the sensor reads at rest.
+// TB_MOTION is not "0" (a live setting: read again when cfg_version changes). Off: the sensor reads at rest.
 int input_motion_enabled(void);
 // SDL sensor values (accelerometer m/s^2, gyro rad/s, SDL gamepad axes) to the Switch controller frame motion_feed
 // takes (acceleration in G as gravity reads, rotation rad/s). The mapping is documented in input_win.c.

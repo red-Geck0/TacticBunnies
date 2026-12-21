@@ -23,8 +23,8 @@ uint64_t gfx_vsync_time_ns(uint64_t tick);                 // kern_now_ns() time
 double gfx_window_refresh_hz(void);                        // refresh rate of the window's monitor; 0 unknown
 const char *gfx_window_present_mode(void);                 // the swapchain's: "fifo", "mailbox", "immediate"; "" before one
 int gfx_window_focused(void);
-// Low latency (vk_lowlat.c, AC_LOW_LATENCY): the NVN front end and the input service mark a frame's stages. Each
-// returns at once with the setting off and AC_TRACE=latency unset.
+// Low latency (vk_lowlat.c, TB_LOW_LATENCY): the NVN front end and the input service mark a frame's stages. Each
+// returns at once with the setting off and TB_TRACE=latency unset.
 void lowlat_acquire(int image);                            // the window image is acquired: the sleep, then a new frame
 void lowlat_input(void);                                   // before the game's pad read
 void lowlat_resume(void);                                  // after a pause: frame IDs above its repeats' present IDs
@@ -59,7 +59,7 @@ const GfxShader *gfx_shader_get_async(int stage, const uint8_t *control, const u
 const GfxShader *gfx_shader_await(int stage, const uint8_t *control, const uint8_t *code, uint64_t code_size,
                                   const GfxShaderAnswers *a);
 uint64_t gfx_shader_async_done(void);                      // translations finished by the background worker
-void gfx_shader_counts(uint64_t *keys, uint64_t *translated);   // distinct keys in memory, translations done (AC_TRACE=perf)
+void gfx_shader_counts(uint64_t *keys, uint64_t *translated);   // distinct keys in memory, translations done (TB_TRACE=perf)
 // Translator answers for this device (vk_caps.c): shaderFloat64, storage offset rounding, subgroup size per vs/fs/cs.
 void gfx_shader_set_host(int float64, uint32_t sbuf_align, const uint32_t subgroup[3], uint32_t gather_bits);
 const uint8_t *gfx_shader_key(const GfxShader *s);          // the 32-byte cache key (stable while the translator is)
@@ -74,7 +74,7 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
 // to shader-answers.bin, and its program to shader-programs.bin, in the directory of `keys_path` (pipeline-keys.bin).
 void gfx_shader_record_at(const char *keys_path);
 void gfx_shader_record_flush(int force);                   // appends pending records; without force at most every 2 s
-// Translates every recorded (program, answers) on `threads` threads with up to `procs` translators (AC_TEST_PREPARE_SHADERS).
+// Translates every recorded (program, answers) on `threads` threads with up to `procs` translators (TB_TEST_PREPARE_SHADERS).
 void gfx_shader_prepare_recorded(int threads, int procs);
 // tacticbunnies.exe --prepare-shaders: translates <dir>/seed-answers.bin + seed-programs.bin (tools/prepare_shaders.py) and
 // writes <dir>/shader-prepared.bin (stage, priority, input id per variant). 0 on success.
@@ -85,7 +85,7 @@ size_t gfx_shader_warm_list(GfxWarmEnt **out);              // malloc'd; recorde
 const GfxShader *gfx_shader_load_private(const uint8_t iid[32], int *owned);
 void gfx_shader_release_private(const GfxShader *s);
 const uint32_t *gfx_shader_spirv(const GfxShader *s, uint64_t *words);
-// vk_rt.c: with AC_RT on, a vertex shader also writes its position to transform feedback, and the lighting shader can
+// vk_rt.c: with TB_RT on, a vertex shader also writes its position to transform feedback, and the lighting shader can
 // take the sun's shadow from the rays (spirv malloc'd, *words long; gfx_shader.c calls it as a shader is loaded).
 void vk_rt_shader_patch(int vertex, uint32_t **spirv, uint64_t *words);
 uint64_t gfx_shader_failures(void);                         // failed translations; feeds GfxStats.shader_failures
@@ -145,7 +145,7 @@ typedef struct {
     void (*repeat)(const tex_t *t, uint64_t at_ns);
 } GfxBackend;
 extern const GfxBackend gfx_null_backend, gfx_vulkan_backend;
-const GfxBackend *gfx_backend(void);                       // AC_GPU=null|vulkan (default vulkan)
+const GfxBackend *gfx_backend(void);                       // TB_GPU=null|vulkan (default vulkan)
 
 // ---- NVN front end (nvn_procs.c)
 void nvn_procs_register(void);                             // hostfn_register every proc; before hostfn_seal (ov_gfx.c)

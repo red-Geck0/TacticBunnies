@@ -2,8 +2,9 @@
 
 Reference for diagnosing graphics bugs. Each item: what Maxwell (GM20B, 3D class `B197`, compute `B1C0`) and NVN do,
 what Vulkan / AMD (RDNA4, our GPU0) do instead, how emulators and ports handle it, and the source. Items are ordered by
-how likely they are to cause visible artifacts. "Ours:" marks what our runtime does (grep-level look, see section 7;
-our code is cited by file and function). Licensing: yuzu/suyu are GPL, cited for behaviour only.
+how likely they are to cause visible artifacts. "Ours:" marks what our runtime does (grep-level look, see section 6;
+our code is cited by file and function). Licensing: yuzu/suyu are GPL, cited for behaviour only. The game names below
+come from the notes of the code bases this port started from; nothing here was observed in Mario + Rabbids.
 
 Source shorthands:
 
@@ -34,7 +35,7 @@ Source shorthands:
 | # | Maxwell / NVN | Vulkan / AMD | Emulators / ports | Source |
 |---|---|---|---|---|
 | 1.1 | **Colour target the fragment shader does not write keeps its old texel**, even with blending enabled. | Undefined value written/blended. | NXN: zero write mask and no blend for unwritten outputs (`reflection colors`). Already fixed here. | NXN; MNG `games/totk/tests/metal_semantics/probe.m:5` |
-| 1.2 | **Unwritten vertex outputs read as (0, 0, 0, 1)** in the next stage, including the unwritten components of a partly written output (VS writes xyz, FS divides by w). | FS input with no VS output: interface mismatch, value undefined; an unwritten component of a written output is undefined (AMD: whatever the register holds, often 0). | Ryujinx initialises exactly the components the next stage reads, but only when stages are linked (`Translation/Translator.cs:212-227`, `NextInputAttributesComponents`); position starts (0,0,0,1) (`:259`). NXN Link's Awakening: sun shadow lookups divided by w = 0, scene dim, no shadows. Ours: missing outputs padded with (0, 0, 0, 1), unlinked outputs initialised by translator patch 0006 (section 7, check 2). | NXN |
+| 1.2 | **Unwritten vertex outputs read as (0, 0, 0, 1)** in the next stage, including the unwritten components of a partly written output (VS writes xyz, FS divides by w). | FS input with no VS output: interface mismatch, value undefined; an unwritten component of a written output is undefined (AMD: whatever the register holds, often 0). | Ryujinx initialises exactly the components the next stage reads, but only when stages are linked (`Translation/Translator.cs:212-227`, `NextInputAttributesComponents`); position starts (0,0,0,1) (`:259`). NXN Link's Awakening: sun shadow lookups divided by w = 0, scene dim, no shadows. Ours: missing outputs padded with (0, 0, 0, 1), unlinked outputs initialised by translator patch 0006 (section 6, check 2). | NXN |
 | 1.3 | **Clears honour the scissor and the clear's own channel / stencil write mask**, and may come between draws inside a pass. `SET_CLEAR_SURFACE_CONTROL` (0x10f8) has `RESPECT_STENCIL_MASK`, `USE_CLEAR_RECT`, `USE_SCISSOR0`, `USE_VIEWPORT_CLIP0`. | `vkCmdClearAttachments` takes a rect but **ignores the colour write mask**; load-op clears are whole-attachment. | NXN/MNG draw a triangle with the clear's mask (`clear_color_tri`, `clear_ds_tri`); Astral Chain uses mid-pass, partial-mask and partial-scissor clears (NXN). yuzu: "red dot" was clears hitting the wrong RT index (YZ-2305, PR 10243). Hardware recipe (DK3D): `CLEAR_BUFFERS` (`0x674` = 0x19d0) carries the colour channel mask (bits 2-5), depth (0), stencil (1), target id (6-9) and layer (10-20) in one word; `ClearBufferFlags` (`0x43E` = 0x10f8) is set once to `StencilMask | Scissor` (`maxwell/gpu_3d_base.cpp:69`), so every clear is cut by scissor 0 and its stencil bits by the stencil front write mask register, and DK3D's colour clear does not program `ColorWriteMask` (`0x680`). A stencil clear writes `StencilFrontMask` (`0x4E7`) and `ClearStencil` (`0x368`) just before the clear and restores the shadowed state after (`gpu_3d_base.cpp:497-510`). Multisample raster is switched off around a colour clear (`:459, :465`). Arrays: an MME macro repeats the clear for every layer (`maxwell/clear_buffers.mme:5-22`). No pass concept: clears sit between draws. Ours: masked colour and stencil clears are **skipped** (check 3). | OGD 0x10f8; NXN; DK3D `maxwell/gpu_3d_base.cpp:444-512`, `engine_3d.def:305, 644` |
 | 1.4 | **Conditional rendering** (`SET_RENDER_ENABLE_A..C` 0x1550-0x1558, NVN `SetRenderEnableConditional`) compares two 64-bit counters at `addr` and `addr+16` on the GPU, in command order. Astral Chain wraps nearly every clear in it. A `TIMESTAMP` report writes 0 to the counter field. | `VK_EXT_conditional_rendering` tests one 32-bit word against zero. | NXN: honouring it fixed the black 3D scene (light-volume depth never cleared). deko3d has no conditional rendering at all (no `SET_RENDER_ENABLE` in `engine_3d.def`), so it cannot settle the compare rule. Ours: evaluated on the CPU at record time; a report from an unfinished submission counts as 0 (check 5). | OGD; NXN |
 | 1.5 | **Depth mode** is runtime state: `nvnDeviceSetDepthMode` near = -w (GL, NVN default) or 0. Register `SET_VIEWPORT_Z_CLIP` (0x0d7c) `NEGATIVE_W_TO_POSITIVE_W` / `ZERO_TO_POSITIVE_W`. | Vulkan clips z < 0 unless `VK_EXT_depth_clip_control` `negativeOneToOne`. | Ryujinx infers the mode from the viewport transform, falling back to the register (`GetDepthMode`, RYU-SU). NXN: wrong mode either clips everything (black window) or puts all depth in 0.5..1 (DOF blurs the screen). Ours: `negativeOneToOne` from NVN state. DK3D programs both halves: `SetDepthMode` (`0x35F` = 0xd7c) selects the pre-transform clip range, and the viewport transform maps z to [near, far] itself: scale z = `0.5 * (far - near)` and offset z = `0.5 * (near + far)` for -1..1, scale `far - near` and offset `near` for 0..1 (`maxwell/gpu_3d_base.cpp:143-147, 336-343`). Same maths as Vulkan `negativeOneToOne`. | OGD 0x0d7c; NXN-64, NXN; DK3D `maxwell/gpu_3d_base.cpp:136-147, 321-362` |
@@ -66,10 +67,10 @@ Source shorthands:
 | 2.7 | **Swizzles** per texture and per view (`TextureBuilderSetSwizzle`, `TextureViewSetSwizzle`); BotW layout captures rebuild a texture on the same storage with (1, 1, 1, R) or alpha 1. Default per-format mapping R8 → (R, 0, 0, 1). | `VkComponentMapping` on the view. | NXN: font atlas white boxes, HUD dark boxes without it. Ours: mapped (`vk_exec_draw.c` `get_view`). | NXN |
 | 2.8 | **Sample dimension comes from the instruction**: a non-array sample of an array texture reads layer 0; 1,512 BotW shaders sample a cube as a cube array. | View type must match the declared type. | NXN: 2D array bound as 2D gave one pale colour (washed-out scene); cubes created as 6-layer arrays with cube / cube-array views. Ours: views per resource type (`get_view`). | NXN |
 | 2.9 | **LOD**: TSC min/max LOD clamp, LOD bias, `TWO_D_NO_MIPMAP` texture type, a min filter without mips stays on the base level; TIC carries its own max anisotropy and aniso quality fields. | `minLod`/`maxLod`, `mipLodBias` limited by `maxSamplerLodBias`. | yuzu: anisotropy heuristics for mods forcing trilinear (YZ-2306, PR 10744). Ours: non-mip filter → `maxLod = minLod + 0.25`, bias clamped (`vk_texture.c` `make_sampler`). | G80TEX |
-| 2.10 | **Texture gather rounding**: Maxwell sub-texel precision differs from AMD/Intel; edge texels picked by TLD4 differ by one. | Implementation-defined `subTexelPrecisionBits`. | yuzu adds a sub-pixel offset to gathers on non-NVIDIA hosts: fixed BotW shadow artifacts at object edges ("shader_recompiler: Add subpixel offset for correct rounding at ImageGather", <https://git.openpunk.com/OpenPunk/yuzu/src/commit/780240e6979b198e7bd10feaad5399b8b4b63762>, title only). Ours: the translator biases gather coordinates by the host's `subTexelPrecisionBits` on every non-NVIDIA GPU (`vk_caps.c` → job `gather_bias` → Ryujinx `TexturePass.InsertCoordGatherBias`); Astral Chain on RADV drew dashed dark lines along wall and floor edges in the prologue caves without it. `AC_GATHER_BIAS=0` turns it off. | — |
+| 2.10 | **Texture gather rounding**: Maxwell sub-texel precision differs from AMD/Intel; edge texels picked by TLD4 differ by one. | Implementation-defined `subTexelPrecisionBits`. | yuzu adds a sub-pixel offset to gathers on non-NVIDIA hosts: fixed BotW shadow artifacts at object edges ("shader_recompiler: Add subpixel offset for correct rounding at ImageGather", <https://git.openpunk.com/OpenPunk/yuzu/src/commit/780240e6979b198e7bd10feaad5399b8b4b63762>, title only). Ours: the translator biases gather coordinates by the host's `subTexelPrecisionBits` on every non-NVIDIA GPU (`vk_caps.c` → job `gather_bias` → Ryujinx `TexturePass.InsertCoordGatherBias`); Astral Chain on RADV drew dashed dark lines along wall and floor edges in the prologue caves without it. `TB_GATHER_BIAS=0` turns it off. | — |
 | 2.11 | **Gather offsets**: `TLD4.PTP` takes four per-texel offsets, possibly from registers. | `ConstOffsets` must be constant. | Ours: `QueryHostSupportsNonConstantTextureOffset() => false` makes Ryujinx emulate register offsets (`tools/xlate/Program.cs`). | RYU-SH `Translation/Optimizations` (TexturePass) |
 | 2.12 | **Depth compare** (`TSC` depth compare + `TIC_4_DEPTH_TEXTURE`), min/max reduction filtering. | `compareEnable`; reduction mode needs `samplerFilterMinmax` and is not allowed with compare. | Ours: reduction dropped when compare is on (`vk_texture.c` `make_sampler`). | G80TEX |
-| 2.13 | **ASTC / BC**: native ASTC; zero ASTC block = error colour on hosts. | AMD and NVIDIA desktop GPUs lack ASTC: decode to RGBA8. yuzu offered ASTC recompression to BC1/BC3 for low VRAM (YZ-2305, PR 10398). | Ours: native upload where the device samples ASTC, else a compute-shader decode (`vk_astc.c`, `AC_ASTC`), CPU decode (`tex_astc.c`) as the fallback. | `runtime/vk_astc.c` |
+| 2.13 | **ASTC / BC**: native ASTC; zero ASTC block = error colour on hosts. | AMD and NVIDIA desktop GPUs lack ASTC: decode to RGBA8. yuzu offered ASTC recompression to BC1/BC3 for low VRAM (YZ-2305, PR 10398). | Ours: native upload where the device samples ASTC, else a compute-shader decode (`vk_astc.c`, `TB_ASTC`), CPU decode (`tex_astc.c`) as the fallback. | `runtime/vk_astc.c` |
 | 2.14 | **Linear CPU-written textures** (`FLAGS_LINEAR`, small ramps, glyph caches): CPU writes visible to the GPU directly. | Must re-upload or use linear images over host memory. | NXN Mario: sky black without its 64×1 RGBA16F ramps. | NXN |
 
 ## 3. Shader math
@@ -115,41 +116,9 @@ Source shorthands:
 | 5.10 | **Transform feedback**, rasterizer discard. | `VK_EXT_transform_feedback`. | Ours: rasterizer discard without XFB = no draw (`nvn_api_cmd.c`). | OGD 0x0744 |
 | 5.11 | **Depth bounds, sample mask, conservative raster**. | Optional features. | Ours: ignored, logged (`nvn_ext.c`). | OGD 0x0fa4 |
 | 5.12 | **Blend factors on targets without alpha** (RGBX emulated as RGBA). | Destination alpha reads the stored value. | Ryujinx replaces DST_ALPHA factors on no-alpha targets (`FilterBlendFactor`, RYU-SU). | RYU-SU |
-| 5.13 | **Program binding is per stage**: `BindProgram(program, stageBits)` binds only the stages in the bits, and a NULL program unbinds only those stages; the others keep their shaders. Astral Chain binds its vertex and fragment programs separately and unbinds the fragment stage with a NULL bind for depth-only draws (shadow map). | One pipeline per draw. | NXN Dread depth prepass: a NULL bind treated as "no program" dropped every prepass draw. Ours: a NULL bind made the last bound program NULL, so every draw up to the next bind was dropped (17 to 59 draws a frame in the HQ). Whether the unbind came last depended on the game's redundant-bind filtering, so character shadows flickered from frame to frame. Fixed in `vk_exec_draw.c` (`OP_BIND_PROGRAM`, `stage_prog`); dropped draws are now counted by reason (flight `draws_drop_*`, `AC_TRACE=gfx`, dump `draw dropped:` lines). | NXN |
+| 5.13 | **Program binding is per stage**: `BindProgram(program, stageBits)` binds only the stages in the bits, and a NULL program unbinds only those stages; the others keep their shaders. Astral Chain binds its vertex and fragment programs separately and unbinds the fragment stage with a NULL bind for depth-only draws (shadow map). | One pipeline per draw. | NXN Dread depth prepass: a NULL bind treated as "no program" dropped every prepass draw. Ours: a NULL bind made the last bound program NULL, so every draw up to the next bind was dropped (17 to 59 draws a frame in the HQ). Whether the unbind came last depended on the game's redundant-bind filtering, so character shadows flickered from frame to frame. Fixed in `vk_exec_draw.c` (`OP_BIND_PROGRAM`, `stage_prog`); dropped draws are now counted by reason (flight `draws_drop_*`, `TB_TRACE=gfx`, dump `draw dropped:` lines). | NXN |
 
-## 6. Known BotW / Astral Chain issues in other projects
-
-| Game | Symptom | Cause | Fix / link |
-|---|---|---|---|
-| Astral Chain | 3D scene black | conditional clears ignored | NXN |
-| Astral Chain | cave magenta / black | CPU-filled ASTC/BC with no flush never uploaded | NXN |
-| Astral Chain | stone blocks unlit by torches | roughness atlas built from `ReadTexels` of never-uploaded BC4 | NXN |
-| Astral Chain | BC4 3D texture draws lost | compressed render target | NXN |
-| Astral Chain | missing ambient light, bloom halo | draw with no render target skipped | NXN |
-| Astral Chain | warp pad half black | block height rounding | MNG `docs/how-it-works.md:49-53` |
-| Astral Chain | coloured squares with Ultrahand / Recall | D16 clear vs fragment rounding with depth EQUAL | MNG `docs/how-it-works.md:57-61` |
-| Astral Chain/BotW | grass flat away from Link, no cut | custom border colour (0.5) | MNG `nvn_mtl.m:5041-5045` |
-| Astral Chain | cloud flicker, missing geometry in the Depths | shader recompiler bugs | YZ-2305 PR 10234 |
-| Astral Chain | red dot on screen | clear targeted the wrong RT index | YZ-2305 PR 10243 |
-| Astral Chain | scrambled Link/terrain at 2× | buffer-cache clears during sync | YZ-2305 PR 10249 |
-| Astral Chain | vertex explosions (RADV) | driver dynamic depth clamp bug | YZ-2305 PR 10262 |
-| Astral Chain | pixelated Ultrahand glow | attachment feedback loop without barriers | YZ-2305 PR 10402 |
-| Astral Chain | areas black for a frame on camera changes | texture-cache alias/overlap order | YZ-2305 PR 10418 |
-| Astral Chain | Gloom textures on terrain | block-depth adjustment on 3D slices | YZ-2305 PR 10433 |
-| Astral Chain | terrain gaps at distance (Depths) | one-character shader recompiler error | YZ-2305 PR 10459 |
-| Astral Chain | mangled textures on RDNA3 | not found (AMD test case) | YZ-2305 |
-| BotW/Astral Chain | slow rain/snow, particle corruption on teleport | small CPU writes into GPU-used pages not invalidated | YZ-2306 PR 10942 |
-| Astral Chain | AO broken above 1008p mods | rescale thresholds | YZ-2306 PR 10675 |
-| Astral Chain | "detective mode" Link on AMD | AMD EDS3 colour-blend driver regression | YZ-2306 PR 10946 |
-| BotW | shadow artifacts at object edges (AMD) | gather rounding | yuzu commit 780240e (2.10) |
-| Astral Chain | dashed dark lines along wall and floor edges, changing with the camera angle (AMD, RADV) | gather rounding | gather bias (2.10) |
-| Astral Chain | blocky foliage shadows that jump instead of sliding | not a GPU difference: the engine sizes its sun shadow map to the area it covers, down to about 400 near the ground, and each change of size moves the shadow texels | fixed size, `shadow_res` (the shadow set of `recomp/patches-v121.txt`; the community mods force 1024 the same way) |
-| BotW | black textures on GCN | HTILE (depth compression) | `AMD_DEBUG=nohyperz` wiki (1.9) |
-| BotW | 3D scene black | deferred texture handles | NXN |
-| BotW | albedo scattered squares | duplicate colour attachments | NXN |
-| BotW | HUD dark boxes, black stamina wheel | capture texture swizzle rebuild | NXN |
-
-## 7. Checks for our runtime
+## 6. Checks for our runtime
 
 Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the grep and short reads showed, not a test result.
 
@@ -174,7 +143,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
 6. **Subgroup size.** The translator assumes 32; RDNA4 may run fragment shaders in wave64. `vk_caps.c` and
    `vk_pipeline.c` `pin_subgroup32` pin stages to 32 lanes with `VkPipelineShaderStageRequiredSubgroupSizeCreateInfo`
    where `subgroupSizeControl` allows it, and otherwise tell the translator the GPU's own size
-   (`AC_VK_SUBGROUP_PIN=0` forces that). **Fixed.**
+   (`TB_VK_SUBGROUP_PIN=0` forces that). **Fixed.**
 7. **Images aliased onto GPU-only pool memory.** `vk_texture.c` `bind_pool_memory` binds each `VkImage` into its pool
    allocation; textures are keyed by address plus descriptor, and each new image starts `UNDEFINED` (`init_image`). Two descriptors over the
    same storage, or bytes written through a buffer, do not see each other's data on AMD. Check: count distinct keys per
@@ -191,7 +160,7 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     ground, and the sage spirit next to Link was not drawn. `vk_exec_draw.c` (feedback loops) now detects such a draw:
     with `VK_EXT_attachment_feedback_loop_layout` and `dynamicRenderingLocalRead` the target moves to the feedback
     layout and a by-region barrier precedes the draw; without them the pass restarts behind a barrier
-    (`AC_FEEDBACK`). **Fixed.**
+    (`TB_FEEDBACK`). **Fixed.**
 11. **Border colours.** `vk_texture.c` `make_sampler`: custom colour only with `customBorderColorWithoutFormat`, else transparent
     black; integer formats use the float path. Confirm the RX 9070 reports the feature (grass map needs 0.5).
     **OK if supported.**
@@ -222,11 +191,11 @@ Grep-level look on 2026-10-22, statuses updated 2026-10-26; "saw" is what the gr
     `vkCmdWriteTimestamp2` with `TOP_OF_PIPE` for TIMESTAMP_TOP and `BOTTOM_OF_PIPE` for TIMESTAMP, per submission
     segment, converted to whichever unit (a) shows. **Mismatch (instant); unit unverified.**
 
-## 8. Sources not read yet
+## 7. Sources not read yet
 
 - Mesa NVK (`src/nouveau/vulkan`, MIT): how it maps Vulkan provoking vertex, depth clip, restart, feedback loops onto B197.
 - envytools rnndb `graph/gf100_3d.xml`, `tsc.xml`, `tic.xml` (MIT): field-level TIC/TSC meanings (LOD snap, trilinear opt).
 - Ryujinx `Ryujinx.Graphics.Gpu/Image/TextureCache.cs`, `Texture.cs` (MIT): alias/overlap rules, depth texture swizzle.
-- Ryujinx Astral Chain/BotW PRs and issues (GitHub repo gone; mirrors blocked or 404 on 2026-10-22).
+- Ryujinx game-specific PRs and issues (GitHub repo gone; mirrors blocked or 404 on 2026-10-22).
 - yuzu progress reports 2023-08 to 2024-02 and suyu/sudachi trackers (behaviour only).
 - switchbrew wiki NVN and GPU pages.

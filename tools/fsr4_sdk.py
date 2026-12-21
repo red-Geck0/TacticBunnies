@@ -4,9 +4,9 @@
     .venv\\Scripts\\python tools\\fsr4_sdk.py
 
 Downloads amd_fidelityfx_loader_vk.dll, amd_fidelityfx_upscaler_vk.dll and the SDK's licence once from the SDK's
-repository at the pinned commit into toolchain/release-dl/fsr4-<commit>/ (the download cache of tools/make_release.py),
+repository at the pinned commit into toolchain/release-dl/fsr4-<commit>/ (a download cache),
 each checked against its SHA-256, and copies them into toolchain/fsr4/. tools/build_game.py then copies the two DLLs next to
-astralchain.exe; tools/make_release.py ships them in the release's bin/ with the licence in licenses/. Nothing of the
+tacticbunnies.exe. Nothing of the
 SDK goes into the repository: AMD ships FSR 4 only as these signed binaries (no source), and its licence lets them be
 redistributed in binary form with its notice. vk_fsr4.c declares the few FSR API types it uses itself.
 """
@@ -75,7 +75,7 @@ def extract(src, dest=DEST):
 
 def main():
     dest = extract(fetch())
-    print(f'{dest}: FSR SDK {VERSION} (FSR 4.1.2); tools/build_game.py copies its DLLs next to astralchain.exe')
+    print(f'{dest}: FSR SDK {VERSION} (FSR 4.1.2); tools/build_game.py copies its DLLs next to tacticbunnies.exe')
 
 
 if __name__ == '__main__':

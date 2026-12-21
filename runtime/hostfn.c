@@ -3,9 +3,9 @@
 // linker tables, the registry behind them, and the calls between host and guest (rt_call, rt_original).
 //
 // Every registered function is registered as hostfn_entry. In play a thread's target cache holds the function itself
-// instead (hostfn_direct, from dispatch_miss; AC_HOSTFN_DIRECT=0 keeps hostfn_entry, which then jumps to it); with
-// AC_TRACE=host or AC_CORE_DIAG, and for nn::fs, hostfn_entry stays the target and goes through hostfn_full, which
-// counts the call (hostfn_count_calls), traces the first one (AC_TRACE=host) and raises the host depth (AC_CORE_DIAG).
+// instead (hostfn_direct, from dispatch_miss; TB_HOSTFN_DIRECT=0 keeps hostfn_entry, which then jumps to it); with
+// TB_TRACE=host or TB_CORE_DIAG, and for nn::fs, hostfn_entry stays the target and goes through hostfn_full, which
+// counts the call (hostfn_count_calls), traces the first one (TB_TRACE=host) and raises the host depth (TB_CORE_DIAG).
 // The registry is fixed by hostfn_seal, which builds the dispatch table; guest threads start after that, so lookups
 // need no lock.
 //
@@ -144,7 +144,7 @@ __attribute__((noinline, noreturn, cold)) static void bad_entry(Cpu *c) {
 // the work that bounds the frame), about 60 000 calls a frame of NVN getters and setters of ten instructions each.
 // Jumping straight to the function took that thread's CPU time down by 4.9% and 4.2% (0.37 and 0.39 ms a frame) and
 // the frame interval by 1.7% and 0.9% in two in-run A/Bs of the camera turn on the ROG Ally at 14 W (2026-11-20).
-// AC_CORE_DIAG still raises it on every call (hostfn_track_calls), for its "host" class of core waits.
+// TB_CORE_DIAG still raises it on every call (hostfn_track_calls), for its "host" class of core waits.
 // Not a tail call, so the host stack holds this frame while fn runs; the jump out of fn (ExitThread) leaves the depth
 // raised on a thread that ends.
 __attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn) {
@@ -157,17 +157,17 @@ __attribute__((noinline)) static void hostfn_tracked(Cpu *c, GuestFn fn) {
     if (!n && kern_preempt_pending(t)) kern_host_left(t);
 }
 
-// The count per function feeds the probes' statistics and the AC_TRACE=host report; a game run turns it off (main.c)
-// and then counts nothing, unless AC_CORE_DIAG sends every call through hostfn_full. That counting is a locked
+// The count per function feeds the probes' statistics and the TB_TRACE=host report; a game run turns it off (main.c)
+// and then counts nothing, unless TB_CORE_DIAG sends every call through hostfn_full. That counting is a locked
 // increment of a word every guest thread shares: in play the game's threads call the same NVN functions thousands of
 // times a frame, the word's cache line moved between their cores on every call, and 4.3% of the process's cycles went
-// into this one instruction. Without it (AC_CORE_DIAG) each thread counts its own calls and adds them to the total
+// into this one instruction. Without it (TB_CORE_DIAG) each thread counts its own calls and adds them to the total
 // CALL_BATCH at a time, so the total then lags by less than CALL_BATCH per thread.
 #define CALL_BATCH 4096
 static int counting = 1;
-static int track_calls;                   // AC_CORE_DIAG: every call in the host depth
+static int track_calls;                   // TB_CORE_DIAG: every call in the host depth
 static int full_path = 1;                 // counting || track_calls: hostfn_entry goes through hostfn_full
-static int direct_on;                     // AC_HOSTFN_DIRECT, read by hostfn_seal
+static int direct_on;                     // TB_HOSTFN_DIRECT, read by hostfn_seal
 static int direct_given;                  // hostfn_direct gave a target, which some thread's cache keeps
 static uint64_t batched;                  // calls counted per thread and handed over, CALL_BATCH at a time
 static _Thread_local uint32_t own_calls;
@@ -176,7 +176,7 @@ static _Thread_local uint32_t own_calls;
 // asked for once one thread may hold a function's own address.
 static void need_entry(const char *who) {
     if (__atomic_load_n(&direct_given, __ATOMIC_RELAXED))
-        rt_fatal("%s after host calls were dispatched straight to their functions (AC_HOSTFN_DIRECT=0 keeps them in "
+        rt_fatal("%s after host calls were dispatched straight to their functions (TB_HOSTFN_DIRECT=0 keeps them in "
                  "hostfn_entry)", who);
 }
 
@@ -193,7 +193,7 @@ void hostfn_track_calls(void) {
 }
 
 // nn::fs: the call waits for the disk and the OS, and on the Switch it is an IPC request that blocks its thread, so
-// the thread gives its virtual core up for it. AC_CORE_DIAG found the game's loader threads (priority 58) holding
+// the thread gives its virtual core up for it. TB_CORE_DIAG found the game's loader threads (priority 58) holding
 // a core through CloseFile and CreateCacheStorage while job workers and better threads waited 2-6 ms for it.
 __attribute__((noinline)) static void hostfn_blocking(Cpu *c, GuestFn fn) {
     int away = kern_core_away();
@@ -252,7 +252,7 @@ void hostfn_seal(void) {
     static RtModule mods[16];   // kept by the dispatcher
     if (sealed) return;
     rt_register_host(RT_RET_HOST, return_sentinel);
-    direct_on = cfg_bool("AC_HOSTFN_DIRECT");
+    direct_on = cfg_bool("TB_HOSTFN_DIRECT");
     sealed = 1;
     int n = rt_linked_modules(mods, 16);
     rt_dispatch_init(mods, n);

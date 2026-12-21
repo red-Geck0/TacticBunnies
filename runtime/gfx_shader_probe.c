@@ -52,7 +52,7 @@ static int hexval(char c) { return c <= '9' ? c - '0' : (c | 32) - 'a' + 10; }
 // The shader census the probes translate (tools/shader_census.py --version v101): build/v<build>/shaders in the
 // nearest parent of the game exe that has one with a jobs.json. 1 with that folder in dir.
 int probe_census_dir(char *dir, size_t n) {
-    // The running game build first, then the other Astral Chain build (docs/building.md): v100 (1.0.0), v101 (1.0.1).
+    // The running game build first, then build/v100 or build/v101 (the original code base's folder names).
     int builds[2] = {rt_game_version, rt_game_version == 100 ? 101 : 100};
     for (int v = 0; v < 2; v++) {
         char ver[16];
@@ -160,7 +160,7 @@ int probe_shader(void) {
     char tmp[PLAT_PATH_MAX];
     if (!plat_temp_dir(tmp, sizeof tmp)) strcpy(tmp, ".");
     snprintf(dir, sizeof dir, "%s/tacticbunnies-shader-probe-%u", tmp, plat_process_id());
-    CHECK(plat_setenv("AC_SHADER_CACHE", dir), "cannot set AC_SHADER_CACHE");
+    CHECK(plat_setenv("TB_SHADER_CACHE", dir), "cannot set TB_SHADER_CACHE");
 
     // pass 1: translate through the service
     const GfxShader *first[WANT];

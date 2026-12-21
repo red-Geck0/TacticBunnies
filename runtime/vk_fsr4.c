@@ -1,4 +1,4 @@
-// AMD FSR 4: AMD FSR Upscaling 4 (the ML upscaler) as the scene's temporal upscaler, behind AC_UPSCALING=fsr4
+// AMD FSR 4: AMD FSR Upscaling 4 (the ML upscaler) as the scene's temporal upscaler, behind TB_UPSCALING=fsr4
 // (tacticbunnies.ini upscaling = fsr4), through AMD's FSR API: ffxCreateContext with an upscale description chained to the
 // Vulkan back end's, ffxDispatch with the frame's resources, ffxDestroyContext once no frame in flight uses the
 // context.
@@ -6,13 +6,13 @@
 // The library is AMD's own on every platform: amd_fidelityfx_loader_vk.dll, which finds amd_fidelityfx_upscaler_vk.dll
 // next to it, AMD's signed DLLs of the FSR SDK 2.4.0 (FSR 4.1.2; tools/fsr4_sdk.py pins them), loaded at run time from
 // the folder of the executable:
-// - Windows: the loader DLL itself. The release ships the two DLLs in bin/ and the installer copies them.
+// - Windows: the loader DLL itself, which build_game.py copies next to the exe when tools/fsr4_sdk.py fetched it.
 // - Linux: AMD publishes no Linux library, so the same two DLLs run through ffx-vk-linux (libffx_vk_linux.so, MIT,
 //   github.com/DuIslingr/ffx-vk-linux: a PE loader with the Windows services and the calling-convention bridges the
 //   DLLs need, no Wine), which exports the FSR API's entry points under their own names. Its ffxvkLoad is given the
 //   folder of the DLLs. The three files are checked for before anything is loaded (files_there): a missing one is
 //   named in the log and to the menu (vk_fsr4_missing), FSR 4 is off and vk_dlaa.c has FSR 3 run in its place.
-// AC_FSR4_LIB names another file to load (the loader DLL on Windows, the bridge on Linux). AMD's FSR 4.1 runs on the
+// TB_FSR4_LIB names another file to load (the loader DLL on Windows, the bridge on Linux). AMD's FSR 4.1 runs on the
 // Radeon RX 6000 series and newer and on the Ryzen processors with RDNA 2 or newer graphics; the menu offers it on
 // those only (vk_fsr4_offered). No AMD header is compiled in: the few structures used are declared here from the SDK's
 // C ABI (ffx_api.h, ffx_api_types.h, vk/ffx_api_vk.h, upscalers/include/ffx_upscale.h of SDK 2.4.0), as vk_xess.c does
@@ -24,7 +24,7 @@
 // Radeon 890M (a Ryzen Z1 Extreme's Radeon 780M, family GC 11.0.1, got 3.1.6). On Linux, where the bridge answers the
 // library's question about the family, an AMD integrated GPU that got FSR 3.1 is asked again for FSR 4 Lite
 // (ffxvkFsr4Model: the bridge then names the Radeon 890M's family; the library's Vulkan queries still see the real
-// GPU): the Z1 Extreme runs FSR 4.1.2 Lite that way, validation layer silent. AC_FSR4_MODEL=lite asks for Lite at
+// GPU): the Z1 Extreme runs FSR 4.1.2 Lite that way, validation layer silent. TB_FSR4_MODEL=lite asks for Lite at
 // once on any GPU, =own never asks for it.
 //
 // vk_dlaa.c does everything around FSR 4 as for FSR 3 (vk_fsr3.c) and XeSS: it finds the scene, jitters its draws, makes
@@ -46,7 +46,7 @@
 // - and the context it made is checked. The loader makes its newest upscaler that takes the GPU, so on a GPU FSR 4
 //   does not run on it makes FSR 3.1 without an error (an Arc 140T: provider 3.1.6, under the name FSR 4 in the menu
 //   and the log). A context that is not FSR 4 is destroyed and FSR 4 is off for the run: the menu says it cannot run
-//   here and vk_dlaa.c has FSR 3 run in its place. AC_FSR4_ANY_VERSION=1 (test) keeps such a context, to exercise
+//   here and vk_dlaa.c has FSR 3 run in its place. TB_FSR4_ANY_VERSION=1 (test) keeps such a context, to exercise
 //   this file on another GPU.
 //
 // Threads: the contexts are made and dispatched on the replay thread, but for the first, which the boot thread makes
@@ -238,9 +238,9 @@ static int exe_dir(char *dir, size_t size) {
     return 1;
 }
 
-// The library's path: AC_FSR4_LIB, else FSR4_LIB next to the executable. 0 when the executable's path is unknown.
+// The library's path: TB_FSR4_LIB, else FSR4_LIB next to the executable. 0 when the executable's path is unknown.
 static int lib_path(char *path, size_t size) {
-    const char *own = cfg_get("AC_FSR4_LIB");
+    const char *own = cfg_get("TB_FSR4_LIB");
     if (own && *own) {
         snprintf(path, size, "%s", own);
         return 1;
@@ -315,10 +315,10 @@ static int lib_load(void) {
                load && why ? why() : "it has no ffxvkLoad");
         return 0;
     }
-    const char *model = cfg_get("AC_FSR4_MODEL");
+    const char *model = cfg_get("TB_FSR4_MODEL");
     if (model && !strcmp(model, "lite") && F.model && F.model("lite") == 0) {
         F.lite = 1;
-        rt_log("fsr4: FSR 4 Lite asked for (AC_FSR4_MODEL=lite)");
+        rt_log("fsr4: FSR 4 Lite asked for (TB_FSR4_MODEL=lite)");
     }
 #endif
     rt_log("fsr4: %s loaded", F.path);
@@ -326,12 +326,12 @@ static int lib_load(void) {
 }
 
 // Whether a GPU AMD's library made FSR 3.1 for is asked again for FSR 4 Lite (the header's paragraph on the model):
-// on Linux, an AMD integrated GPU, unless AC_FSR4_MODEL=own.
+// on Linux, an AMD integrated GPU, unless TB_FSR4_MODEL=own.
 static int lite_may(void) {
 #ifdef _WIN32
     return 0;
 #else
-    const char *model = cfg_get("AC_FSR4_MODEL");
+    const char *model = cfg_get("TB_FSR4_MODEL");
     const VkCtx *c = vk_ctx();
     return F.model && !F.lite && !(model && !strcmp(model, "own")) && c->props.vendorID == 0x1002 &&
            c->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
@@ -562,7 +562,7 @@ static FfxContext *context(uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, uin
     FfxCreateUpscale cu = {.header = {FFX_TYPE_CREATE_UPSCALE, &be.header}, .flags = flags,
                            .max_render = {w, h}, .max_upscale = {ow, oh}, .message = on_message};
     static int any = -1;
-    if (any < 0) any = rt_knob("FSR4_ANY_VERSION", "0");   // AC_FSR4_ANY_VERSION=1: keep an FSR 3.1 context (test)
+    if (any < 0) any = rt_knob("FSR4_ANY_VERSION", "0");   // TB_FSR4_ANY_VERSION=1: keep an FSR 3.1 context (test)
     uint64_t t0 = plat_now_ns();
     FfxContext ctx = NULL;
     const char *name;
@@ -591,7 +591,7 @@ static FfxContext *context(uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, uin
             return NULL;
         }
         static int said;
-        if (!said++) rt_log("fsr4: the library made its FSR %s upscaler, kept for AC_FSR4_ANY_VERSION", name);
+        if (!said++) rt_log("fsr4: the library made its FSR %s upscaler, kept for TB_FSR4_ANY_VERSION", name);
     }
     F.ctx[free_slot].ctx = ctx;
     F.ctx[free_slot].w = w, F.ctx[free_slot].h = h, F.ctx[free_slot].ow = ow, F.ctx[free_slot].oh = oh;

@@ -53,7 +53,7 @@ typedef struct PoolRec {
     VPage *pt;                         // POOL_VIRT: size / 64 KiB entries
     uint64_t npages;
     volatile int32_t used;                // resolved at least once: the GPU may still read it at finalize
-    // AC_TRACE=dirty census (vk_mem_dirty_submit), replay thread under the submit lock only:
+    // TB_TRACE=dirty census (vk_mem_dirty_submit), replay thread under the submit lock only:
     uint32_t bound_sub;                // last submit that bound it as a buffer (dirty_sub), 0 never
     uint32_t synced_gen;               // page generation its lazy-mirror count covers; DIRTY_UNSYNCED until scanned
     uint8_t bufbound;                  // ever bound as a vertex, index, uniform, storage or indirect buffer
@@ -105,7 +105,7 @@ static int nphys, cap_phys;
 static int32_t n_imports, n_import_failures;
 // Imported guest memory the driver counts on a DEVICE_LOCAL heap: on an integrated GPU, whose one heap is the system
 // memory, the guest pools (about 2.5 GiB in play) sit inside the device-local usage the budget query reports; on a
-// discrete GPU they import into the host heap and this stays 0. vk_mem_vram takes it out under AC_VRAM_LIMIT_MIB.
+// discrete GPU they import into the host heap and this stays 0. vk_mem_vram takes it out under TB_VRAM_LIMIT_MIB.
 static int64_t import_local_bytes;
 static PFN_vkGetMemoryHostPointerPropertiesEXT p_host_props;
 
@@ -237,7 +237,7 @@ static int alloc_physical(VkCtx *c, PoolRec *r) {
 int vk_fix_zero(void) {
     static int on = -1;
     if (on < 0) {
-        on = cfg_bool("AC_FIX_ZERO");
+        on = cfg_bool("TB_FIX_ZERO");
     }
     return on;
 }
@@ -388,7 +388,7 @@ int vk_pool_map_virtual(pool_t *v, int n, const void *requests) {
 // Per-thread copies of resolved import and physical pools that overlap no other index entry (so pidx_find picks them for
 // any range inside), valid while pool_gen is unchanged: the replay resolves a few dozen pools thousands of times per
 // frame (16 vertex streams and every buffer binding of each draw). Direct-mapped by the 4 KiB page of the address, so
-// a hit is one compare however many pools a frame touches. AC_RESOLVE_CHECK=1 compares every hit with the locked
+// a hit is one compare however many pools a frame touches. TB_RESOLVE_CHECK=1 compares every hit with the locked
 // lookup and stops on a difference.
 static int rec_class(const PoolRec *r) {
     if (r->kind != POOL_IMPORT) return VK_MCLS_DEVICE;
@@ -405,7 +405,7 @@ static ResolveHit *rhit_slot(uint64_t addr) { return &rhit[(addr >> 12 ^ addr >>
 static int resolve_check_on(void) {
     static int on = -1;
     if (on < 0) {
-        const char *e = cfg_get("AC_RESOLVE_CHECK");
+        const char *e = cfg_get("TB_RESOLVE_CHECK");
         on = e && *e && strcmp(e, "0");
     }
     return on;
@@ -521,7 +521,7 @@ static void flag_names(uint32_t f, char *buf, size_t n) {
 
 // One line per (kind, flags) group of the live pools, then the bytes the replay bound or copied per frame by pool
 // class since the previous census (the first one: since frame 1200). Logged at frame 1800 (in the world from the
-// run-game saves), at frame 600, and with AC_TRACE=perf every 1800 frames.
+// run-game saves), at frame 600, and with TB_TRACE=perf every 1800 frames.
 static void dirty_frame(uint64_t frame);
 
 static void mirror_log(uint64_t frame);
@@ -586,7 +586,7 @@ void vk_mem_census(uint64_t frame) {
         int exact;
         int64_t imp = __atomic_load_n(&import_local_bytes, __ATOMIC_RELAXED);
         if (vk_mem_vram_limit() && vk_mem_vram(&used, &budget, &exact))
-            rt_log("mem: video memory at frame %llu as AC_VRAM_LIMIT_MIB sees it: %.0f of %.0f MiB (%.0f MiB of imported "
+            rt_log("mem: video memory at frame %llu as TB_VRAM_LIMIT_MIB sees it: %.0f of %.0f MiB (%.0f MiB of imported "
                    "guest pools left out)", (unsigned long long)frame, used / 1048576.0, budget / 1048576.0,
                    imp / 1048576.0);
     }
@@ -609,7 +609,7 @@ void vk_mem_census(uint64_t frame) {
     window_start = frame;
 }
 
-// AC_VRAM_LIMIT_MIB: the port acts as if the card had at most this much video memory, so the paths written for small
+// TB_VRAM_LIMIT_MIB: the port acts as if the card had at most this much video memory, so the paths written for small
 // cards run on a large one or on an integrated GPU. Read once; the driver knows nothing of it, so nothing fails to
 // allocate past it: what changes is every decision the port takes from the device's memory. vk_mem_vram's budget is at
 // most the limit (the VRAM pressure sweep and over_budget in vk_texture.c, the texture cache's default bound, the
@@ -619,12 +619,12 @@ uint64_t vk_mem_vram_limit(void) {
     static int64_t limit = -1;   // bytes; -1 until read
     int64_t l = __atomic_load_n(&limit, __ATOMIC_RELAXED);
     if (l >= 0) return (uint64_t)l;
-    const char *s = cfg_get("AC_VRAM_LIMIT_MIB");
+    const char *s = cfg_get("TB_VRAM_LIMIT_MIB");
     long long mb = s && *s ? strtoll(s, NULL, 10) : 0;
     l = mb > 0 ? (int64_t)mb << 20 : 0;
     int64_t unread = -1;
     if (__atomic_compare_exchange_n(&limit, &unread, l, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED) && l)
-        rt_log("mem: video memory limited to %lld MiB (AC_VRAM_LIMIT_MIB): the budget and the size the port works from; "
+        rt_log("mem: video memory limited to %lld MiB (TB_VRAM_LIMIT_MIB): the budget and the size the port works from; "
                "the guest pools imported into a device-local heap (an integrated GPU's) count outside it, as they would "
                "on a discrete card", mb);
     return (uint64_t)l;
@@ -761,7 +761,7 @@ static void stamp_gpu_range(uint64_t lo, uint64_t hi, uint32_t g) {
     for (uint64_t a = lo; a < hi; a += 1ull << GEN_PAGE_SHIFT) stamp_gpu_page(a, g);
 }
 
-// ---------------------------------------------------------------- needed pages (AC_WATCH_USED)
+// ---------------------------------------------------------------- needed pages (TB_WATCH_USED)
 // With shadow storage on an integrated GPU, only the pages something reads through the generation table are watched:
 // the ranges the replay binds or copies from as buffers (vk_mem_use, vk_mem_pick) and the texture storage the checks
 // ask about (vk_mem_changed). Astral Chain keeps CPU-only data in its graphics pools, and its uniform blocks reach the
@@ -775,7 +775,7 @@ static void stamp_gpu_range(uint64_t lo, uint64_t hi, uint32_t g) {
 // query peeks first (no reset: the pages nobody needs stay written and take no fault again) and resets only the runs
 // of needed pages the peek found written. Writes are never lost: the reset is atomic with its report, and a page that
 // becomes needed between two queries is reported written by the next one.
-// AC_WATCH_USED=0 watches every page of the queried ranges, as before.
+// TB_WATCH_USED=0 watches every page of the queried ranges, as before.
 int vk_need_on;
 static uint64_t *need_chunk[GEN_CHUNKS];                   // a bit per page; set and cleared under gen_lock, read without
 static uint16_t reg_need[RT_ADDRESS_LIMIT >> REG_SHIFT];   // gen_lock: needed pages of the 2 MiB region
@@ -899,13 +899,13 @@ void vk_guest_written(uint64_t addr, uint64_t size) {
 // only made the sync copy the pages a second time, a submission later. Astral Chain flushes whole buffers it rewrote
 // (about 500 calls and 7.4 MiB a frame in the headquarters), and the copies into the shadows fell from about 17 to
 // 8 MiB a frame without the stamp, the shadow sync from 3.7 to 2.6 ms a frame and the replay from 9.5 to 8.2 ms
-// (Z1 Extreme at 15 W, 4 cores, camera turning; 56.4 to 57.5 fps). AC_FLUSH_STAMP=1 stamps as before; ab
-// alternates with the AC_AB blocks.
+// (Z1 Extreme at 15 W, 4 cores, camera turning; 56.4 to 57.5 fps). TB_FLUSH_STAMP=1 stamps as before; ab
+// alternates with the TB_AB blocks.
 void vk_guest_flushed(uint64_t addr, uint64_t size) {
     static int mode = -1;
     if (mode < 0) {
         mode = rt_knob("FLUSH_STAMP", shadow_on ? "0" : "1");
-        if (shadow_on) rt_log("mem: buffer flushes %s (AC_FLUSH_STAMP)", mode == 2 ? "stamp their pages in the B blocks (AC_AB)"
+        if (shadow_on) rt_log("mem: buffer flushes %s (TB_FLUSH_STAMP)", mode == 2 ? "stamp their pages in the B blocks (TB_AB)"
                               : mode ? "stamp their pages as writes" : "stamp nothing: the write watch reports the writes");
     }
     if (RT_KNOB_ON(mode)) vk_guest_written(addr, size);
@@ -1025,8 +1025,8 @@ void vk_mem_snap_stats(uint64_t *checks, uint64_t *calls, uint64_t *untracked) {
     *untracked = __atomic_exchange_n(&n_snap_untracked, 0, __ATOMIC_RELAXED);
 }
 
-// ---------------------------------------------------------------- dirty census (AC_TRACE=dirty)
-// A trace item of its own, not part of AC_TRACE=perf: its queries walk every buffer-bound pool at each submit, which
+// ---------------------------------------------------------------- dirty census (TB_TRACE=dirty)
+// A trace item of its own, not part of TB_TRACE=perf: its queries walk every buffer-bound pool at each submit, which
 // under Linux's write watch reads all of their page table entries (9.8 ms a frame on an Arrow Lake GPU, 15.5 ms on a
 // Steam Deck), so a perf log taken with it measured the census as much as the game.
 // What a device-local mirror of the buffer-bound pools would upload. The replay notes every
@@ -1085,7 +1085,7 @@ static int query_stamp(uint64_t lo, uint64_t hi, uint32_t g) { return ww_scan(lo
 // - GPU -> guest: the replay notes each GPU write into CPU-visible memory at record time (vk_mem_gpu_pending) and
 //   reports it at the fence (vk_gpu_written), which copies those bytes back into guest memory. Until then the CPU
 //   copies skip them: a page the CPU and the GPU both write keeps the GPU's bytes.
-// AC_SHADOW=1/0 forces the mode on or off; the default is on for Linux and Wine.
+// TB_SHADOW=1/0 forces the mode on or off; the default is on for Linux and Wine.
 typedef struct { uint64_t lo, hi; } SRange;
 static PlatMutex shadow_lock = PLAT_MUTEX_INIT;   // after pool_lock; before gen_lock
 static PoolRec **stouch;                          // shadow_lock: pools resolved since the last sync
@@ -1178,10 +1178,10 @@ static void shadow_copy(PoolRec *r, uint64_t a, uint64_t b, int i) {
     s_copied += b - a;
 }
 
-// AC_SHADOW_SNAP (default 1; ab alternates with the AC_AB blocks): a pool's sync takes its written pages from the
+// TB_SHADOW_SNAP (default 1; ab alternates with the TB_AB blocks): a pool's sync takes its written pages from the
 // per-submission write-watch snapshots (snap_regions, shared with the texture checks and the VRAM mirror): each 2 MiB
 // region is queried at most once per guest submission (vk_texture_new_submit), however many pools share it and however
-// many parts of the submission sync them, and a shadow region left unwritten for AC_FREEZE_IDLE submissions becomes a
+// many parts of the submission sync them, and a shadow region left unwritten for TB_FREEZE_IDLE submissions becomes a
 // freeze candidate, so later queries skip it. The GPU then reads a pool as of the first part that syncs it, nearer the
 // submit call, the moment the game means (vk_usnap.c); a guest write after that snapshot keeps its OS bit and is copied
 // at the next submission's. 0 queries each pool at every sync, as before. After TotK Recomp's vk_memory.c
@@ -1194,7 +1194,7 @@ static void shadow_sync_pool(PoolRec *r) {
     uint64_t lo = r->import_lo, hi = r->import_hi;
     if (shadow_snap < 0) {
         shadow_snap = rt_knob("SHADOW_SNAP", "1");
-        rt_log("mem: shadow sync: %s (AC_SHADOW_SNAP)", shadow_snap == 2 ? "alternating with the AC_AB blocks"
+        rt_log("mem: shadow sync: %s (TB_SHADOW_SNAP)", shadow_snap == 2 ? "alternating with the TB_AB blocks"
                : shadow_snap ? "per-submission region snapshots" : "a query per pool at every part");
     }
     uint32_t epoch = RT_KNOB_ON(shadow_snap) ? vk_texture_epoch() : 0;
@@ -1359,7 +1359,7 @@ static void shadow_log(uint64_t frame) {
            s_held_bytes / 1048576.0, held_now, (unsigned long long)holds, (unsigned long long)fetched, qpc_ms(s_ticks),
            qpc_ms(s_qticks), (unsigned long long)s_seen, nspend,
            vk_need_on ? __atomic_load_n(&need_count, __ATOMIC_RELAXED) * 4096 / 1048576.0 : s_live_bytes / 1048576.0,
-           vk_need_on ? " (AC_WATCH_USED)" : "");
+           vk_need_on ? " (TB_WATCH_USED)" : "");
     s_syncs = s_queries = s_copied = s_untracked = s_wb_bytes = s_held_bytes = s_ticks = s_qticks = s_seen = 0;
     plat_mutex_unlock(&shadow_lock);
 }
@@ -1492,7 +1492,7 @@ static void dirty_frame(uint64_t frame) {
 // ---------------------------------------------------------------- VRAM mirror of buffer-bound pools
 // An imported pool keeps vertices, indices, constants
 // and storage buffers in system memory, so a discrete GPU reads them over PCIe on every draw (GTX 1050 Ti and RTX
-// 3090 Ti: about 110 ms of GPU time per frame in the field). In mirror mode (device class discrete, AC_MEMORY) an
+// 3090 Ti: about 110 ms of GPU time per frame in the field). In mirror mode (device class discrete, TB_MEMORY) an
 // imported pool gets a device-local buffer over its imported range the first time the replay uses it as a vertex,
 // index, uniform, storage or indirect buffer (vk_mem_use). From then on those bindings, and the buffer copies, fills
 // and uniform updates that touch the pool (vk_mem_pick), use the mirror at the same offsets. Guest memory stays what
@@ -1503,7 +1503,7 @@ static void dirty_frame(uint64_t frame) {
 //   buffer, which holds those bytes. A game pool is mostly textures and CPU data beside its buffers: over a save load
 //   and a fight at 1920x1080 the five mirrors spanned 1980 MiB of which 90 MiB was ever bound, and of the 17 MiB a
 //   frame of written pages only 0.8 MiB lay in bound chunks. A chunk no submission bound for MIRROR_AGE submissions
-//   leaves the mirror when the CPU writes it again. AC_MIRROR_CHUNKS=0 puts the whole pool in at the first use and
+//   leaves the mirror when the CPU writes it again. TB_MIRROR_CHUNKS=0 puts the whole pool in at the first use and
 //   keeps it, as before.
 // - CPU -> mirror: the first access of a submission to a mirror syncs it (mirror_sync): the 2 MiB write-watch
 //   snapshots of its regions for this epoch (snap_regions, shared with the texture checks: the OS bits keep one
@@ -1521,8 +1521,8 @@ static void dirty_frame(uint64_t frame) {
 //   inaccessible to the CPU (memory.c held ranges, mirror_hold); the first access, by the guest or the host, reads
 //   the range back from the mirror once (mirror_fetch) and the range is copied back at each submission again for
 //   LAZY_BACKOFF submissions, doubling with each further access. The partial pages at the range's ends, and every
-//   copy, fill and update, keep the copy at the end of the submission. AC_MIRROR_LAZY=0 copies everything back.
-// - AC_MEMORY=verify: every submission also copies up to VERIFY_BYTES of the mirrors' chunks, round robin, into host
+//   copy, fill and update, keep the copy at the end of the submission. TB_MIRROR_LAZY=0 copies everything back.
+// - TB_MEMORY=verify: every submission also copies up to VERIFY_BYTES of the mirrors' chunks, round robin, into host
 //   memory; at its fence the pages the CPU has not written since their sync are compared with guest memory.
 // A pool stays imported when its mirror would not fit the VRAM budget, its range is not write-watched, it overlaps
 // another pool or the allocation fails.
@@ -1537,10 +1537,10 @@ enum { MR_BUDGET, MR_UNTRACKED, MR_OVERLAP, MR_ALLOC, MR_N };
 int vk_mirror_on;
 static int mirror_verify;
 static int mirror_gap = 2;             // pre-snap: hot pools at most this many 2 MiB regions apart share one query
-static int mirror_chunks = 1;          // AC_MIRROR_CHUNKS: 0 keeps every chunk of a mirror in it from its first use
-static int mirror_lazy = 1;            // AC_MIRROR_LAZY: 0 copies every GPU write back at the end of its submission
+static int mirror_chunks = 1;          // TB_MIRROR_CHUNKS: 0 keeps every chunk of a mirror in it from its first use
+static int mirror_lazy = 1;            // TB_MIRROR_LAZY: 0 copies every GPU write back at the end of its submission
 static int lazy_all;                   // probes (vk_mem_lazy_all): fills and copies are left in the mirror too
-static uint64_t verify_bytes = VERIFY_BYTES;   // AC_VERIFY_MIB: what a submission copies out in verify mode
+static uint64_t verify_bytes = VERIFY_BYTES;   // TB_VERIFY_MIB: what a submission copies out in verify mode
 static PoolRec **mlist;                // pool_lock: mirrored pools by import_lo
 static int nm, mcap;
 static uint32_t msub;                  // replay: number of the submission being recorded
@@ -1574,51 +1574,51 @@ static volatile int64_t m_lazy_fetches, m_lazy_fetch_bytes, m_lazy_unheld, m_laz
 static volatile int64_t m_flush_calls, m_flush_bytes, v_pages, v_skipped, v_mismatch;
 
 static void mirror_mode(int discrete) {
-    const char *e = cfg_value("AC_MEMORY");
+    const char *e = cfg_value("TB_MEMORY");
     int mode = discrete ? 1 : 0;   // 0 import, 1 mirror, 2 verify
     const char *why = discrete ? "auto, discrete gpu" : "auto, uma";
     if (strcmp(e, "auto")) {
-        if (!strcmp(e, "import")) mode = 0, why = "AC_MEMORY=import";
-        else if (!strcmp(e, "mirror")) mode = 1, why = "AC_MEMORY=mirror";
-        else if (!strcmp(e, "verify")) mode = 2, why = "AC_MEMORY=verify";
-        else rt_log("mem: AC_MEMORY=%s is not import, mirror, verify or auto: auto", e);
+        if (!strcmp(e, "import")) mode = 0, why = "TB_MEMORY=import";
+        else if (!strcmp(e, "mirror")) mode = 1, why = "TB_MEMORY=mirror";
+        else if (!strcmp(e, "verify")) mode = 2, why = "TB_MEMORY=verify";
+        else rt_log("mem: TB_MEMORY=%s is not import, mirror, verify or auto: auto", e);
     }
     vk_mirror_on = mode > 0;
     mirror_verify = mode == 2;
-    const char *g = cfg_get("AC_MIRROR_GAP");
+    const char *g = cfg_get("TB_MIRROR_GAP");
     mirror_gap = g && *g ? atoi(g) : 2;
     if (mirror_gap < 0) mirror_gap = 0;
-    const char *mc = cfg_get("AC_MIRROR_CHUNKS");
+    const char *mc = cfg_get("TB_MIRROR_CHUNKS");
     mirror_chunks = !(mc && !strcmp(mc, "0"));
-    const char *ml = cfg_get("AC_MIRROR_LAZY");
+    const char *ml = cfg_get("TB_MIRROR_LAZY");
     mirror_lazy = !(ml && !strcmp(ml, "0"));
-    const char *vm = cfg_get("AC_VERIFY_MIB");
+    const char *vm = cfg_get("TB_VERIFY_MIB");
     if (vm && atoi(vm) > 0 && atoi(vm) <= 1024) verify_bytes = (uint64_t)atoi(vm) << 20;
     // Submissions a region stays unwritten before it is frozen. 60 rather than 300: in a fight 100 of the 257 MiB
     // queried a frame lay in regions idle for 30-299 submissions, and a thaw by a write costs about 60 us.
-    const char *fi = cfg_get("AC_FREEZE_IDLE");
+    const char *fi = cfg_get("TB_FREEZE_IDLE");
     freeze_idle = fi && *fi ? atoi(fi) : 60;
     if (freeze_idle < 0) freeze_idle = 0;
-    const char *sh = cfg_get("AC_SHADOW");
+    const char *sh = cfg_get("TB_SHADOW");
 #ifdef _WIN32
     shadow_on = sh && *sh ? strcmp(sh, "0") != 0 : plat_is_wine();
 #else
     shadow_on = !sh || !*sh || strcmp(sh, "0");
 #endif
     if (shadow_on) rt_log("mem: shadow storage: CPU-visible pools are host-visible copies of guest memory, not imports%s",
-                          sh && *sh ? " (AC_SHADOW)" : "");
+                          sh && *sh ? " (TB_SHADOW)" : "");
     if (shadow_on) mirror_lazy = 0;   // the shadow storage holds the same pages for itself (gpu_written)
-    const char *wu = cfg_get("AC_WATCH_USED");
+    const char *wu = cfg_get("TB_WATCH_USED");
     vk_need_on = shadow_on && !vk_mirror_on && !(wu && !strcmp(wu, "0"));
     if (shadow_on && !vk_mirror_on)
-        rt_log("mem: write watch: %s (AC_WATCH_USED)", vk_need_on ? "only the pages the GPU used as buffers or textures"
+        rt_log("mem: write watch: %s (TB_WATCH_USED)", vk_need_on ? "only the pages the GPU used as buffers or textures"
                                                                  : "every page of the pools");
     rt_log("mem: mode %s (%s): %s%s%s", mode == 2 ? "verify" : mode ? "mirror" : "import", why,
            mode ? "pools used as buffers get a device-local mirror" : "every CPU-visible pool is imported host memory",
            !mode ? "" : mirror_chunks ? ", filled by the 64 KiB chunks the replay binds"
-                                      : ", copied whole at the first use (AC_MIRROR_CHUNKS=0)",
+                                      : ", copied whole at the first use (TB_MIRROR_CHUNKS=0)",
            !mode ? "" : mirror_lazy ? "; large storage buffers the shaders write stay in it until the CPU touches them"
-                                    : "; every GPU write is copied back (AC_MIRROR_LAZY=0)");
+                                    : "; every GPU write is copied back (TB_MIRROR_LAZY=0)");
 }
 
 static void range_add(MRange **a, int *n, int *cap, PoolRec *r, uint64_t off, uint64_t size) {
@@ -2490,7 +2490,7 @@ int vk_mem_mirror_end(VkCommandBuffer cb, uint64_t fence) {
     return rec;
 }
 
-// One summary line: with AC_TRACE=perf every 60 frames, else at frames 600 and 1800.
+// One summary line: with TB_TRACE=perf every 60 frames, else at frames 600 and 1800.
 static void mirror_log(uint64_t frame) {
     static uint64_t last, ww_last;
     plat_mutex_lock(&gen_lock);
@@ -2542,7 +2542,7 @@ static void mirror_log(uint64_t frame) {
     vk_wrote_attrib_log();
 }
 
-// With AC_TRACE=perf every 600 frames: what holds device-local memory, to see what grows over a long session.
+// With TB_TRACE=perf every 600 frames: what holds device-local memory, to see what grows over a long session.
 // VMA's blocks and allocations on the device-local heaps, texture entries with their own memory, the VRAM mirrors and
 // the objects waiting for their last submission to retire.
 static void vram_log(uint64_t frame) {
@@ -2743,7 +2743,7 @@ static int stg_pool_tried;
 // one texture, up to 32 MiB of texels a chunk) live until their upload batch completes. In the default device-local
 // pool they took blocks between the texture images created in the same load and left them full of holes when they
 // went: in the deck profile, in play on a save, 110 MiB of free ranges in the texture images' blocks, 286 MiB once
-// AC_TEX_MIP_SKIP made those images smaller. Their own pool keeps that churn out of the images' blocks. VMA keeps one
+// TB_TEX_MIP_SKIP made those images smaller. Their own pool keeps that churn out of the images' blocks. VMA keeps one
 // empty block of a pool for the next use (VmaBlockVector::Free), which is the cost: one SCR_BLOCK. A larger scratch
 // goes to the default pool.
 #define SCR_BLOCK (32ull << 20)
@@ -2772,7 +2772,7 @@ VmaPool vk_scratch_pool(const VkBufferCreateInfo *bi) {
     return bi->size <= SCR_BLOCK ? scr_pool : NULL;
 }
 
-// AC_TRACE=perf, with the vram line (vram_log): where VMA's blocks hold memory no allocation uses. One line per memory
+// TB_TRACE=perf, with the vram line (vram_log): where VMA's blocks hold memory no allocation uses. One line per memory
 // type with blocks: its blocks and allocations, the free ranges between them and the largest one; then the staging
 // pool, whose blocks are kept even when empty (STG_MIN_BLOCKS). A dedicated allocation counts as a block of its own
 // size, so it adds no slack.

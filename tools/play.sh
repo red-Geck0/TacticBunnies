@@ -1,5 +1,5 @@
 #!/bin/sh
-# Plays a running game started with AC_INPUT_LIVE=build/live/in.txt AC_SHOTS=... AC_SHOTS_DIR=${SHOTS:-build/live/shots}:
+# Plays a running game started with TB_INPUT_LIVE=build/live/in.txt TB_SHOTS=... TB_SHOTS_DIR=${SHOTS:-build/live/shots}:
 #   tools/play.sh <seconds to wait> "<ticks from now> <button|LSTICK x y> [hold]" ...
 # appends the lines, waits, and prints the newest picture's path.
 cd "$(dirname "$0")/.." || exit 1

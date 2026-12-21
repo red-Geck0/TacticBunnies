@@ -3,7 +3,7 @@
 // One flat table per module covers its code range: slot (pc - base) >> 2 holds the host function for a guest
 // function start, as a 32-bit offset from an anchor address. The tables are built once by rt_dispatch_init and never
 // written again, so threads read them without locks, and each thread keeps the targets it called in a small cache of
-// its own in front of them (dispatch.c "target cache", AC_DISPATCH_CACHE=0 to leave it empty).
+// its own in front of them (dispatch.c "target cache", TB_DISPATCH_CACHE=0 to leave it empty).
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

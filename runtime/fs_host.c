@@ -26,7 +26,7 @@
 #include "platform/platform.h"
 #include "romfs_path.h"
 
-#define AC_APPLICATION_ID 0x01007300020fa000ull
+#define TB_APPLICATION_ID 0x01007300020fa000ull
 #define FILE_BASE 0x200000000ull
 #define DIR_BASE 0x300000000ull
 #define NFILES 1024
@@ -38,7 +38,7 @@ enum { M_FREE, M_SAVE, M_TEMP, M_CACHE, M_SAVE_RO };   // M_SAVE: the working co
 
 typedef struct { int kind; char name[32]; char root[1024]; } Mount;
 // h NULL = free; save: open for writing on the save mount; tag: the game's path of a file on a save-data mount (the
-// AC_TRACE=fs read and write lines name it), empty for other files
+// TB_TRACE=fs read and write lines name it), empty for other files
 typedef struct { PlatFile *h; int mode, save; char tag[40]; } File;
 typedef struct { char *name; int kind; uint64_t size; } Listed;
 typedef struct { Listed *e; int n, next, mode, used; } Dir;   // the directory's entries at open; used 0 = free
@@ -570,218 +570,6 @@ static uint32_t save_commit(void) {
     return commit_run();
 }
 
-// ---- save pages
-// With AC_SAVE_PAGES above 1 (save_pages.c) the game's slot files come in pages: the save holds the active page's
-// SlotData_0.dat .. SlotData_7.dat, <profile>/save-pages/<uid>/<page>/ every other page's. GameData.dat stays in the
-// save: the game shares it between its slots, and so between pages. A switch moves the active page's slot files to its
-// page folder and the new page's into the save while no save is mounted, being committed or changed
-// (fs_save_page_switch, under tx_lock, so no mount comes between); the game then sees the new page's files as its own.
-//
-//   <profile>/save-pages/<uid>/active-<n>   empty; names the active page (none: page 1)
-//   <profile>/save-pages/<uid>/switch-1     "<from> <to>": a switch moving the active page's files out
-//   <profile>/save-pages/<uid>/switch-2     "<from> <to>": a switch moving the new page's files in
-//
-// Every move is one durable rename, so a file is in exactly one place at any time, and no file is ever replaced: a
-// start after a crash in a switch finishes it from its journal (page_recover). Phase 2 begins once switch-2 exists.
-#define SLOT_FILES 8
-static char pages_root[1100];
-static int page_active = 1;
-static void ready(void);
-
-// The start-up read: the game reads GameData.dat, then SlotData_0.dat to SlotData_7.dat in that order, into its own
-// copy of every slot (save_pages.c). A slot file read outside such a sweep (a load) or written (a save, a new game)
-// means a game is in progress, whose saves go to the active page: no switch until the game reads every slot again.
-static volatile int32_t sweeping, in_game;
-static uint32_t sweep_next;   // the slot the sweep under way reads next
-static uint64_t sweep_ns;     // the sweep's last read
-
-static void slot_open_seen(const char *path, int write) {
-    const char *colon = path ? strchr(path, ':') : NULL;
-    if (!colon || colon[1] != '/') return;
-    const char *name = colon + 2;
-    if (!strcmp(name, "GameData.dat")) {
-        if (!write) sweeping = 1, sweep_next = 0, sweep_ns = plat_now_ns();
-        return;
-    }
-    int k = -1;
-    char tail[8] = "";
-    if (sscanf(name, "SlotData_%d%7s", &k, tail) != 2 || strcmp(tail, ".dat") || k < 0 || k >= SLOT_FILES) return;
-    if (!write && sweeping && (uint32_t)k == sweep_next) {
-        sweep_ns = plat_now_ns();
-        if (++sweep_next == SLOT_FILES) {
-            sweeping = 0;
-            if (in_game) rt_log("save pages: the game read every slot again; no game in progress");
-            in_game = 0;
-        }
-        return;
-    }
-    sweeping = 0;
-    if (!in_game)
-        rt_log("save pages: SlotData_%d.dat %s outside the start-up read: a game is in progress", k,
-               write ? "opened for writing" : "read");
-    in_game = 1;
-}
-
-// A sweep that stopped for over 2 s was a load of the slots it read.
-static int game_in_progress(void) {
-    if (sweeping && plat_now_ns() - sweep_ns > 2000000000ull) sweeping = 0, in_game = 1;
-    return in_game;
-}
-
-int fs_save_page(void) { return page_active; }
-int fs_save_page_in_game(void) { return game_in_progress(); }
-
-int fs_save_page_file(int page, int k, char *out, size_t cap) {
-    if (page < 1 || page > 999 || k < 0 || k >= SLOT_FILES || !out || !cap) return 0;
-    ready();
-    int n = page == page_active ? snprintf(out, cap, "%s/SlotData_%d.dat", save_root, k)
-                                : snprintf(out, cap, "%s/%d/SlotData_%d.dat", pages_root, page, k);
-    return n > 0 && (size_t)n < cap;
-}
-
-static void page_path(char *out, size_t cap, int page, const char *file) {
-    if (file) snprintf(out, cap, "%s/%d/%s", pages_root, page, file);
-    else snprintf(out, cap, "%s/%d", pages_root, page);
-}
-
-// A new file with text (empty for the active page's mark), durably: the journal and the mark are files that exist or
-// not, never rewritten, so no rename ever has to replace one.
-static int mark_create(const char *path, const char *text) {
-    int err = 0;
-    PlatFile *f = plat_fs_create(path, &err);
-    if (!f) return err == PLAT_FS_EXISTS ? 0 : -1;
-    size_t n = strlen(text);
-    int ok = (!n || plat_file_pwrite(f, text, (uint32_t)n, 0) == (int64_t)n) && plat_file_fsync(f);
-    plat_file_close(f);
-    return ok ? 0 : -1;
-}
-
-static int mark_read(const char *path, int *from, int *to) {
-    PlatFile *f = plat_fs_open(path, 0, NULL);
-    if (!f) return 0;
-    char b[32] = "";
-    int64_t n = plat_file_pread(f, b, sizeof b - 1, 0);
-    plat_file_close(f);
-    if (n > 0) b[n] = 0;
-    return n > 0 && sscanf(b, "%d %d", from, to) == 2 && *from >= 1 && *to >= 1;
-}
-
-// Phase 1: the save's slot files to page's folder. A copy already there is an older one of the same page's file.
-static int page_move_out(int page) {
-    char dir[1200], from[1300], to[1300];
-    page_path(dir, sizeof dir, page, NULL);
-    make_dirs(dir);
-    for (int k = 0; k < SLOT_FILES; k++) {
-        snprintf(from, sizeof from, "%s/SlotData_%d.dat", save_root, k);
-        if (!exists(from)) continue;
-        snprintf(to, sizeof to, "%s/SlotData_%d.dat", dir, k);
-        if (exists(to) && plat_fs_unlink(to)) return -1;
-        if (plat_fs_rename(from, to, 1)) {
-            rt_log("save pages: cannot move %s to %s", from, to);
-            return -1;
-        }
-    }
-    return 0;
-}
-
-// Phase 2: page's files into the save. A file of that name already in the save (none should be) is kept, and so is
-// the page's, which stays in its folder.
-static int page_move_in(int page) {
-    char dir[1200], from[1300], to[1300];
-    page_path(dir, sizeof dir, page, NULL);
-    for (int k = 0; k < SLOT_FILES; k++) {
-        snprintf(from, sizeof from, "%s/SlotData_%d.dat", dir, k);
-        if (!exists(from)) continue;
-        snprintf(to, sizeof to, "%s/SlotData_%d.dat", save_root, k);
-        if (exists(to)) {
-            rt_log("save pages: %s and %s both exist; the page's copy stays in its folder", from, to);
-            continue;
-        }
-        if (plat_fs_rename(from, to, 1)) {
-            rt_log("save pages: cannot move %s to %s", from, to);
-            return -1;
-        }
-    }
-    plat_fs_rmdir(dir);   // empty now unless a file stayed
-    return 0;
-}
-
-// Phase 2 on, then the active mark and the journal's end. The steps can run again after a crash in any of them.
-static int page_finish(int from, int to) {
-    char j1[1200], j2[1200], mark[1200], text[32];
-    snprintf(j1, sizeof j1, "%s/switch-1", pages_root);
-    snprintf(j2, sizeof j2, "%s/switch-2", pages_root);
-    snprintf(text, sizeof text, "%d %d\n", from, to);
-    if (mark_create(j2, text)) return -1;
-    plat_fs_unlink(j1);
-    if (page_move_in(to)) return -1;
-    snprintf(mark, sizeof mark, "%s/active-%d", pages_root, to);
-    if (mark_create(mark, "")) return -1;
-    snprintf(mark, sizeof mark, "%s/active-%d", pages_root, from);
-    if (from != to) plat_fs_unlink(mark);
-    plat_fs_unlink(j2);
-    page_active = to;
-    return 0;
-}
-
-static int page_swap(int from, int to) {
-    char j1[1200], text[32];
-    snprintf(j1, sizeof j1, "%s/switch-1", pages_root);
-    snprintf(text, sizeof text, "%d %d\n", from, to);
-    make_dirs(pages_root);
-    if (mark_create(j1, text) || page_move_out(from)) return -1;
-    return page_finish(from, to);
-}
-
-// At start, after save_recover: a switch a crash cut short is finished, then the active mark read.
-static void page_recover(void) {
-    char j1[1200], j2[1200];
-    int from = 0, to = 0;
-    snprintf(j1, sizeof j1, "%s/switch-1", pages_root);
-    snprintf(j2, sizeof j2, "%s/switch-2", pages_root);
-    if (mark_read(j2, &from, &to)) {
-        rt_log("save pages: finishing the switch from page %d to page %d a stop cut short (moving its files in)", from, to);
-        if (page_finish(from, to)) rt_log("save pages: the switch could not be finished; the save may lack slot files");
-    } else if (mark_read(j1, &from, &to)) {
-        rt_log("save pages: finishing the switch from page %d to page %d a stop cut short (moving files out)", from, to);
-        if (page_move_out(from) || page_finish(from, to))
-            rt_log("save pages: the switch could not be finished; the save may lack slot files");
-    }
-    Listing l = {0};
-    if (list_dir(pages_root, &l)) return;   // no pages folder: page 1
-    for (int i = 0; i < l.n; i++) {
-        int n = 0;
-        char tail[2];
-        if (sscanf(l.e[i].name, "active-%d%1s", &n, tail) == 1 && n >= 1) page_active = n;
-    }
-    listing_free(l.e, l.n);
-    rt_log("save pages: page %d is in the save (%s)", page_active, pages_root);
-}
-
-int fs_save_page_switch(int page, int (*check)(const char *dir), void (*refresh)(const char *dir)) {
-    return fs_save_page_switch_for(page, 0, check, refresh);
-}
-
-int fs_save_page_switch_for(int page, int load, int (*check)(const char *dir), void (*refresh)(const char *dir)) {
-    if (page < 1 || page > 999) return FS_PAGE_FAILED;
-    ready();
-    save_wait_commit();
-    plat_mutex_lock(&tx_lock);
-    int r = FS_PAGE_OK;
-    if (!load && game_in_progress()) r = FS_PAGE_IN_GAME;
-    else if (level_session || sweeping || save_mounts || *ready_root || fs_save_busy()) r = FS_PAGE_BUSY;
-    else if (page == page_active) r = FS_PAGE_OK;
-    else if (check && (r = check(save_root)) != FS_PAGE_OK) {
-    } else if (page_swap(page_active, page)) {
-        r = FS_PAGE_FAILED;
-    } else {
-        if (refresh) refresh(save_root);
-        rt_log("save pages: page %d is in the save now", page);
-    }
-    plat_mutex_unlock(&tx_lock);
-    return r;
-}
-
 // ---- storage roots
 // A start at a level (levels.h) keeps its saves under <profile>/levels, made anew from the player's save each time.
 static void level_storage(const uint64_t uid[2]) {
@@ -906,9 +694,6 @@ static void storage_init(void *param) {
     snprintf(old_root, sizeof old_root, "%s/old", tx_root);
     save_recover();   // before save_root is created: an absent save_root means a commit to complete
     make_dirs(save_root);
-    need(snprintf(pages_root, sizeof pages_root, "%s/save-pages/%016llx%016llx", profile, (unsigned long long)uid[1],
-                  (unsigned long long)uid[0]) < (int)sizeof pages_root, "save pages path");
-    page_recover();
     snprintf(p, sizeof p, "%s/temp", profile);
     remove_tree(p);
     make_dirs(p);
@@ -1037,7 +822,7 @@ static uint32_t mount_save(const char *name, const uint64_t *uid) {
 
 static uint8_t save_exists(uint64_t application, const uint64_t *uid) {
     ready();
-    return application == AC_APPLICATION_ID && my_uid(uid);
+    return application == TB_APPLICATION_ID && my_uid(uid);
 }
 
 // Other titles' save data (data-link bonuses) is not present on this host.
@@ -1181,7 +966,6 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     int kind = M_FREE;
     uint32_t r = host_path_kind(path, p, sizeof p, &kind);
     if (r) return r;
-    if (kind == M_SAVE) slot_open_seen(path, (mode & FS_OPEN_WRITE) != 0);   // a missing slot file counts too
     if (plat_fs_kind(p) != PLAT_FS_FILE) return FS_R_PATH_NOT_FOUND;
     if (kind == M_SAVE_RO && (mode & FS_OPEN_WRITE)) return FS_R_UNSUPPORTED_OPEN;
     int save_writer = kind == M_SAVE && (mode & FS_OPEN_WRITE);
@@ -1206,7 +990,7 @@ static uint32_t open_file(uint64_t *out, const char *path, int mode) {
     rt_fatal("fs: host file handle table full (%d)", NFILES);
 }
 
-// AC_TRACE=fs: one line per read and write of a file on a save-data mount, with the guest buffer, so that the log
+// TB_TRACE=fs: one line per read and write of a file on a save-data mount, with the guest buffer, so that the log
 // tells which bytes of the save the game reads into which of its buffers, and when.
 static void save_rw_trace(const char *what, uint64_t h, int64_t off, const void *buf, uint64_t size, uint64_t done) {
     if (!(rt_trace & RT_TRACE_FS) || h < FILE_BASE || h >= FILE_BASE + NFILES || !files[h - FILE_BASE].tag[0]) return;
@@ -1445,7 +1229,7 @@ static void close_directory(uint64_t h) {
 // and ApplicationId are 8-byte structs passed in one register; Uid, ReadOption and WriteOption by reference.
 #define I32(i) ((int32_t)arg_x(c, i))
 #define I64(i) ((int64_t)arg_x(c, i))
-// AC_TRACE=fs: the guest's call stack of an open on a save-data mount (the return addresses of the frame pointer
+// TB_TRACE=fs: the guest's call stack of an open on a save-data mount (the return addresses of the frame pointer
 // chain, innermost first), which names the game's save code. Frames lie above sp on the guest stack; the walk stops at
 // the first frame that does not.
 static void guest_stack(const Cpu *c, char *out, size_t cap) {
@@ -1469,7 +1253,7 @@ static void save_open_trace(const Cpu *c, const char *path, uint32_t r) {
     rt_log("fs save open %s -> %#x; %s", path, r, stack);
 }
 
-// AC_TRACE=fs: the caller of a mount, unmount or commit, which names the game's code that asks for the save.
+// TB_TRACE=fs: the caller of a mount, unmount or commit, which names the game's code that asks for the save.
 static void save_call_trace(const Cpu *c, const char *what, const char *name) {
     if (!(rt_trace & RT_TRACE_FS)) return;
     char stack[300];
@@ -1837,7 +1621,7 @@ static uint64_t probe_romfs(void) {
     CHECK(write_open == FS_R_UNSUPPORTED_OPEN && write_existing == FS_R_UNSUPPORTED_OPEN,
           "write open -> %#x/%#x, expected 0x6402", write_open, write_existing);
 
-    // Overlays (AC_ROMFS_PATCHES, AC_ROMFS_MODS): served in place of the original, added files and their folders
+    // Overlays (TB_ROMFS_PATCHES, TB_ROMFS_MODS): served in place of the original, added files and their folders
     // exist, bytes equal the overlay file.
     size_t nov = romfs_overlay_count(), ovok = 0;
     for (size_t k = 0; k < nov; k++) {
@@ -2052,7 +1836,7 @@ static void probe_save_tx(const uint64_t *uid) {
     committed = pending;
 
     // the read-only mount shows the committed save and refuses changes
-    CHECK(tx_write(a, 99) && RES(S_MOUNT_SAVE_RO, U("ro"), AC_APPLICATION_ID, U(uid)) == 0 &&
+    CHECK(tx_write(a, 99) && RES(S_MOUNT_SAVE_RO, U("ro"), TB_APPLICATION_ID, U(uid)) == 0 &&
           tx_read("ro:/tx_a.sav") == committed && RES(S_OPEN_FILE, U(&h), U("ro:/tx_a.sav"), FS_OPEN_WRITE) ==
           FS_R_UNSUPPORTED_OPEN && RES(S_CREATE_FILE, U("ro:/x"), 0) == FS_R_UNSUPPORTED_OPEN &&
           RES(S_RENAME_FILE, U("save:/tx_a.sav"), U("ro:/y")) == FS_R_INVALID_PATH, "MountSaveDataReadOnly");
@@ -2098,9 +1882,9 @@ static void probe_storage(void) {
     CHECK(RES(S_MOUNT_SAVE, U("save"), U(other)) == FS_R_TARGET_NOT_FOUND, "MountSaveData for another user");
     CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == 0, "MountSaveData");
     CHECK(RES(S_MOUNT_SAVE, U("save"), U(uid)) == FS_R_ALREADY_EXISTS, "MountSaveData twice");
-    CHECK((CALL(S_SAVE_EXISTS, AC_APPLICATION_ID, U(uid)) & 0xff) == 1 &&
-          (CALL(S_SAVE_EXISTS, AC_APPLICATION_ID + 0x1000, U(uid)) & 0xff) == 0, "IsSaveDataExisting");
-    CHECK(RES(S_MOUNT_SAVE_RO, U("other"), AC_APPLICATION_ID + 0x1000, U(uid)) == FS_R_TARGET_NOT_FOUND,
+    CHECK((CALL(S_SAVE_EXISTS, TB_APPLICATION_ID, U(uid)) & 0xff) == 1 &&
+          (CALL(S_SAVE_EXISTS, TB_APPLICATION_ID + 0x1000, U(uid)) & 0xff) == 0, "IsSaveDataExisting");
+    CHECK(RES(S_MOUNT_SAVE_RO, U("other"), TB_APPLICATION_ID + 0x1000, U(uid)) == FS_R_TARGET_NOT_FOUND,
           "MountSaveDataReadOnly of another title");
     CHECK(!fs_save_busy(), "idle at start");
 

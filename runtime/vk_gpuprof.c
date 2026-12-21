@@ -1,4 +1,4 @@
-// AC_GPU_PASSES=<frames>: GPU time of every render pass, dispatch and copy the replay records, summed over that many
+// TB_GPU_PASSES=<frames>: GPU time of every render pass, dispatch and copy the replay records, summed over that many
 // presented frames and logged as a table, most expensive first. Each marker is a reset and a BOTTOM_OF_PIPE timestamp
 // written outside render passes: at the start of a command buffer (vk_exec.c vk_exec_record and maybe_split), before
 // vkCmdBeginRendering (the barriers, contact shadows and DLAA work recorded since the previous marker: "pre"), after
@@ -62,7 +62,7 @@ static uint64_t total_ns, frames_seen, last_frame, dropped;
 
 int vk_gpuprof_on(void) {
     if (G.on < 0) {
-        const char *e = cfg_get("AC_GPU_PASSES");   // diagnostic: no settings row, unset is off
+        const char *e = cfg_get("TB_GPU_PASSES");   // diagnostic: no settings row, unset is off
         int n = e && *e ? atoi(e) : 0;
         G.on = n > 0 ? n : 0;
         if (G.on) {
@@ -75,7 +75,7 @@ int vk_gpuprof_on(void) {
             } else {
                 G.period = c->props.limits.timestampPeriod;
                 G.mask = ~0ull;
-                rt_log("gpu passes: GPU time per pass, logged every %d frames (AC_GPU_PASSES)", G.on);
+                rt_log("gpu passes: GPU time per pass, logged every %d frames (TB_GPU_PASSES)", G.on);
             }
         }
     }

@@ -1,5 +1,5 @@
 // AMD FSR 4 (vk_fsr4.c): AMD FSR Upscaling 4 (the ML upscaler) as the scene's temporal upscaler, at its own size (Native
-// AA) or from a smaller scene, behind AC_UPSCALING=fsr4 (tacticbunnies.ini upscaling = fsr4). vk_dlaa.c finds the scene,
+// AA) or from a smaller scene, behind TB_UPSCALING=fsr4 (tacticbunnies.ini upscaling = fsr4). vk_dlaa.c finds the scene,
 // jitters it, makes its motion vectors and calls vk_fsr4_evaluate where the upscaler runs; this file only talks to AMD's
 // FSR API (ffxCreateContext / ffxDispatch), loaded at run time from beside the executable: amd_fidelityfx_loader_vk.dll
 // with amd_fidelityfx_upscaler_vk.dll next to it (AMD's signed DLLs of the FSR SDK 2.4.0, FSR 4.1.2), on Windows

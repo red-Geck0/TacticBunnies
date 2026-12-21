@@ -1,5 +1,5 @@
 // AMD FSR 3 (vk_fsr3.c): AMD FidelityFX Super Resolution 3.1.4 as the scene's temporal upscaler, at its own size
-// (Native AA) or from a smaller scene, behind AC_UPSCALING=fsr3 (tacticbunnies.ini upscaling = fsr3). vk_dlaa.c finds the
+// (Native AA) or from a smaller scene, behind TB_UPSCALING=fsr3 (tacticbunnies.ini upscaling = fsr3). vk_dlaa.c finds the
 // scene, jitters it, makes its motion vectors and calls vk_fsr3_evaluate where the upscaler runs. Unlike DLSS and XeSS
 // there is no library: AMD's passes are compiled into the exe (tools/ffx_sdk.py), so it runs on any GPU and OS the port
 // does.

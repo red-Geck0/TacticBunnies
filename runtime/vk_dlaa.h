@@ -1,5 +1,5 @@
-// The scene's temporal upscaler (vk_dlaa.c), chosen by AC_UPSCALING (tacticbunnies.ini upscaling = off, auto, dlss, xess or
-// fsr3) in the mode AC_UPSCALING_QUALITY sized the scene for at start: NVIDIA DLSS / DLAA, Intel XeSS (vk_xess.c) or AMD
+// The scene's temporal upscaler (vk_dlaa.c), chosen by TB_UPSCALING (tacticbunnies.ini upscaling = off, auto, dlss, xess or
+// fsr3) in the mode TB_UPSCALING_QUALITY sized the scene for at start: NVIDIA DLSS / DLAA, Intel XeSS (vk_xess.c) or AMD
 // FSR 3 (vk_fsr3.c), at the scene's own size or from a smaller scene, in place of the game's SMAA.
 #pragma once
 #include "vk.h"
@@ -34,7 +34,7 @@ const char *vk_dlaa_upscaler_name(void);    // the upscaler that runs or would a
 int vk_dlaa_upscaler_ok(void);
 // boot.c, the sizes settled and before the game runs: the chosen upscaler's set-up that would otherwise stall the
 // first frame with a 3D scene (FSR 4's context, XeSS's context and kernels, for the game's sizes; DLSS's feature
-// only with AC_UPSCALER_PREWARM=2 or 3, untested).
+// only with TB_UPSCALER_PREWARM=2 or 3, untested).
 void vk_dlaa_warm(void);
 extern VkImage vk_dlaa_swap_pic;            // the image behind vk_dlaa_swap_view (vk_exec.h): vk_hdr.c's scene
 

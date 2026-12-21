@@ -1,5 +1,5 @@
 // XeSS: Intel XeSS Super Resolution (XeSS-SR 2.0, the library of SDK 3.0.2) as the scene's temporal upscaler, behind
-// AC_UPSCALING=xess (tacticbunnies.ini upscaling = xess): at the scene's own size (its Native AA quality setting) or from a
+// TB_UPSCALING=xess (tacticbunnies.ini upscaling = xess): at the scene's own size (its Native AA quality setting) or from a
 // smaller scene to the game resolution (the quality setting whose input range holds the scene, init_size).
 // libxess.dll (from Intel's XeSS SDK, shipped beside tacticbunnies.exe by the release; Intel Simplified Software License) is loaded at run time
 // from the folder of the exe. No Intel header
@@ -329,10 +329,10 @@ static int context(uint32_t flags) {
         if (X.warming) X.destroy(X.ctx), X.ctx = NULL;   // made and built again at the first evaluation
         return fail("pipeline build", r);
     }
-    // Signs of the jitter and of the motion vectors (AC_XESS_JITTER_SCALE, AC_XESS_MV_SCALE: test knobs, "1" or "-1").
+    // Signs of the jitter and of the motion vectors (TB_XESS_JITTER_SCALE, TB_XESS_MV_SCALE: test knobs, "1" or "-1").
     // The defaults follow XeSS's documented conventions, which are DLSS's: the jitter is the shift of the picture in
     // pixels, the vectors point from this frame's pixel to its position in the last frame.
-    const char *je = cfg_get("AC_XESS_JITTER_SCALE"), *me = cfg_get("AC_XESS_MV_SCALE");
+    const char *je = cfg_get("TB_XESS_JITTER_SCALE"), *me = cfg_get("TB_XESS_MV_SCALE");
     float js = je && *je ? (float)atof(je) : 1.0f, ms = me && *me ? (float)atof(me) : 1.0f;
     if (X.jitter_scale && js != 1.0f) X.jitter_scale(X.ctx, js, js);
     if (X.velocity_scale && ms != 1.0f) X.velocity_scale(X.ctx, ms, ms);
@@ -459,7 +459,7 @@ int vk_xess_evaluate(VkCommandBuffer cb, const XessFrame *f) {
 }
 
 // While the game starts (vk_dlaa.c vk_dlaa_warm: on the pre-warm thread below, or on the main thread before the replay
-// runs with AC_UPSCALER_PREWARM=2 or 3): the context, its kernels and the initialisation for the run's sizes and colour
+// runs with TB_UPSCALER_PREWARM=2 or 3): the context, its kernels and the initialisation for the run's sizes and colour
 // kind, which the first evaluation then finds made; with cb, also a throw-away evaluation of f recorded into it. A
 // failure is logged and leaves all of it to the first evaluation.
 int vk_xess_warm(uint32_t w, uint32_t h, uint32_t ow, uint32_t oh, int ldr, VkCommandBuffer cb, const XessFrame *f) {
@@ -534,7 +534,7 @@ static double half_to_double(uint16_t h) {
 }
 
 int probe_xess(void) {
-    cfg_set("AC_UPSCALING", "xess");
+    cfg_set("TB_UPSCALING", "xess");
     if (!vk_init()) {
         printf("probe-xess: FAILED (no Vulkan device)\n");
         return 1;

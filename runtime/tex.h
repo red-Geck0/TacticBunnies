@@ -63,15 +63,15 @@ typedef struct TexVkFormat {
     uint8_t astc_bw, astc_bh;     // nonzero: ASTC decoded into vk (RGBA8, same colour space) by vk_astc.c or tex_astc.c;
                                   // zero for native ASTC (vk == ideal, raw blocks as for BC)
     uint8_t astc_srgb;
-    uint8_t astc_bc;              // 1: ASTC decoded then encoded to BC3 (AC_ASTC_BC); 2: to BC1, chosen per
-                                  // texture by the alpha scan when AC_ASTC_BC=bc1 (vk_astc.c, vk_texture.c)
+    uint8_t astc_bc;              // 1: ASTC decoded then encoded to BC3 (TB_ASTC_BC); 2: to BC1, chosen per
+                                  // texture by the alpha scan when TB_ASTC_BC=bc1 (vk_astc.c, vk_texture.c)
     uint8_t depth, stencil;       // aspect flags of depth / stencil formats
     const char *note;             // why a fallback or an expansion was chosen; NULL when the mapping is direct
     const char *reason;           // unmapped formats only: why there is no Vulkan format
 } TexVkFormat;
 
 // 1 when nvn_format (an NVNformat value) has a Vulkan mapping, 0 otherwise (out->reason says why). The mapping is
-// fixed per device: ASTC decodes to RGBA8 unless vk_astc_native (AC_ASTC) takes the format as it is, D24S8 is
+// fixed per device: ASTC decodes to RGBA8 unless vk_astc_native (TB_ASTC) takes the format as it is, D24S8 is
 // D32S8, DEPTH24 is D32. Whether the GPU reports the features is a separate question (tex_vk_format_supported).
 int tex_vk_format(int nvn_format, TexVkFormat *out);
 // 1 when vk_ctx()->phys reports every bit of f->need for f->vk in optimal tiling. Needs vk_init().

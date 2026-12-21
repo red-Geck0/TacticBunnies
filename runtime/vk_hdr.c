@@ -1,7 +1,7 @@
-// HDR output (AC_HDR=1): an HDR10 swapchain (Rec. 2020 primaries, PQ) and a game picture with highlights above the
-// SDR white. Settings: AC_HDR (read at start), AC_HDR_PEAK_NITS (the display's peak), AC_HDR_GAME_NITS (the
-// picture's white, "paper white"), AC_HDR_UI_NITS (the HUD's and this menu's white) and AC_HDR_HUE (the highlights'
-// hue correction), the last four read when the settings change. With AC_HDR=0 nothing here runs and the present is what it was.
+// HDR output (TB_HDR=1): an HDR10 swapchain (Rec. 2020 primaries, PQ) and a game picture with highlights above the
+// SDR white. Settings: TB_HDR (read at start), TB_HDR_PEAK_NITS (the display's peak), TB_HDR_GAME_NITS (the
+// picture's white, "paper white"), TB_HDR_UI_NITS (the HUD's and this menu's white) and TB_HDR_HUE (the highlights'
+// hue correction), the last four read when the settings change. With TB_HDR=0 nothing here runs and the present is what it was.
 //
 // Snowdrop tonemaps its scene into an 8-bit target, anti-aliases and outlines that, scales and grades it into the 8-bit
 // window texture it presents, and the HUD and menus draw into the window texture afterwards. So:
@@ -38,7 +38,7 @@
 static int g_wanted = -1;
 
 int vk_hdr_wanted(void) {
-    if (g_wanted < 0) g_wanted = cfg_bool("AC_HDR");
+    if (g_wanted < 0) g_wanted = cfg_bool("TB_HDR");
     return g_wanted;
 }
 
@@ -46,7 +46,7 @@ void vk_hdr_off(void) { g_wanted = 0; }
 
 // The three nits, read again when the settings change. The replay (every draw's support buffer) and the present
 // thread read them: an update fills the snapshot not in use and then publishes it.
-typedef struct { float peak, game, ui, hue; } Nits;   // hue: AC_HDR_HUE as 0..1
+typedef struct { float peak, game, ui, hue; } Nits;   // hue: TB_HDR_HUE as 0..1
 static struct { unsigned seen; int cur; Nits snap[2]; PlatMutex lock; } N = {.seen = ~0u, .lock = PLAT_MUTEX_INIT};
 
 static Nits nits(void) {
@@ -55,10 +55,10 @@ static Nits nits(void) {
         plat_mutex_lock(&N.lock);
         if (N.seen != v) {
             Nits *n = &N.snap[!N.cur];
-            n->peak = fmaxf((float)cfg_double("AC_HDR_PEAK_NITS"), 80.0f);
-            n->game = fmaxf((float)cfg_double("AC_HDR_GAME_NITS"), 80.0f);
-            n->ui = fmaxf((float)cfg_double("AC_HDR_UI_NITS"), 80.0f);
-            n->hue = fminf(fmaxf((float)cfg_double("AC_HDR_HUE"), 0.0f), 100.0f) / 100.0f;
+            n->peak = fmaxf((float)cfg_double("TB_HDR_PEAK_NITS"), 80.0f);
+            n->game = fmaxf((float)cfg_double("TB_HDR_GAME_NITS"), 80.0f);
+            n->ui = fmaxf((float)cfg_double("TB_HDR_UI_NITS"), 80.0f);
+            n->hue = fminf(fmaxf((float)cfg_double("TB_HDR_HUE"), 0.0f), 100.0f) / 100.0f;
             __atomic_store_n(&N.cur, !N.cur, __ATOMIC_RELEASE);
             __atomic_store_n(&N.seen, v, __ATOMIC_RELEASE);
         }
@@ -75,7 +75,7 @@ float vk_hdr_ratio(float *hue) {
 
 // ---- 2. the picture the window texture is copied from
 
-int vk_hdr_track;                 // vk_exec_draw.c calls vk_hdr_draw: set at the first present with AC_HDR=1
+int vk_hdr_track;                 // vk_exec_draw.c calls vk_hdr_draw: set at the first present with TB_HDR=1
 static volatile int32_t g_active;   // the swapchain is HDR10 (gfx_present.c vk_hdr_set_active)
 static PlatMutex rec_lock = PLAT_MUTEX_INIT;
 // per presented window image: the scene a draw into it sampled since its last present (fresh), and that scene's format
@@ -231,7 +231,7 @@ void vk_hdr_image_gone(VkImage image) {   // a texture image went away: forget i
 
 // ---- swapchain
 
-// With AC_HDR=1, the HDR10 format among the surface's (10-bit UNORM, ST 2084): 1 with *out set, else 0 and the
+// With TB_HDR=1, the HDR10 format among the surface's (10-bit UNORM, ST 2084): 1 with *out set, else 0 and the
 // reason logged once.
 int vk_hdr_surface_format(const VkSurfaceFormatKHR *f, uint32_t n, VkSurfaceFormatKHR *out) {
     if (!vk_hdr_wanted()) return 0;

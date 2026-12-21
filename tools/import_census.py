@@ -1,6 +1,6 @@
-"""Import census for the Astral Chain port: which imports of main need host overrides.
+"""Import census: which imports of main need host overrides.
 
-Loads the extracted ExeFS modules of 1.0.1 (main and sdk, what runtime/loader.c loads) with recomp/nso.py, parses the
+Loads the extracted ExeFS modules (main and sdk, what runtime/loader.c loads) with recomp/nso.py, parses the
 HOST_OVERRIDE / HOST_OBSERVER names out of runtime/*.c (string literals, or macros defined to one), and reports with
 the loader's rules:
 
@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / 'recomp'))
 
 from nso import Nso, R_AARCH64_JUMP_SLOT, R_AARCH64_RELATIVE   # noqa: E402
 
-EXEFS = ROOT / 'build' / 'extracted' / 'v101' / 'exefs'
+EXEFS = ROOT / 'targets' / 'exefs'
 MODULES = ('main', 'sdk')
 STB_WEAK = 2
 STRING = r'"(?:[^"\\\n]|\\.)*"'
@@ -69,7 +69,7 @@ def namespace(name):
 def main():
     missing = [m for m in MODULES if not (EXEFS / m).is_file()]
     if missing:
-        sys.exit(f'import_census: no {", ".join(missing)} in {EXEFS}: run tools/extract.py first')
+        sys.exit(f'import_census: no {", ".join(missing)} in {EXEFS}: extract the game first (tools/nxextract)')
     modules = {m: Nso(EXEFS / m) for m in MODULES}
     overrides = host_names('OVERRIDE')
     observers = host_names('OBSERVER')

@@ -38,7 +38,7 @@ static const RtModule *g_mods[MAX_MODULES];   // sorted by base
 static struct { const uint32_t *slot; uint64_t base, slots, bytes; } g_t[MAX_MODULES];   // per-module tables, g_mods order
 static int g_nmods;
 static bool g_ready;
-static bool dc_off;   // AC_DISPATCH_CACHE=0, read by rt_dispatch_init: the threads' target caches stay empty
+static bool dc_off;   // TB_DISPATCH_CACHE=0, read by rt_dispatch_init: the threads' target caches stay empty
 static uint64_t g_table_bytes, g_functions, g_lo, g_hi, g_slots;
 
 static struct { uint64_t addr; GuestFn fn; } g_host[HOST_CAP];
@@ -170,7 +170,7 @@ void rt_dispatch_init(const RtModule *mods, int count) {
         g_slots += slots;
         g_functions += m->count;
     }
-    const char *dce = cfg_get("AC_DISPATCH_CACHE");
+    const char *dce = cfg_get("TB_DISPATCH_CACHE");
     dc_off = dce && !strcmp(dce, "0");
     __atomic_store_n(&g_ready, true, __ATOMIC_RELEASE);
 }
@@ -200,10 +200,10 @@ GuestFn rt_dispatch_lookup(uint64_t pc) {
 // tables and the host registry never change once sealed, so an entry never goes stale and nothing invalidates the
 // caches. An empty entry must match no address: the key 0 belongs to entry 0 (the address 0, a call through a null
 // pointer, which must reach dispatch_fail), so entry 0 starts with a key of another entry and the others with 0.
-// AC_DISPATCH_CACHE=0 fills no entry: every call takes the tables, as before.
+// TB_DISPATCH_CACHE=0 fills no entry: every call takes the tables, as before.
 // On Windows the cache is in the thread's native TLS block (the .tls section, no emulated TLS): rt_dispatch loads
 // _tls_index and the block's address before the entry, three loads more than on Linux, and still keeps no stack frame
-// (clang 23.1.4 of MSYS2 UCRT64). Measured there with the sampling profiler (AC_PROFILE, 45 s of the world clock
+// (clang 23.1.4 of MSYS2 UCRT64). Measured there with the sampling profiler (TB_PROFILE, 45 s of the world clock
 // standing in the first save's scene at 60 fps, a Core Ultra 9 285H, two runs each way, interleaved): rt_dispatch and
 // dispatch_miss together take 2.1 and 2.2% of the samples inside the executable with the cache (361 and 375 of
 // 17 000), 3.5% both times without it (592 and 599 of 17 200). The frame time does not show it in that scene: the game

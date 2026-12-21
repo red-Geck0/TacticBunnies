@@ -1,9 +1,9 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: astral-chain-pc-recomp\n"
+"Project-Id-Version: tacticbunnies\n"
 "Language: pt-BR\n"
 "Content-Type: text/plain; charset=UTF-8\n"
-"X-Astral-Language-Name: Português (Brasil)\n"
+"X-Language-Name: Português (Brasil)\n"
 
 msgctxt "UI_SWKBD_TITLE"
 msgid "Text entry"
@@ -470,16 +470,16 @@ msgid "Upscaler"
 msgstr "Upscaler"
 
 #, fuzzy
-#| msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and nvngx_dlss.dll next to astralchain.exe, Intel XeSS a recent GPU and libxess.dll next to astralchain.exe; AMD FSR 3 runs on any GPU, AMD FSR 4 on a Radeon RX 6000 or newer. Automatic takes DLSS where it can run and FSR 3 elsewhere. DLSS, XeSS and FSR 4 chosen here take effect after a restart. The HUD is not touched."
+#| msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and nvngx_dlss.dll next to tacticbunnies.exe, Intel XeSS a recent GPU and libxess.dll next to tacticbunnies.exe; AMD FSR 3 runs on any GPU, AMD FSR 4 on a Radeon RX 6000 or newer. Automatic takes DLSS where it can run and FSR 3 elsewhere. DLSS, XeSS and FSR 4 chosen here take effect after a restart. The HUD is not touched."
 msgctxt "UI_MENU_UPSCALING_DESC"
 msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and nvngx_dlss.dll next to tacticbunnies.exe, Intel XeSS a recent GPU and libxess.dll next to tacticbunnies.exe; AMD FSR 3 runs on any GPU. Automatic takes DLSS where it can run and FSR 3 elsewhere. The HUD is not touched."
-msgstr "Um upscaler temporal no lugar do antisserrilhado do jogo: bordas mais suaves e menos cintilação e, com um modo abaixo de Nativo, mais quadros por segundo. NVIDIA DLSS precisa de uma placa NVIDIA RTX e do nvngx_dlss.dll ao lado do astralchain.exe, Intel XeSS de uma placa recente e do libxess.dll ao lado do astralchain.exe; AMD FSR 3 roda em qualquer placa, AMD FSR 4 em uma Radeon RX 6000 ou mais recente. Automático usa o DLSS onde ele pode rodar e o FSR 3 nos outros casos. DLSS, XeSS e FSR 4 escolhidos aqui valem após reiniciar. O HUD não é afetado."
+msgstr "Um upscaler temporal no lugar do antisserrilhado do jogo: bordas mais suaves e menos cintilação e, com um modo abaixo de Nativo, mais quadros por segundo. NVIDIA DLSS precisa de uma placa NVIDIA RTX e do nvngx_dlss.dll ao lado do tacticbunnies.exe, Intel XeSS de uma placa recente e do libxess.dll ao lado do tacticbunnies.exe; AMD FSR 3 roda em qualquer placa, AMD FSR 4 em uma Radeon RX 6000 ou mais recente. Automático usa o DLSS onde ele pode rodar e o FSR 3 nos outros casos. DLSS, XeSS e FSR 4 escolhidos aqui valem após reiniciar. O HUD não é afetado."
 
 #, fuzzy
-#| msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and libnvidia-ngx-dlss.so next to astralchain, AMD FSR 3 runs on any GPU, AMD FSR 4 on a Radeon RX 6000 or newer; Automatic takes DLSS where it can run and FSR 3 elsewhere (Intel XeSS is Windows only). DLSS and FSR 4 chosen here take effect after a restart. The HUD is not touched."
+#| msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and libnvidia-ngx-dlss.so next to tacticbunnies, AMD FSR 3 runs on any GPU, AMD FSR 4 on a Radeon RX 6000 or newer; Automatic takes DLSS where it can run and FSR 3 elsewhere (Intel XeSS is Windows only). DLSS and FSR 4 chosen here take effect after a restart. The HUD is not touched."
 msgctxt "UI_MENU_UPSCALING_DESC_OTHER"
 msgid "A temporal upscaler in place of the game's anti-aliasing: smoother edges and less shimmer, and with a mode below Native more frames per second. NVIDIA DLSS needs an NVIDIA RTX GPU and libnvidia-ngx-dlss.so next to tacticbunnies; AMD FSR 3 runs on any GPU. The HUD is not touched."
-msgstr "Um upscaler temporal no lugar do antisserrilhado do jogo: bordas mais suaves e menos cintilação e, com um modo abaixo de Nativo, mais quadros por segundo. NVIDIA DLSS precisa de uma placa NVIDIA RTX e do libnvidia-ngx-dlss.so ao lado do astralchain, AMD FSR 3 roda em qualquer placa, AMD FSR 4 em uma Radeon RX 6000 ou mais recente; Automático usa o DLSS onde ele pode rodar e o FSR 3 nos outros casos (Intel XeSS é somente no Windows). DLSS e FSR 4 escolhidos aqui valem após reiniciar. O HUD não é afetado."
+msgstr "Um upscaler temporal no lugar do antisserrilhado do jogo: bordas mais suaves e menos cintilação e, com um modo abaixo de Nativo, mais quadros por segundo. NVIDIA DLSS precisa de uma placa NVIDIA RTX e do libnvidia-ngx-dlss.so ao lado do tacticbunnies, AMD FSR 3 roda em qualquer placa, AMD FSR 4 em uma Radeon RX 6000 ou mais recente; Automático usa o DLSS onde ele pode rodar e o FSR 3 nos outros casos (Intel XeSS é somente no Windows). DLSS e FSR 4 escolhidos aqui valem após reiniciar. O HUD não é afetado."
 
 msgctxt "UI_MENU_UPSCALING_OFF"
 msgid "Off"
@@ -724,36 +724,6 @@ msgstr "Abrir pasta de mods"
 msgctxt "UI_MENU_MODS_OPEN_DESC"
 msgid "Shows the folder the game loads mods from. It is created if it is missing."
 msgstr "Mostra a pasta de onde o jogo carrega os mods. Ela é criada se não existir."
-
-msgctxt "UI_MENU_DLC_GROUP"
-msgid "Downloadable content"
-msgstr "Conteúdo adicional"
-
-msgctxt "UI_MENU_DLC"
-msgid "Load DLC"
-msgstr "Carregar DLC"
-
-#, fuzzy
-#| msgid "Loads the DLCs of the dlc folder next to astralchain.exe: trainings, texts and tutorial windows written by players as XML. They are built into the game's archives from your own game files at start and kept in your profile. Off: the game runs exactly as it is."
-msgctxt "UI_MENU_DLC_DESC"
-msgid "Loads the DLCs of the dlc folder next to tacticbunnies.exe: trainings, texts and tutorial windows written by players as XML. They are built into the game's archives from your own game files at start and kept in your profile. Off: the game runs exactly as it is."
-msgstr "Carrega os DLCs da pasta dlc ao lado do astralchain.exe: treinos, textos e janelas de tutorial escritos por jogadores em XML. Eles são montados nos arquivos do jogo a partir dos seus próprios arquivos do jogo ao iniciar e guardados no seu perfil. Desligado: o jogo funciona exatamente como é."
-
-msgctxt "UI_MENU_DLC_LOADED"
-msgid "Loaded at this start: %s."
-msgstr "Carregados neste início: %s."
-
-msgctxt "UI_MENU_DLC_NONE"
-msgid "No DLC was found in the dlc folder at this start."
-msgstr "Nenhum DLC foi encontrado na pasta dlc neste início."
-
-msgctxt "UI_MENU_DLC_OPEN"
-msgid "Open DLC folder"
-msgstr "Abrir pasta de DLC"
-
-msgctxt "UI_MENU_DLC_OPEN_DESC"
-msgid "Shows the folder the game loads DLCs from, one folder per DLC with its dlc.xml. It is created if it is missing."
-msgstr "Mostra a pasta de onde o jogo carrega os DLCs, uma pasta por DLC com o seu dlc.xml. Ela é criada se não existir."
 
 msgctxt "UI_MENU_MODS_ROW_DESC"
 msgid "Game files it replaces: %u. New files it adds: %u."
@@ -1108,8 +1078,8 @@ msgid "off: a RomFS mod replaces their files"
 msgstr "desligados: um mod de RomFS substitui os arquivos deles"
 
 msgctxt "UI_MENU_PROMPTS_OFF_PATCHES"
-msgid "off while AC_ROMFS_PATCHES is set"
-msgstr "desligados enquanto AC_ROMFS_PATCHES está definido"
+msgid "off while TB_ROMFS_PATCHES is set"
+msgstr "desligados enquanto TB_ROMFS_PATCHES está definido"
 
 msgctxt "UI_MENU_RESTART"
 msgid "Restart now"
@@ -1158,14 +1128,6 @@ msgstr "Quanto um gatilho do controle (ZL, ZR) precisa ser puxado antes que o jo
 msgctxt "UI_MENU_TRIGGER_THRESHOLD_NOW"
 msgid "triggers now: L %.0f %%, R %.0f %%"
 msgstr "gatilhos agora: L %.0f %%, R %.0f %%"
-
-msgctxt "UI_MENU_STICK_SENS"
-msgid "Stick camera speed"
-msgstr "Velocidade da câmera (analógico)"
-
-msgctxt "UI_MENU_STICK_SENS_DESC"
-msgid "Multiplies the game's own right-stick camera speed, top speed included, at each of the game's five camera sensitivities. The mouse keeps its own setting."
-msgstr "Multiplica a velocidade da câmera do analógico direito do jogo, incluindo a máxima, em cada uma das cinco sensibilidades de câmera do jogo. O mouse mantém a própria configuração."
 
 msgctxt "UI_MENU_MOUSE_SENS"
 msgid "Mouse camera sensitivity"
@@ -2298,186 +2260,6 @@ msgstr "não suportado"
 msgctxt "UI_MENU_CHEAT_UNSUPPORTED_DESC"
 msgid "This cheat cannot be used with this version of the game:"
 msgstr "Este cheat não pode ser usado com esta versão do jogo:"
-
-msgctxt "UI_MENU_SAVE_PAGES"
-msgid "Save pages"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGES_DESC"
-msgid "More save slots: the game's own LOAD DATA and SAVE screens show one page of its slots at a time, and every page keeps its own slots (the settings and photos stay shared). Switch pages with the row below, Page Up and Page Down, or Minus held with L or R, on the title screen before a game is loaded. Off keeps the game's slots as they are. Read live."
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE"
-msgid "Save page"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_DESC"
-msgid "The page of save slots the game sees now. Left and right switch it; the LOAD DATA screen shows the new page the next time it opens."
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_TITLE_ONLY"
-msgid "Before a game is loaded"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_NOTE"
-msgid "Save page %d of %d: open LOAD DATA to see its slots"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_BUSY"
-msgid "The game is reading or writing its save: the page stays"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_IN_GAME"
-msgid "Save pages switch before a game is loaded or saved: restart the game to switch"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_REFUSED"
-msgid "The game's save data is not where this version expects it: the page stays"
-msgstr ""
-
-msgctxt "UI_MENU_SAVE_PAGE_FAILED"
-msgid "The save page could not be switched (see logs/tacticbunnies.log)"
-msgstr ""
-
-msgctxt "UI_MENU_TAB_LOAD"
-msgid "Load saves"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_INTRO"
-msgid "Every save file, on every save page. A loads one at once, from the title screen or during play, as the game's own Load does."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_PAGE"
-msgid "Save page %d"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_PAGE_ACTIVE"
-msgid "Save page %d (active)"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NONE"
-msgid "No save files on this page."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_ROW"
-msgid "DATA SLOT %s - File %02d - %s"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NEWER"
-msgid "newer"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_OLDER"
-msgid "older"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_SUMMARY"
-msgid "%s, File %02d, play time %s, saved %s"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_ROW_DESC"
-msgid "%s, save page %d: DATA SLOT %s%s.\n\n%s, %s.\n\n%s %s"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_DESC_NEWER"
-msgid ", the newer of its two saves, the one the game's own LOAD DATA shows"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_DESC_OLDER"
-msgid ", the older of its two saves, which the game's own LOAD DATA does not show"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NEXT_SAVE"
-msgid "The game's next save in this slot then writes %s, the slot's other save (%s)."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_EMPTY_FILE"
-msgid "empty now"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_CHECKPOINT_ROW"
-msgid "Checkpoint - File %02d - %s"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_CHECKPOINT"
-msgid "Retry data: not loaded here"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_CHECKPOINT_DESC"
-msgid "%s, save page %d: a checkpoint (%s). The game writes one when a scene starts, and Retry and Continue load it for the save that names it: %s."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NO_OWNER"
-msgid "none now"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_BAD"
-msgid "Not a save file of this game"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_BAD_DESC"
-msgid "This file has not the size or the header of the game's slot files: the game would not load it."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_PENDING"
-msgid "A load is under way: the game takes it once the menu closes."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_CONFIRM"
-msgid "Load SlotData_%d.dat from save page %d?"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_CONFIRM_LOST"
-msgid "What the current game has not saved is lost."
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_YES"
-msgid "Load"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_LOADING"
-msgid "Loading %s from save page %d"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_DONE"
-msgid "Loaded %s from save page %d"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_FAILED"
-msgid "The game could not load %s: the game in play goes on"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_BUSY"
-msgid "The game is reading or writing its save: try again in a moment"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_PAGE_FAILED"
-msgid "The save page could not be switched for the load (see logs/tacticbunnies.log)"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_MISSING"
-msgid "That save file is not there any more: nothing was loaded"
-msgstr ""
-
-msgctxt "UI_MENU_LOAD_NOTE_REFUSED"
-msgid "The game's save data is not where this version expects it: nothing was loaded"
-msgstr ""
-
-msgctxt "UI_MENU_PLAY_STYLE_CASUAL"
-msgid "Casual"
-msgstr ""
-
-msgctxt "UI_MENU_PLAY_STYLE_STANDARD"
-msgid "Pt Standard"
-msgstr ""
-
-msgctxt "UI_MENU_PLAY_STYLE_ULTIMATE"
-msgid "Pt Ultimate"
-msgstr ""
-
-msgctxt "UI_MENU_PLAY_STYLE_UNCHAINED"
-msgid "Unchained"
-msgstr ""
 
 msgctxt "UI_MENU_TAB_LEVELS"
 msgid "Levels"

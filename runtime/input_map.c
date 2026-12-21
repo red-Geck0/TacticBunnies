@@ -172,7 +172,7 @@ void input_map_configure(void) {
     input_map_reset();
     for (int a = 0; a < ACTION_COUNT; a++) {
         char var[32];
-        snprintf(var, sizeof var, "AC_BIND_%s", action_names[a]);
+        snprintf(var, sizeof var, "TB_BIND_%s", action_names[a]);
         const char *v = cfg_get(var);
         if (v && *v && input_map_bind(action_names[a], v)) rt_log("input: %s = %s", var + 5, v);
     }
@@ -377,13 +377,13 @@ void input_pad_stick(int32_t x, int32_t y, float dead, int32_t out[2]) {
 }
 
 float input_pad_deadzone(int stick) {
-    const char *own = stick ? "AC_RSTICK_DEADZONE" : "AC_LSTICK_DEADZONE", *set = cfg_get(own);
-    double v = cfg_double(set && *set ? own : "AC_STICK_DEADZONE");
+    const char *own = stick ? "TB_RSTICK_DEADZONE" : "TB_LSTICK_DEADZONE", *set = cfg_get(own);
+    double v = cfg_double(set && *set ? own : "TB_STICK_DEADZONE");
     return (float)(v < 0 ? 0 : v > 50 ? 50 : v) / 100.f;
 }
 
 int32_t input_pad_trigger_on(void) {
-    double v = cfg_double("AC_TRIGGER_THRESHOLD");
+    double v = cfg_double("TB_TRIGGER_THRESHOLD");
     return (int32_t)lrint((v < 0 ? 0 : v > 95 ? 95 : v) * STICK_MAX / 100);
 }
 
@@ -427,24 +427,6 @@ int input_overlay_gate(int *held, uint64_t *buttons) {
     }
     if (*held) *buttons &= ~(lr | mp);
     return edge;
-}
-
-// Minus held with L or R steps the save page (save_pages.c) back or on; the caller asks only while save pages are on
-// and no game is in progress. *held: 0 idle, 1 the chord down (stepped, until Minus, L and R are all up); the game
-// sees none of the three while it is set. Plus held keeps it off, so Minus+Plus stays the menu's chord and
-// L+R+Minus+Plus the overlay's.
-int input_save_page_gate(int *held, uint64_t *buttons) {
-    const uint64_t m = 1ull << B_MINUS, l = 1ull << B_L, r = 1ull << B_R, p = 1ull << B_PLUS;
-    uint64_t b = *buttons;
-    int step = 0;
-    if (!*held && (b & m) && !(b & p) && !(b & l) != !(b & r)) {
-        *held = 1;
-        step = (b & l) ? -1 : 1;
-    } else if (*held && !(b & (m | l | r))) {
-        *held = 0;
-    }
-    if (*held) *buttons &= ~(m | l | r);
-    return step;
 }
 
 // The wait leaves time for Plus to join: L+R+Minus+Plus is the overlay's chord. The game sees none of the three until

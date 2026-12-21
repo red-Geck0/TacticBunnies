@@ -2,41 +2,37 @@
 // contributors).
 // Read-only game RomFS backed by the player's extracted image.
 //
-// Input: <romfs>/romfs.bin (rt_config()->romfs), whose six IVFC levels and SHA-256 tools/extract.py verified, and
-// romfs-index.bin next to totk.exe (AC_ROMFS_INDEX overrides), which tools/romfs_index.py wrote together with
+// Input: <romfs>/romfs.bin (rt_config()->romfs), the image tools/nxextract wrote, and
+// romfs-index.bin next to tacticbunnies.exe (TB_ROMFS_INDEX overrides), which tools/romfs_index.py wrote together with
 // romfs_config.h. fs_init checks the index's SHA-256 and layout and the image size. The full 17 GB hash runs only with
-// AC_ROMFS_VERIFY=full; a proof file (.romfs-verified-v1 next to the index, or in AC_ROMFS_PROOF_DIR) keyed by
-// the file's volume, file id, size and times skips it on later starts, AC_ROMFS_VERIFY=force ignores the proof.
+// TB_ROMFS_VERIFY=full; a proof file (.romfs-verified-v1 next to the index, or in TB_ROMFS_PROOF_DIR) keyed by
+// the file's volume, file id, size and times skips it on later starts, TB_ROMFS_VERIFY=force ignores the proof.
 //
 // Reads are positional (platform.h plat_file_pread), so threads read the image in parallel without a file-pointer
-// lock. AC_ROMFS_MMAP=1 maps the image instead. AC_TRACE=fs logs each open and each read of a .pkz archive with its
+// lock. TB_ROMFS_MMAP=1 maps the image instead. TB_TRACE=fs logs each open and each read of a .pkz archive with its
 // range, which names the archive entries the game loads (a quest, a stage) against the archive's own table.
 //
 // Overlays: files listed in a directory's manifest.tsv are served in place of the originals. Each line names a RomFS
 // path, the overlay's size and SHA-256 and the original's SHA-256 ("-" adds a file the RomFS lacks; it is numbered
-// after the RomFS's own files, file_count + k in path order). The directories, in this order: AC_ROMFS_PATCHES and
-// AC_ROMFS_MODS; unset or "0" = none. A missing path, a size or hash mismatch or a changed original stops the start.
+// after the RomFS's own files, file_count + k in path order). The directories, in this order: TB_ROMFS_PATCHES and
+// TB_ROMFS_MODS; unset or "0" = none. A missing path, a size or hash mismatch or a changed original stops the start.
 // An overlay file is opened when the game opens it; its identity (volume, file id, size, last write) is kept from the
 // start check, and an open that finds another file there stops the game.
 //
 // Player mods (mods.c): the files under each enabled mod's RomFS root are overlays too, checked by identity only (no
 // hash, no manifest). A path several overlays give is served by one: a player mod higher in the order beats a lower
-// one, any player mod beats the AC_ROMFS_MODS manifest, which beats romfs-patches (overlay_contest). A mod path that
+// one, any player mod beats the TB_ROMFS_MODS manifest, which beats romfs-patches (overlay_contest). A mod path that
 // matches a RomFS path only without case is served under the RomFS spelling.
 //
 // The resource size table: with a player mod enabled, the game's table is rebuilt at start with the tables the mods
 // ship merged in and the entries of the mods' files raised to what they need (restbl_overlay), and served from
 // <profile>/mods/ in place of the game's or a mod's table.
-//
-// DLCs (dlc.c): the quest and text archives with the DLCs' entries added are built at start from the archives served
-// so far, kept in <profile>/dlc/ and served in their place (dlc_archive).
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "cfg.h"
-#include "dlc.h"
 #include "fs.h"
 #include "host.h"
 #include "input.h"
@@ -60,7 +56,7 @@ typedef struct { uint64_t offset, size; uint32_t name, len; } Entry;
 _Static_assert(sizeof(Entry) == 24, "index entry layout");
 
 typedef struct { uint32_t volume, pad; uint64_t file_id, size, write_time, create_time; } Identity;   // no padding
-// prio: which overlay serves a path two of them give (the higher); romfs-patches 0, the AC_ROMFS_MODS manifest 1, a
+// prio: which overlay serves a path two of them give (the higher); romfs-patches 0, the TB_ROMFS_MODS manifest 1, a
 // player mod 2 + its distance from the bottom of the order. mod: its index in mods_at + 1, 0 for any other overlay.
 typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio, mod; } Overlay;
 
@@ -161,9 +157,9 @@ static void sha_range(PlatFile *f, uint64_t offset, uint64_t size, char hex[65],
 typedef struct { char magic[16], sha256[65]; uint8_t pad[7]; Identity id; } RomfsProof;
 
 static void verify_image(const char *dir) {
-    const char *mode = cfg_get("AC_ROMFS_VERIFY");
+    const char *mode = cfg_get("TB_ROMFS_VERIFY");
     if (!mode || (strcmp(mode, "full") && strcmp(mode, "force"))) return;
-    const char *pdir = cfg_get("AC_ROMFS_PROOF_DIR");
+    const char *pdir = cfg_get("TB_ROMFS_PROOF_DIR");
     if (pdir && *pdir) dir = pdir;
     RomfsProof want = {0}, saved;
     memcpy(want.magic, "ACRFS-PROOF-1", sizeof "ACRFS-PROOF-1");
@@ -246,7 +242,7 @@ static uint32_t overlay_slot(uint64_t i) {
 // ---- overlays
 // Loads and checks one overlay folder. A failed check stops the game, except with optional set (a prompts
 // folder): the folder is dropped, the reason logged, and 0 returned. Returns 1 when the folder is loaded or has no
-// manifest. prio: the Overlay field (0 for the port's own folders, 1 for the AC_ROMFS_MODS manifest).
+// manifest. prio: the Overlay field (0 for the port's own folders, 1 for the TB_ROMFS_MODS manifest).
 static int overlay_load(const char *dir, int optional, int prio) {
 #define BAD(...) do { if (!optional) rt_fatal(__VA_ARGS__); rt_log(__VA_ARGS__); goto bad; } while (0)
     char path[2100];
@@ -621,90 +617,6 @@ static int serve_generated(const char *rel, Overlay *base, void *out, size_t out
     return 1;
 }
 
-// ---- the DLCs' archives (dlc.c)
-
-// The archive `rel` with the DLCs' entries, served in its place from <profile>/dlc/. It is built from the archive as
-// the game would read it (the image's, or a player mod's that replaces it) and kept: a start whose key file there
-// names the same DLC sources and builder (dlc_key) and the same archive under it (its identity; in the image its
-// place too) serves the kept file without reading the archive.
-static void dlc_archive(const char *rel) {
-    if (!dlc_changes(rel)) return;
-    static const char keeps[] = "the DLCs' part of it is left out";
-    uint64_t i = lower(rel);
-    if (i >= file_count || strcmp(entry_name(entry(i)), rel)) {
-        rt_log("RomFS: %s missing; %s", rel, keeps);
-        return;
-    }
-    Overlay *base = NULL;
-    for (size_t k = 0; k < noverlay; k++)
-        if (overlays[k].index == i) base = &overlays[k];
-    struct { Identity id; uint64_t offset, size; } under = {base ? base->id : identity_of(image),
-                                                            base ? 0 : entry(i).offset, base ? base->size : entry(i).size};
-    Sha256 h;
-    uint8_t d[32];
-    char want[65], have[65] = "", dir[2100], file[2200], key_file[2210];
-    sha256_init(&h);
-    sha256_update(&h, dlc_key(), 32);
-    sha256_update(&h, &under, sizeof under);
-    sha256_final(&h, d);
-    hex32(d, want);
-    const char *leaf = strrchr(rel, '/') ? strrchr(rel, '/') + 1 : rel;
-    need(snprintf(dir, sizeof dir, "%s/dlc", rt_config()->profile) < (int)sizeof dir, "DLC archive path");
-    need(snprintf(file, sizeof file, "%s/%s", dir, leaf) < (int)sizeof file, "DLC archive path");
-    snprintf(key_file, sizeof key_file, "%s.key", file);
-    uint64_t key_n = 0;
-    uint8_t *kept = plat_file_read(key_file, &key_n);
-    if (kept && key_n == 64) memcpy(have, kept, 64);
-    free(kept);
-    double t0 = now_s();
-    if (strcmp(have, want) || plat_file_size(file) <= 0) {
-        size_t n, out_n;
-        void *in = read_served(rel, &base, &n, keeps);
-        void *out = in ? dlc_build(rel, in, n, &out_n) : NULL;
-        free(in);
-        if (!out) return;
-        plat_file_mkdir_p(dir);
-        plat_file_delete(key_file);   // a build that stops half way leaves no key for the old file
-        int ok = plat_file_write_atomic(file, out, out_n) && plat_file_write_atomic(key_file, want, 64);
-        free(out);
-        if (!ok) {
-            rt_log("RomFS: cannot write %s; %s", file, keeps);
-            return;
-        }
-        rt_log("RomFS overlay: %s built with the DLCs' entries in %.0f ms", file, (now_s() - t0) * 1e3);
-    }
-    PlatFile *r = open_read(file);
-    if (!r) {
-        rt_log("RomFS: cannot open %s; %s", file, keeps);
-        return;
-    }
-    Identity id = identity_of(r);
-    plat_file_close(r);
-    char *copy = strdup(file);
-    need(copy != NULL, "overlay path copy");
-    if (base) {
-        free(base->path);
-        base->path = copy, base->size = id.size, base->id = id;
-    } else {
-        if (noverlay == overlay_cap) {
-            overlay_cap = overlay_cap ? overlay_cap * 2 : 16;
-            overlays = realloc(overlays, overlay_cap * sizeof *overlays);
-            need(overlays != NULL, "overlay table");
-        }
-        char *name = strdup(rel);
-        need(name != NULL, "overlay path copy");
-        overlays[noverlay++] = (Overlay){i, id.size, copy, name, id};
-    }
-    rt_log("RomFS overlay: %s (%llu bytes, the DLCs' entries) replaces %s", file, (unsigned long long)id.size,
-           base ? "the mod's file" : "the original");
-}
-
-static void dlc_overlay(void) {
-    dlc_scan();
-    dlc_archive("quest/quest.pkz");
-    dlc_archive("Text/Text.pkz");
-}
-
 // ---- the resource size table (restbl.c)
 
 // The decompressed size of a file's bytes as the game unpacks them: the content size its zstd frame records (.zs;
@@ -729,7 +641,7 @@ static Restbl *restbl_unpack(const void *z, size_t n) {
     return t;
 }
 
-// With a player mod (or the AC_ROMFS_MODS manifest) serving files: the game's table with every shipped table of this
+// With a player mod (or the TB_ROMFS_MODS manifest) serving files: the game's table with every shipped table of this
 // version merged in (an entry larger than the game's wins), the entries a mod's table for another version gives for
 // that mod's files, and each served mod file's entry raised to what its size needs (restbl_grow for a file the game
 // has, restbl_estimate for an added one). Never lowers the game's entries.
@@ -838,23 +750,6 @@ static void heapdef_overlay(void) {
     if (ok && serve_generated(HEAPDEF, base, out, out_n, "resolution", "grown heaps", keeps)) res_heapdef_served();
 }
 
-// The player camera's pack with its stick speeds multiplied by AC_STICK_SENS (camera_speed.c). The base is an
-// overlay that replaces the pack (a mod's camera stays), else the RomFS original; the dictionary is the RomFS's own.
-#define CAMPACK "Pack/Actor/PlayerCamera.pack.zs"
-static void camera_overlay(void) {
-    if (cam_speed_wanted() == 1.0f) return;
-    static const char keeps[] = "the camera keeps its own speed";
-    Overlay *base, *dic_base;
-    size_t n, dn;
-    void *in = read_served(CAMPACK, &base, &n, keeps), *out = NULL;
-    void *dic = in ? read_served("Pack/ZsDic.pack.zs", &dic_base, &dn, keeps) : NULL;
-    size_t out_n = 0;
-    int ok = in && dic && cam_pack_build(in, n, dic, dn, &out, &out_n);
-    free(in);
-    free(dic);
-    if (ok && serve_generated(CAMPACK, base, out, out_n, "camera", "camera speed", keeps)) cam_pack_served();
-}
-
 // The button prompts' folders (input_prompts_folder) and whether each had a manifest next to romfs-index.bin at start;
 // the one the settings asked for at start, the one overlay_init loaded (NULL: the game's own prompts) and why the first
 // did not load (ROMFS_PROMPTS_*).
@@ -895,20 +790,20 @@ static void overlay_drop(size_t a, size_t b) {
 }
 
 static void overlay_init(void) {
-    // AC_ROMFS_PATCHES unset: romfs-patches next to romfs-index.bin if it has a manifest (tools/make_romfs_patches.py).
+    // TB_ROMFS_PATCHES unset: romfs-patches next to romfs-index.bin if it has a manifest (tools/make_romfs_patches.py).
     // A game resolution that is not 16:9 takes romfs-patches-<w>x<h> instead when it is there: the same overlay with
     // the UI laid out for that shape (make_romfs_patches.py --aspect), when the game version has the camera aspect patch
     // the layout goes with (res_wants_wide_overlay).
     // With prompts = xbox or playstation, that mod's folder in its place (input_prompts_folder): the button
-    // mod's files (tools/make_prompts_folders.py), each drawn for one gamepad layout (a loaded mod forces it).
+    // mod's files (tools/make_prompts.py), each drawn for one gamepad layout (a loaded mod forces it).
     // The game reads the archives
     // once at boot, so the prompts stay until restart even though the layout itself changes live. Each folder replaces
     // romfs-patches as a whole, so a game resolution that is not 16:9 keeps the Switch prompts. So does a RomFS mod
-    // (the AC_ROMFS_MODS manifest or a player mod) that replaces one of the prompts' files: romfs-patches loads in
+    // (the TB_ROMFS_MODS manifest or a player mod) that replaces one of the prompts' files: romfs-patches loads in
     // their place, so the mod's file is not served beside prompts files made for the game's own. A mod's resource
     // size table is no clash: restbl_overlay merges it with the prompts' one.
     char def[2100], path[2100];
-    const char *patches = cfg_get("AC_ROMFS_PATCHES"), *mods = cfg_get("AC_ROMFS_MODS");
+    const char *patches = cfg_get("TB_ROMFS_PATCHES"), *mods = cfg_get("TB_ROMFS_MODS");
     int wide = 0;
     unsigned out[2];
     res_wanted(out);
@@ -929,8 +824,8 @@ static void overlay_init(void) {
             snprintf(path, sizeof path, "%s/%s/manifest.tsv", index_dir, prompts_folders[i].name) < (int)sizeof path &&
             plat_file_exists(path);
     }
-    const char *layout = cfg_value("AC_PAD_LAYOUT");
-    int pick = input_prompts_pick(cfg_get("AC_PROMPTS"), layout);
+    const char *layout = cfg_value("TB_PAD_LAYOUT");
+    int pick = input_prompts_pick(cfg_get("TB_PROMPTS"), layout);
     const char *auto_name = NULL;   // the auto-detected prompts, for the logs below
     if (pick == PROMPTS_AUTO) {
         pick = input_prompts_auto();
@@ -956,9 +851,9 @@ static void overlay_init(void) {
             rt_log("RomFS overlay: %s failed its check (run the setup again); romfs-patches loads instead", path);
         }
     } else if (prompts_wanted) {
-        rt_log("RomFS overlay: prompts = %s, but %s; Switch prompts stay", auto_name ? auto_name : cfg_value("AC_PROMPTS"),
+        rt_log("RomFS overlay: prompts = %s, but %s; Switch prompts stay", auto_name ? auto_name : cfg_value("TB_PROMPTS"),
                prompts_off == ROMFS_PROMPTS_SHAPE     ? "the game resolution takes its own UI layout"
-               : prompts_off == ROMFS_PROMPTS_PATCHES ? "AC_ROMFS_PATCHES is set"
+               : prompts_off == ROMFS_PROMPTS_PATCHES ? "TB_ROMFS_PATCHES is set"
                                                       : "their folder has no manifest.tsv (run the setup again)");
     }
     size_t prompts_end = noverlay;
@@ -984,8 +879,6 @@ static void overlay_init(void) {
     mods_overlay_log();
     restbl_overlay();
     heapdef_overlay();
-    camera_overlay();
-    dlc_overlay();
     added_init();
     if (noverlay) qsort(overlays, noverlay, sizeof *overlays, overlay_order);
     for (size_t k = 1; k < noverlay; k++)   // overlay_contest left one per file; the generated ones replace in place
@@ -995,9 +888,9 @@ static void overlay_init(void) {
 }
 
 // ---- start
-// romfs-index.bin next to totk.exe, or AC_ROMFS_INDEX.
+// romfs-index.bin next to tacticbunnies.exe, or TB_ROMFS_INDEX.
 static void index_path(char *out, size_t cap) {
-    const char *e = cfg_get("AC_ROMFS_INDEX");
+    const char *e = cfg_get("TB_ROMFS_INDEX");
     if (e && *e) {
         need(snprintf(out, cap, "%s", e) < (int)cap, "index path");
         return;
@@ -1018,7 +911,7 @@ static void load_index(void) {
     else strcpy(index_dir, ".");
     uint64_t sz = 0;
     index_bytes = plat_file_read(path, &sz);
-    if (!index_bytes) rt_fatal("RomFS index %s missing (tools/build_game.py writes it next to totk.exe)", path);
+    if (!index_bytes) rt_fatal("RomFS index %s missing (tools/build_game.py writes it next to tacticbunnies.exe)", path);
     need(sz >= 24 && sz < (128 << 20), "index size");
     index_size = (size_t)sz;
     uint8_t d[32];
@@ -1057,7 +950,7 @@ static void init_once(void *param) {
     const char *dir = rt_config()->romfs;
     need(snprintf(image_file, sizeof image_file, "%s/romfs.bin", dir) < (int)sizeof image_file, "image path");
     image = open_read(image_file);
-    if (!image) rt_fatal("RomFS image %s missing; put romfs.bin into the romfs folder next to totk or set AC_ROMFS",
+    if (!image) rt_fatal("RomFS image %s missing; put romfs.bin into the romfs folder next to tacticbunnies or set TB_ROMFS",
                          image_file);
     PlatFileId sz;
     need(plat_file_id(image, &sz), "image size");
@@ -1095,7 +988,7 @@ static void init_once(void *param) {
     // committed and filled from the image on the first guest read fault (romfs_read_fault).
     if (ROMFS_BASE) mem_read_fault_hook(romfs_read_fault);   // after memory.c's held ranges
     verify_image(index_dir);
-    const char *mm = cfg_get("AC_ROMFS_MMAP");
+    const char *mm = cfg_get("TB_ROMFS_MMAP");
     if (mm && strcmp(mm, "0")) {
         const void *v = plat_file_map(image);
         if (v) {
@@ -1129,7 +1022,7 @@ void fs_trace(const char *what, const char *path) {
     rt_log("fs %8.3f %s %s", trace_s(), what, path ? path : "(null)");
 }
 
-// AC_TRACE=fs: one line per read of an archive (.pkz) with the range read, so that the log tells which entries of the
+// TB_TRACE=fs: one line per read of an archive (.pkz) with the range read, so that the log tells which entries of the
 // archive the game loaded and when (the archive's own table gives the entry of an offset). Other files are left out:
 // the audio and movie streams read all the time.
 static void trace_read(uint64_t h, int64_t offset, uint64_t n) {

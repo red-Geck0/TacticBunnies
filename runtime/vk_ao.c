@@ -1,4 +1,4 @@
-// Ambient occlusion and indirect light for Snowdrop's deferred frame (AC_AO = off, low, high or gi).
+// Ambient occlusion and indirect light for Snowdrop's deferred frame (TB_AO = off, low, high or gi).
 //
 // Mario + Rabbids lights its picture in one full-screen draw into the light target (R11G11B10F, the scene depth
 // attached): the sun with its shadow cascades, and an ambient light from irradiance volumes that it multiplies by its own
@@ -13,7 +13,7 @@
 // the draw, gi adds the bounced light times the surface's colour (sd_apply.frag), and the lit picture is kept for the
 // next frame (sd_keep.comp). Transparent surfaces, fog and post-processing come later, untouched.
 // The camera is the lighting draw's own block: its fragment stage's c3, row-vector matrices.
-// Live: the setting is read again whenever cfg_version moves. AC_AO_DEBUG=1 shows the visibility, 2 the bounced light.
+// Live: the setting is read again whenever cfg_version moves. TB_AO_DEBUG=1 shows the visibility, 2 the bounced light.
 #include "vk.h"
 
 #include <math.h>
@@ -97,7 +97,7 @@ static void read_settings(void) {
     unsigned v = cfg_version();
     if (A.cfg_read && v == A.cfg_seen) return;
     A.cfg_read = 1, A.cfg_seen = v;
-    const char *q = cfg_value("AC_AO"), *e = cfg_get("AC_AO_DEBUG");
+    const char *q = cfg_value("TB_AO"), *e = cfg_get("TB_AO_DEBUG");
     int level = !strcmp(q, "gi") ? 3 : !strcmp(q, "high") ? 2 : !strcmp(q, "low") ? 1 : 0;
     A.debug = e ? atoi(e) : 0;
     int rt = vk_rt_mode();   // its passes run here: at the least with the quick occlusion, or with the light traced too

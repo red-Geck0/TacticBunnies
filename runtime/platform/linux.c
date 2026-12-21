@@ -653,7 +653,7 @@ uint64_t plat_counter_hz(void) { return 1000000000u; }
 // inherit it from the thread that creates them.
 void plat_timer_1ms(void) { prctl(PR_SET_TIMERSLACK, 1000ul, 0, 0, 0); }
 
-// Linux has no per-process power throttling to opt out of (the frequency governor is handled by AC_CPU_BOOST).
+// Linux has no per-process power throttling to opt out of (the frequency governor is handled by TB_CPU_BOOST).
 int plat_power_full(void) { return -1; }
 
 // clock_nanosleep wakes within the timer slack (50 us by default) of its deadline; the last PLAT_SPIN_NS are spent
@@ -1977,12 +1977,12 @@ long plat_child_read(PlatChild *c, void *buf, size_t cap) {
 }
 
 // ---- restart
-// AC_RESTART_WAIT names the process that called plat_restart, as its id and start time (field 22 of /proc/<pid>/stat,
+// TB_RESTART_WAIT names the process that called plat_restart, as its id and start time (field 22 of /proc/<pid>/stat,
 // clock ticks after boot): a process that has only reused the id is not waited for. Waiting keeps the new process off
 // the old one's files (the log it moves at start, the saves) until the old one is gone. The new process gets no
 // descriptor past stderr (glibc 2.34's closefrom file action), and the default signal mask and dispositions, whatever
 // the calling thread had.
-#define RESTART_WAIT "AC_RESTART_WAIT"
+#define RESTART_WAIT "TB_RESTART_WAIT"
 
 // The start time of process pid (field 22 of its /proc stat line), 0 when it is gone.
 static unsigned long long process_start(int pid) {

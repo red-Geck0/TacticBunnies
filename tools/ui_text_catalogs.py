@@ -20,7 +20,7 @@ A catalog that holds only the software keyboard ids (UI_SWKBD_*) is a keyboard c
 uses it in that game language, and the menu does not offer it. Every other catalog gets every id.
 
 Untranslated and fuzzy entries are reported as warnings. Errors, which fail the build: a malformed file, a header
-without Language (equal to the file name), UTF-8 Content-Type or X-Astral-Language-Name, an unknown msgctxt, or a
+without Language (equal to the file name), UTF-8 Content-Type or X-Language-Name, an unknown msgctxt, or a
 translation whose printf conversions or length the runtime would reject (runtime/ui_text.c text_ok checks the same).
 """
 import argparse
@@ -378,11 +378,11 @@ def render_po(header, header_comments, entries, keys):
 
 
 def render_pot(english, keys):
-    header = ('Project-Id-Version: astral-chain-pc-recomp\nLanguage: \nMIME-Version: 1.0\n'
+    header = ('Project-Id-Version: tacticbunnies\nLanguage: \nMIME-Version: 1.0\n'
               'Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n'
-              'X-Astral-Language-Name: \n')
+              'X-Language-Name: \n')
     comments = ['# The template of a new language for the in-game menu, the overlay and the game\'s name-entry keyboard.',
-                '# Copy it to lang/<tag>.po, fill in Language and X-Astral-Language-Name (and X-Astral-Font-Lang for',
+                '# Copy it to lang/<tag>.po, fill in Language and X-Language-Name (and X-Font-Lang for',
                 '# ja, ko, zh-Hans or zh-Hant), translate the msgstr lines, and keep msgctxt and msgid as they are.']
     return render_po(header, comments, {k: Entry(english[k]) for k in keys}, keys)
 
@@ -461,11 +461,11 @@ def header_errors(name, header):
         errors.append(f'{name}: Language is {meta.get("Language")!r}, not the file name {lang!r}')
     if 'UTF-8' not in meta.get('Content-Type', '').upper():
         errors.append(f'{name}: Content-Type is not UTF-8')
-    if not meta.get('X-Astral-Language-Name'):
-        errors.append(f'{name}: no X-Astral-Language-Name')
-    font = meta.get('X-Astral-Font-Lang', '')
+    if not meta.get('X-Language-Name'):
+        errors.append(f'{name}: no X-Language-Name')
+    font = meta.get('X-Font-Lang', '')
     if font != FONT_LANGUAGES.get(lang, ''):
-        errors.append(f'{name}: X-Astral-Font-Lang should be {FONT_LANGUAGES.get(lang, "absent")!r}, not {font!r}')
+        errors.append(f'{name}: X-Font-Lang should be {FONT_LANGUAGES.get(lang, "absent")!r}, not {font!r}')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,14}', lang):
         errors.append(f'{name}: the file name is not a language tag of at most 15 characters')
     return errors
@@ -573,7 +573,7 @@ def update(paths, keys, english, catalogs):
 
 
 def install(paths, dest):
-    """Copies the compiled catalogs into dest (lang/ beside an astralchain executable) and removes the .mo files there
+    """Copies the compiled catalogs into dest (lang/ beside an tacticbunnies executable) and removes the .mo files there
     that no catalog makes any more. Returns how many files it wrote."""
     dest = Path(dest)
     dest.mkdir(parents=True, exist_ok=True)

@@ -49,15 +49,15 @@
 //   the busiest job thread memcpy 4,000, memcmp 640; another up to 12,700 memcpy; memmove and strncmp under one. memcmp
 //   compares 4-63 bytes (strstr) and 256-1023 (the uniform block compare at main+0x9d6510); memset fills 64 B-1 KiB.
 //   From the title to the motorway (the load, unpinned) they took 2.4% of the running samples, 4% of the guest ones.
-// - In-launch A/B (AC_HOST_LIBC_AB=1, AC_AB=16, two runs of three minutes, 85-88 windows of 2 s a side): the render
+// - In-launch A/B (TB_HOST_LIBC_AB=1, TB_AB=16, two runs of three minutes, 85-88 windows of 2 s a side): the render
 //   thread's guest time per frame -2.5% +-1.7 and -3.0% +-1.9, its CPU time -3.9% +-2.9 and -8.1% +-3.4; the four
 //   other busy guest threads' guest time -1 to -15%. Across launches (off, on, on, off, off, on, 48 s each): the
 //   render thread's CPU per frame 5.17, 5.25, 5.20 ms off against 4.39, 4.58, 3.66 on; all guest threads 11.30, 11.57,
 //   11.49 against 11.22, 10.59, 10.56. Both exceed the functions' own share: on four cores the time they free also
 //   shortens other threads' waits (the replay thread's time fell 16% in the same A/B blocks). In a profile after the
 //   change the host memcmp took 1.6% of the render thread, about what the lifted one took: its time is the cache
-//   misses on the blocks it compares, as the CPU study of 2026-11-17 found (tools/cpu_study/ov_libc.c, its own host
-//   memcmp and memset, about -0.6% then).
+//   misses on the blocks it compares, as a CPU study of 2026-11-17 found (its own host memcmp and memset, about
+//   -0.6% then).
 // - Direct calls from the lifter (helpers with a register contract in place of the stub call) were not made: the stub
 //   and dispatch they would save were put at about 1 ns a call (since hostfn_direct the probe's dispatch alone is
 //   mostly 0.1-0.5 ns), the hottest memcpy callers reach the stub by tail calls from small wrappers (main+0x9b1700 copies 64
@@ -334,19 +334,19 @@ static const struct { const char *name; GuestFn fn; } bound[] = {
 };
 #define NBOUND (sizeof bound / sizeof *bound)
 
-static int ab_mode;   // AC_HOST_LIBC_AB
+static int ab_mode;   // TB_HOST_LIBC_AB
 
 void libc_bind_all(void) {
     for (size_t i = 0; i < NBOUND; i++) hostfn_add_override(bound[i].name, bound[i].fn);
 }
 
 void libc_init(void) {
-    if (!cfg_bool("AC_HOST_LIBC")) {
+    if (!cfg_bool("TB_HOST_LIBC")) {
         rt_log("libc: memset, memmove, memcmp, strlen, strcmp and strncmp run as the sdk's lifted code (host_libc = 0)");
         return;
     }
     libc_bind_all();
-    const char *ab = cfg_get("AC_HOST_LIBC_AB");
+    const char *ab = cfg_get("TB_HOST_LIBC_AB");
     ab_mode = ab && *ab && strcmp(ab, "0");
 }
 
@@ -357,7 +357,7 @@ GuestFn libc_host_fn(const char *name) {
     return NULL;
 }
 
-// ---- in-launch A/B: AC_HOST_LIBC_AB=1 with AC_AB=<seconds> (perf.c rt_ab). The GOT slots hold the host functions in
+// ---- in-launch A/B: TB_HOST_LIBC_AB=1 with TB_AB=<seconds> (perf.c rt_ab). The GOT slots hold the host functions in
 // the B blocks and the sdk's lifted functions in the A blocks, where every import stub calls them directly again, as
 // with host_libc = 0. A slot is one aligned 64-bit word: a thread loading it during the switch sees either value.
 #define MAX_SLOTS 8

@@ -3,23 +3,22 @@
 Writes build/<version>/build.ninja and runs MSYS2 UCRT64 Ninja on it. Ninja keeps the build incremental: a chunk is
 recompiled only when it, a header it includes or its flags change.
 
-On Linux the same steps make build/<version>/totk with the clang, lld and ninja on PATH (or the clang and lld in --toolchain DIR/bin): the
-runtime's *_sdl.* and platform/linux.c take the place of its *_win.*, platform/win32.c and totk.rc, the libraries are
+On Linux the same steps make build/<version>/tacticbunnies with the clang, lld and ninja on PATH (or the clang and lld in --toolchain DIR/bin): the
+runtime's *_sdl.* and platform/linux.c take the place of its *_win.*, platform/win32.c and tacticbunnies.rc, the libraries are
 the system's (Vulkan, SDL3, Opus, libvpx, zstd; libstdc++ static), and the executable finds a libSDL3.so.0 beside it
 first (rpath $ORIGIN). docs/building.md lists the packages.
 
-    .venv\\Scripts\\python tools\\build_game.py                     # generated/v101 -> build/v101/tacticbunnies.exe
+    .venv\\Scripts\\python tools\\build_game.py                     # generated/mrkb -> build/mrkb/tacticbunnies.exe
     .venv\\Scripts\\python tools\\build_game.py --modules subsdk0   # one module (links if it has no calls into others)
     .venv\\Scripts\\python tools\\build_game.py --jobs 8
-    .venv\\Scripts\\python tools\\build_game.py --out build/v101-t2   # a separate build directory
+    .venv\\Scripts\\python tools\\build_game.py --out build/mrkb-t2   # a separate build directory
     .venv\\Scripts\\python tools\\build_game.py --toolchain toolchain/llvm-mingw-<version>/llvm-mingw-<version>-ucrt-x86_64 \\
-        --out build/v101-llvmmingw                                    # llvm-mingw instead of MSYS2 UCRT64
+        --out build/mrkb-llvmmingw                                    # llvm-mingw instead of MSYS2 UCRT64
 
 Every runtime/*.c is compiled. build/<version>/modules.c carries the layout, the linked function tables, the
 expected SHA-256 of each ExeFS file (tools/data/expected-<display version>.json) and the default game paths
 (--exefs, --romfs, --profile), which tacticbunnies.exe uses unless its own command line names others. --exefs and --romfs
-default to extracted/<version> in the work folder: the [work] dir of config.local.toml, where tools/extract.py writes
-them, else build/. tools/romfs_index.py writes build/<version>/romfs-index.bin and romfs_config.h from the RomFS
+default to targets/exefs and targets/romfs, where tools/nxextract writes them. tools/romfs_index.py writes build/<version>/romfs-index.bin and romfs_config.h from the RomFS
 directory's index.json (runtime/romfs.c reads the index next to tacticbunnies.exe). Without that index.json the build stops:
 the exe would stop at start. --no-romfs builds it anyway.
 
@@ -43,13 +42,13 @@ Compile jobs share a memory budget (MEM_BUDGET, default the smaller of 50 GiB an
 big machine does not run out of memory on the largest chunks. Each phase reports its wall time and the peak memory
 of its processes (Windows job object accounting: committed private bytes).
 
---ninja PATH names the Ninja to run; without MSYS2 the bin/ninja.exe of the release folder (tools/make_release.py) is used.
+--ninja PATH names the Ninja to run; without MSYS2 the bin/ninja.exe of a release folder is used.
 --toolchain DIR builds with an llvm-mingw tree (DIR/bin/clang.exe) instead of MSYS2 UCRT64 clang. Ninja still comes
 from MSYS2. The libraries and headers MSYS2 supplies (Vulkan, SDL3, Opus, libvpx, VMA) then come from --deps DIR
 (default toolchain/deps-mingw: include/, lib/ with the import libraries and libvpx.a, bin/ with the DLLs), and the C++
 runtime is libc++ from llvm-mingw. Such a build never reuses another build's generated objects.
 
-Split build. --make-runtime-lib compiles only runtime/ into <out>/libacrt.a (what CI prebuilds). --runtime-lib PATH
+Split build. --make-runtime-lib compiles only runtime/ into <out>/libtbrt.a. --runtime-lib PATH
 then compiles only the generated C and the install-time files (modules.c and INSTALL_SIDE, which bake the player's
 game hashes and version in) and links them with that library. The library holds no game-derived data.
 
@@ -144,17 +143,17 @@ if WIN:
     # to Windows 7, which hides the per-monitor DPI functions gfx_window_win.c and dpi_probe_win.c call.
     RT_FLAGS.append('-D_WIN32_WINNT=0x0A00')
     # -Xlinker passes the map path as one argument; -Wl, would split it at any comma in the build dir path
-    LINK_FLAGS = ['-fuse-ld=lld', '-Wl,--stack,16777216', '-Xlinker', '"--Map=$builddir/totk.map"']   # the map feeds tools/prof_report.py
+    LINK_FLAGS = ['-fuse-ld=lld', '-Wl,--stack,16777216', '-Xlinker', '"--Map=$builddir/tacticbunnies.map"']   # the map feeds tools/prof_report.py
     LINK_LIBS = ['-lpsapi', '-lbcrypt', '-lvulkan-1', '-luser32', '-lgdi32', '-ldwmapi', '-limm32', '-lwinmm', '-lole32', '-lSDL3', '-lopus', '-l:libvpx.a', '-l:libzstd.a', '-l:libstdc++.a', '-l:libwinpthread.a']   # ole32: WASAPI (audio_out_win.c); Vulkan back end; libvpx static (movies); libzstd static (resolution.c)
     VMA_INCLUDE = UCRT.parent / 'include' / 'vma'   # vk_mem_alloc.h; MSYS2 package vulkan-memory-allocator
 else:
     # -no-pie: the lifted modules' function tables (hundreds of thousands of pointers) need no load-time relocation.
-    # $ORIGIN: a libSDL3.so.0 next to totk comes before the system's (the release's portable folder).
+    # $ORIGIN: a libSDL3.so.0 next to tacticbunnies comes before the system's (the release's portable folder).
     LINK_FLAGS = ['-fuse-ld=lld', '-no-pie', '-Wl,-z,noexecstack', "'-Wl,-rpath,$$ORIGIN'",
-                  '"-Wl,-Map=$builddir/totk.map"']
+                  '"-Wl,-Map=$builddir/tacticbunnies.map"']
     LINK_LIBS = ['-lvulkan', '-lSDL3', '-lopus', '-lvpx', '-lzstd', '-l:libstdc++.a', '-lm', '-lpthread', '-ldl']
     VMA_INCLUDE = Path('/usr/include')   # vk_mem_alloc.h; Arch (AUR) vulkan-memory-allocator, Debian libvulkan-memory-allocator-dev
-# Without a system vk_mem_alloc.h, the header the Windows release pins (tools/make_release.py, VMA 3.4.0) is fetched once
+# Without a system vk_mem_alloc.h, the pinned header (VMA 3.4.0) is fetched once
 # into toolchain/vma: one MIT header (THIRD_PARTY_NOTICES.md), checked against its hash.
 VMA_FETCH = ('https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/v3.4.0/include/vk_mem_alloc.h',
              '8487b7995ad3b263eb73bc5b9a77d71aa69b6bef5d58a715c02d2663afd81f1a')
@@ -184,11 +183,10 @@ def vma_include():
 LLVM_LINK_LIBS = ['-lpsapi', '-lbcrypt', '-luser32', '-lgdi32', '-ldwmapi', '-limm32', '-lwinmm', '-lole32', '-lvulkan-1', '-lSDL3', '-lopus',
                   '-l:libvpx.a', '-l:libzstd.a', '-l:libc++.a', '-l:libc++abi.a', '-l:libunwind.a', '-l:libwinpthread.a']
 DEFAULT_DEPS = ROOT / 'toolchain' / 'deps-mingw'
-# Runtime sources compiled per install, not in the library: romfs.c includes romfs_config.h, patches.c and ov_zstd.c
-# the patches.h of the player's game version (its patch page is the page after that version's main; ov_zstd.c's host
-# functions sit on it).
-INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c'}
-LIB_NAME = 'libacrt.a'
+# Runtime sources compiled per install, not in the library: romfs.c includes romfs_config.h, patches.c the patches.h
+# of the player's game version (its patch page is the page after that version's main).
+INSTALL_SIDE = {'romfs.c', 'patches.c'}
+LIB_NAME = 'libtbrt.a'
 AR = UCRT / 'llvm-ar.exe' if WIN else on_path('llvm-ar')
 WINDRES = UCRT / 'windres.exe'   # runtime/tacticbunnies.rc: the manifest of tacticbunnies.exe
 TOOLCHAIN_BIN = None   # llvm-mingw bin directory, set by main() for --toolchain
@@ -197,7 +195,7 @@ DEPS = None            # the deps directory of an llvm-mingw build
 DISPLAY_VERSIONS = {'mrkb': '1.9.5'}
 
 GiB = 1 << 30
-# Peak commit of one compile, 1.0.1 at -O1 (2026-10-20): 120-180 MiB per ~3 MiB chunk, 568 MiB for main_table.c
+# Peak commit of one compile at -O1 (2026-10-20): 120-180 MiB per ~3 MiB chunk, 568 MiB for main_table.c
 # (295k-entry tables). 768 MiB leaves headroom for the largest file.
 JOB_MEM = 768 << 20
 MEM_BUDGET = 50 * GiB  # total for all compile jobs
@@ -276,7 +274,7 @@ def copy_romfs_patches(version, out):
     """tacticbunnies.exe loads romfs-patches beside romfs-index.bin (runtime/romfs.c overlay_init). tools/make_romfs_patches.py
     writes them into build/<version> only, so a build in another directory ran without the 60 fps overlay (the quick
     menus' captured background turned black). Copies them when their manifest differs; romfs-patches-xbox and
-    romfs-patches-playstation (the button mods, tools/make_prompts_folders.py) the same way when
+    romfs-patches-playstation (the button prompts, tools/make_prompts.py) the same way when
     they were made."""
     for name in ('romfs-patches', 'romfs-patches-xbox', 'romfs-patches-playstation'):
         src = ROOT / 'build' / version / name
@@ -290,28 +288,19 @@ def copy_romfs_patches(version, out):
         print(f'romfs patches: copied {name} from {src}')
 
 
-def work_dir():
-    """The work folder: the [work] dir of config.local.toml (relative to the checkout), where tools/extract.py writes
-    extracted/; build/ without the file or the key."""
-    cfg = ROOT / 'config.local.toml'
-    if not cfg.is_file():
-        return ROOT / 'build'
-    import tomllib
-    return ROOT / tomllib.loads(cfg.read_text(encoding='utf-8')).get('work', {}).get('dir', 'build')
-
 
 def c_string(s):
     return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
 
 
 # Profiles for --pgo-use auto: <version>.proftext.xz in the repository (tools/pgo_profile.py writes it), <version>.profdata
-# in a release folder (tools/make_release.py converts it).
+# in a release folder.
 PGO_DIR = ROOT / 'tools' / 'data' / 'pgo'
 RUNTIME = ROOT / 'runtime'   # --runtime: a copy of runtime/ lets a task build without touching the shared tree
 
 
 def other_os(name):
-    """A runtime file for another OS: Win32 ones (*_win.*, platform/win32.c, totk.rc) off Windows, the SDL window's
+    """A runtime file for another OS: Win32 ones (*_win.*, platform/win32.c, tacticbunnies.rc) off Windows, the SDL window's
     (*_sdl.*) and platform/linux.c on Windows."""
     stem = name.rsplit('.', 1)[0]
     if WIN:
@@ -360,14 +349,13 @@ def module_glue(layout, linked, hashes, paths, version):
     out += ['};', f'const int rt_exefs_sha256_count = {len(hashes)};', '']
     for name in ('exefs', 'romfs', 'profile'):
         out.append(f'const char rt_default_{name}[] = {c_string(paths[name].as_posix())};')
-    number = int(DISPLAY_VERSIONS[version].replace('.', '')) if version in DISPLAY_VERSIONS else 0   # 1.0.1 -> 101
+    number = int(DISPLAY_VERSIONS[version].replace('.', '')) if version in DISPLAY_VERSIONS else 0   # 1.9.5 -> 195
     out += [f'const int rt_game_version = {number};', f'const char rt_port_version[] = {c_string(port_version())};', '']
     return '\n'.join(out)
 
 
 def port_version():
-    """VERSION at the root: the repository's semver, or in a release folder the release string (make_release.py
-    version)."""
+    """VERSION at the root: the repository's semver, or in a release folder the release string."""
     path = ROOT / 'VERSION'
     return path.read_text(encoding='utf-8').strip() if path.is_file() else 'unknown'
 
@@ -442,7 +430,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=False, runtime_lib=
         sources += [out / 'modules.c']
     for src in sources:
         o = runtime_object(out, src)
-        if src.suffix == '.rc':   # windres writes no depfile: the files totk.rc embeds are listed by hand
+        if src.suffix == '.rc':   # windres writes no depfile: the files tacticbunnies.rc embeds are listed by hand
             lines.append(f'build {ninja_path(o)}: rc {ninja_path(src)} | {ninja_path(RUNTIME / "tacticbunnies.manifest")} '
                          f'{ninja_path(RUNTIME / "tacticbunnies.ico")}')
         else:
@@ -828,8 +816,8 @@ def pgo_profile(arg, version, out):
 
 def refresh_ui_catalogs(runtime, out):
     """Updates and compiles lang/*.po of the checkout runtime/ belongs to (tools/ui_text_catalogs.py) and copies the
-    .mo files into <out>/lang, where the executable reads them. Nothing to do for a release's runtime/ (headers and
-    libacrt.a only): the release ships its compiled catalogs and the installer copies them. Returns the tool's code."""
+    .mo files into <out>/lang, where the executable reads them. Nothing to do for a runtime/ without ui_text.c
+    (headers and libtbrt.a only), which comes with its compiled catalogs. Returns the tool's code."""
     if not (runtime / 'ui_text.c').is_file() or not (runtime / 'ui_text.h').is_file():
         return 0
     import ui_text_catalogs
@@ -865,7 +853,7 @@ def main():
     ap.add_argument('--no-romfs', action='store_true',
                     help='build even when the RomFS directory has no index.json (the exe then stops at start)')
     ap.add_argument('--profile', type=Path, help="tacticbunnies.exe's default profile directory (default "
-                                                 "build/profile-v101)")
+                                                 "build/profile-mrkb)")
     ap.add_argument('--toolchain', type=Path, help='llvm-mingw directory (with bin/clang.exe) to build with instead of '
                                                    'MSYS2 UCRT64 clang; on Linux an LLVM directory (bin/clang, '
                                                    'bin/llvm-ar) instead of the clang on PATH')
@@ -908,12 +896,11 @@ def main():
     extracted = ROOT / 'targets'
     paths = {'exefs': (args.exefs or extracted / 'exefs').resolve(),
              'romfs': (args.romfs or extracted / 'romfs').resolve(),
-             'profile': (args.profile or ROOT / 'build' / ('profile' if args.version == 'v0'
-                                                           else f'profile-{args.version}')).resolve()}
+             'profile': (args.profile or ROOT / 'build' / f'profile-{args.version}').resolve()}
     has_romfs = (paths['romfs'] / 'index.json').is_file()
     if not (has_romfs or args.no_romfs or args.make_runtime_lib or args.compile_only):
         sys.exit(f'{paths["romfs"] / "index.json"} not found: without the RomFS the game stops at start. Run '
-                 'tools/extract.py (it writes extracted/<version> into the [work] dir of config.local.toml), pass '
+                 'tools/nxextract (README.md, Building), pass '
                  '--romfs DIR, or --no-romfs to build without it')
     expected = args.expected
     if not expected:
@@ -925,7 +912,7 @@ def main():
     if args.ninja:
         NINJA = args.ninja.resolve()
     elif not NINJA.is_file() and (ROOT / 'bin' / ('ninja' + ('.exe' if WIN else ''))).is_file():
-        NINJA = ROOT / 'bin' / ('ninja' + ('.exe' if WIN else ''))   # the release folder (tools/make_release.py)
+        NINJA = ROOT / 'bin' / ('ninja' + ('.exe' if WIN else ''))   # a release folder
     dlls = SDL3_DLLS
     suffix = '.exe' if WIN else ''
     if args.toolchain:
@@ -984,7 +971,7 @@ def main():
     if profile:
         GEN_FLAGS.append(f'-fprofile-use={cmd_path(profile)}')
         # The profile's hash goes into the flags too (the macro itself is unused). Ninja sees a changed input by its
-        # mtime alone, and a release folder's files all carry the zip's fixed 1980 date (tools/make_release.py) at the
+        # mtime alone, and a release folder's files all carry the zip's fixed 1980 date at the
         # same path from one release to the next: the 1.19.3 -> 1.20.0 update recompiled with the new profile only the
         # chunks the lift had rewritten, kept 1.19.3's profile in the others, and ThinLTO refused to link the mix
         # ("linking module flags 'ProfileSummary': IDs have conflicting values", issue #136). Ninja also compares

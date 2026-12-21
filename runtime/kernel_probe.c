@@ -416,11 +416,11 @@ static void test_cores(Cpu *c) {
     int now, held_max;
     kern_core_stats(&now, &held_max);
     uint32_t cpus = plat_cpu_usable();
-    int gate = !cfg_bool("AC_FREE_CORES");   // the kernel's own switch
+    int gate = !cfg_bool("TB_FREE_CORES");   // the kernel's own switch
     int ok = g_run_max <= 3 && held_max <= 3 && !g_core_clash && (cpus < 4 || g_run_max == 3);
     printf("virtual cores: %d threads x %d runs on %u host CPUs: at most %d running guest code at once, at most %d "
            "core holders (kernel count), %d core-number clashes: %s\n", CORE_WORKERS, CORE_RUNS, cpus, g_run_max,
-           held_max, g_core_clash, !gate ? "not checked (AC_FREE_CORES is set)" : ok ? "ok" : "FAIL");
+           held_max, g_core_clash, !gate ? "not checked (TB_FREE_CORES is set)" : ok ? "ok" : "FAIL");
     CHECK(ok || !gate, "virtual cores");
 }
 
@@ -461,8 +461,8 @@ static void pause_hog(Cpu *c) {   // holds its core in a host call for longer th
 }
 
 static void test_pause(Cpu *c, uint32_t me) {
-    if (cfg_bool("AC_FREE_CORES")) {
-        printf("pause: not checked (AC_FREE_CORES is set)\n");
+    if (cfg_bool("TB_FREE_CORES")) {
+        printf("pause: not checked (TB_FREE_CORES is set)\n");
         return;
     }
     uint32_t run[PAUSE_RUNNERS], timed[2];

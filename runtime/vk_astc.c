@@ -1,7 +1,7 @@
-// ASTC textures on the GPU: the AC_ASTC knob, a compute decoder that turns raw blocks into the RGBA8 image the CPU
+// ASTC textures on the GPU: the TB_ASTC knob, a compute decoder that turns raw blocks into the RGBA8 image the CPU
 // decoder (tex_astc.c) would have written, and the native ASTC formats where the device samples them itself.
 //
-// AC_ASTC_BC (gpu mode only) = auto (default): 0 on a discrete GPU with 6 GB of video memory or more, bc1 below
+// TB_ASTC_BC (gpu mode only) = auto (default): 0 on a discrete GPU with 6 GB of video memory or more, bc1 below
 // it and on integrated GPUs (auto_bc). 0 keeps the decoded images as RGBA8, the quality of the ASTC data, until video
 // memory is short: the textures made after that are BC3 (vk_astc_low_memory).
 // bc1: a second pass encodes the decoded texels to block compression and the image is compressed instead of
@@ -14,7 +14,7 @@
 // Devices that sample ASTC themselves never decode, so they stay on native ASTC whatever the knob says.
 // --probe-astc holds both encoders to PSNR bounds (a correctness floor, not a quality bar).
 //
-// AC_ASTC = auto (default): native when the device reports textureCompressionASTC_LDR and the format's features,
+// TB_ASTC = auto (default): native when the device reports textureCompressionASTC_LDR and the format's features,
 // else gpu. gpu: compute decode into RGBA8 (runtime/shaders/astc_decode.comp). native: like auto, but logs when the
 // device cannot. cpu: astc_decode_ldr_mt on the uploading thread, as before. check: gpu, and every upload is also
 // decoded on the CPU and compared (waits for the GPU; for testing only).
@@ -114,11 +114,11 @@ static struct {
     VkDescriptorSetLayout dsl;
     VkPipelineLayout layout;
     VkPipeline pipe;
-    VkPipeline bc_pipe;           // the BC3 encoder (AC_ASTC_BC): the decoder's layout, bindings 0 and 1
-    VkPipeline bc1_pipe;          // the BC1 encoder (AC_ASTC_BC=bc1): the same layout, one uvec2 block out
+    VkPipeline bc_pipe;           // the BC3 encoder (TB_ASTC_BC): the decoder's layout, bindings 0 and 1
+    VkPipeline bc1_pipe;          // the BC1 encoder (TB_ASTC_BC=bc1): the same layout, one uvec2 block out
     int bc;                       // the recompression of decoded ASTC images: 0 none (RGBA8), 1 BC3
-                                  // (AC_ASTC_BC=1), 2 BC1 for the textures the alpha scan (tex_astc.c)
-                                  // proves opaque, BC3 for the rest (AC_ASTC_BC=bc1, the default)
+                                  // (TB_ASTC_BC=1), 2 BC1 for the textures the alpha scan (tex_astc.c)
+                                  // proves opaque, BC3 for the rest (TB_ASTC_BC=bc1, the default)
     PFN_vkCmdPushDescriptorSetKHR push;
     VkBuffer tab;                 // device-local copy of the tables
     VmaAllocation tab_alloc;
@@ -127,7 +127,7 @@ static struct {
 } G = {.mode = -1};
 static uint64_t n_dispatch, n_texels, n_chunks;   // n_chunks: the breadcrumb number of the next scratch chunk
 
-// AC_ASTC_TIME=1 (or vk_astc_time_enable): timestamps around the dispatches of each scratch chunk (the decode
+// TB_ASTC_TIME=1 (or vk_astc_time_enable): timestamps around the dispatches of each scratch chunk (the decode
 // alone) and around a whole vk_astc_record call (one texture upload or WriteTexels: copies and barriers included),
 // read back by later calls. Per footprint: texels and dispatch time; a new largest call is logged with both times.
 // Needs hostQueryReset (a slot is reset on the host after its read).
@@ -151,7 +151,7 @@ static uint8_t t_max_fp;
 
 static void time_init(VkCtx *c) {   // t_lock held
     if (t_on < 0) {
-        const char *e = cfg_get("AC_ASTC_TIME");
+        const char *e = cfg_get("TB_ASTC_TIME");
         t_on = e && *e && *e != '0';
     }
     if (t_on <= 0 || (t_pool && t_dev == c->device)) return;
@@ -169,7 +169,7 @@ static void time_init(VkCtx *c) {   // t_lock held
     VkQueryPoolCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP,
                                 .queryCount = 2 * TQ};
     if (!f12.hostQueryReset || !bits || vkCreateQueryPool(c->device, &qi, NULL, &t_pool) != VK_SUCCESS) {
-        rt_log("vk: AC_ASTC_TIME: no hostQueryReset or no timestamps on the queue; ASTC decodes not timed");
+        rt_log("vk: TB_ASTC_TIME: no hostQueryReset or no timestamps on the queue; ASTC decodes not timed");
         t_pool = VK_NULL_HANDLE;
         t_on = 0;
         return;
@@ -311,14 +311,14 @@ static int create_pipeline(VkCtx *c) {
     return 1;
 }
 
-// The BC3 encoder, when the device samples BC3 (every desktop GPU does): AC_ASTC_BC=1 recompresses every
-// decoded ASTC texture to it, and AC_ASTC_BC=bc1 the ones the alpha scan finds alpha-carrying.
+// The BC3 encoder, when the device samples BC3 (every desktop GPU does): TB_ASTC_BC=1 recompresses every
+// decoded ASTC texture to it, and TB_ASTC_BC=bc1 the ones the alpha scan finds alpha-carrying.
 static int create_bc_pipeline(VkCtx *c) {
     VkFormatProperties p;
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_BC3_SRGB_BLOCK, &p);
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((p.optimalTilingFeatures & need) != need) {
-        rt_log("vk: AC_ASTC_BC: the device does not sample BC3; ASTC stays RGBA8");
+        rt_log("vk: TB_ASTC_BC: the device does not sample BC3; ASTC stays RGBA8");
         return 0;
     }
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof bc3_encode_spv,
@@ -333,14 +333,14 @@ static int create_bc_pipeline(VkCtx *c) {
     vkDestroyShaderModule(c->device, m, NULL);
     if (r != VK_SUCCESS) {
         G.bc_pipe = VK_NULL_HANDLE;
-        rt_log("vk: AC_ASTC_BC: the BC3 encoder pipeline failed (%d); ASTC stays RGBA8", (int)r);
+        rt_log("vk: TB_ASTC_BC: the BC3 encoder pipeline failed (%d); ASTC stays RGBA8", (int)r);
         return 0;
     }
-    rt_log("vk: ASTC textures are encoded to BC3 after the decode (AC_ASTC_BC)");
+    rt_log("vk: ASTC textures are encoded to BC3 after the decode (TB_ASTC_BC)");
     return 1;
 }
 
-// The BC1 encoder (AC_ASTC_BC=bc1): the same colour encoding for the textures the alpha scan proves opaque,
+// The BC1 encoder (TB_ASTC_BC=bc1): the same colour encoding for the textures the alpha scan proves opaque,
 // at half of BC3's blocks. The game's own DXT1 textures need BC1 sampling, so every device that runs the
 // game has it; one that reports otherwise keeps every recompressed texture in BC3.
 static int create_bc1_pipeline(VkCtx *c) {
@@ -348,7 +348,7 @@ static int create_bc1_pipeline(VkCtx *c) {
     vkGetPhysicalDeviceFormatProperties(c->phys, VK_FORMAT_BC1_RGB_SRGB_BLOCK, &p);
     VkFormatFeatureFlags need = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
     if ((p.optimalTilingFeatures & need) != need) {
-        rt_log("vk: AC_ASTC_BC=bc1: the device does not sample BC1; the opaque textures stay BC3");
+        rt_log("vk: TB_ASTC_BC=bc1: the device does not sample BC1; the opaque textures stay BC3");
         return 0;
     }
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
@@ -363,16 +363,16 @@ static int create_bc1_pipeline(VkCtx *c) {
     vkDestroyShaderModule(c->device, m, NULL);
     if (r != VK_SUCCESS) {
         G.bc1_pipe = VK_NULL_HANDLE;
-        rt_log("vk: AC_ASTC_BC=bc1: the BC1 encoder pipeline failed (%d); the opaque textures stay BC3", (int)r);
+        rt_log("vk: TB_ASTC_BC=bc1: the BC1 encoder pipeline failed (%d); the opaque textures stay BC3", (int)r);
         return 0;
     }
-    rt_log("vk: ASTC textures the alpha scan finds opaque are encoded to BC1, the rest to BC3 (AC_ASTC_BC=bc1)");
+    rt_log("vk: ASTC textures the alpha scan finds opaque are encoded to BC1, the rest to BC3 (TB_ASTC_BC=bc1)");
     return 1;
 }
 
 static int native_device(VkCtx *c) { return c->has_astc_ldr; }
 
-// AC_ASTC_BC=auto (the default): a discrete GPU with 6 GB of video memory or more keeps the decoded textures as RGBA8,
+// TB_ASTC_BC=auto (the default): a discrete GPU with 6 GB of video memory or more keeps the decoded textures as RGBA8,
 // the quality the ASTC data has; below that, and on an integrated GPU (its video memory is the system RAM the game
 // also lives in), bc1. The size is the device-local heaps' total, not the budget: the budget is what the OS leaves
 // the process at the moment, below the card's size (a 6 GB card can report about 5.3 GiB). The threshold sits at
@@ -387,8 +387,8 @@ static const char *auto_bc(VkCtx *c) {
     if (limited) vram = limit;
     int discrete = c->props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
     const char *b = discrete && vram >= RGBA8_VRAM_MIN ? "0" : "bc1";
-    rt_log("vk: AC_ASTC_BC=auto: %s GPU, %.1f GiB of video memory%s: %s", discrete ? "discrete" : "integrated or other",
-           vram / 1073741824.0, limited ? " (AC_VRAM_LIMIT_MIB)" : "", *b == '0' ? "RGBA8" : "bc1");
+    rt_log("vk: TB_ASTC_BC=auto: %s GPU, %.1f GiB of video memory%s: %s", discrete ? "discrete" : "integrated or other",
+           vram / 1073741824.0, limited ? " (TB_VRAM_LIMIT_MIB)" : "", *b == '0' ? "RGBA8" : "bc1");
     return b;
 }
 
@@ -406,13 +406,13 @@ int vk_astc_mode(void) {
     plat_mutex_lock(&g_lock);
     reset_for(c);
     if (G.mode < 0) {
-        const char *e = cfg_value("AC_ASTC");
+        const char *e = cfg_value("TB_ASTC");
         int want = !strcmp(e, "auto") ? -1 : !strcmp(e, "cpu") ? VK_ASTC_CPU : !strcmp(e, "gpu") ? VK_ASTC_GPU
                  : !strcmp(e, "native") ? VK_ASTC_NATIVE : !strcmp(e, "check") ? VK_ASTC_CHECK : -2;
-        if (want == -2) rt_log("vk: AC_ASTC=%s is not cpu, gpu, native, check or auto: auto", e), want = -1;
+        if (want == -2) rt_log("vk: TB_ASTC=%s is not cpu, gpu, native, check or auto: auto", e), want = -1;
         if ((want == -1 || want == VK_ASTC_NATIVE) && native_device(c)) m = VK_ASTC_NATIVE;
         else {
-            if (want == VK_ASTC_NATIVE) rt_log("vk: AC_ASTC=native: the device lacks textureCompressionASTC_LDR; gpu");
+            if (want == VK_ASTC_NATIVE) rt_log("vk: TB_ASTC=native: the device lacks textureCompressionASTC_LDR; gpu");
             m = want == VK_ASTC_CPU ? VK_ASTC_CPU : want == VK_ASTC_CHECK ? VK_ASTC_CHECK : VK_ASTC_GPU;
         }
         if ((m == VK_ASTC_GPU || m == VK_ASTC_CHECK || m == VK_ASTC_NATIVE) && !G.pipe && !G.failed &&
@@ -423,12 +423,12 @@ int vk_astc_mode(void) {
         if (G.failed && m != VK_ASTC_NATIVE) m = VK_ASTC_CPU;
         G.bc = 0;
         if (m == VK_ASTC_GPU && G.pipe) {   // the recompression knob decides which encoders are built
-            const char *b = cfg_value("AC_ASTC_BC");
+            const char *b = cfg_value("TB_ASTC_BC");
             if (!strcmp(b, "auto")) b = auto_bc(c);
             if (!strcmp(b, "0")) G.bc = 0;
             else if (!strcmp(b, "1")) G.bc = create_bc_pipeline(c) ? 1 : 0;
             else {
-                if (strcmp(b, "bc1")) rt_log("vk: AC_ASTC_BC=%s is not auto, bc1, 1 or 0: bc1", b);
+                if (strcmp(b, "bc1")) rt_log("vk: TB_ASTC_BC=%s is not auto, bc1, 1 or 0: bc1", b);
                 G.bc = create_bc_pipeline(c) ? (create_bc1_pipeline(c) ? 2 : 1) : 0;
             }
         }
@@ -470,7 +470,7 @@ int vk_astc_bc(void) {
 }
 
 // Video memory is short (vk_texture.c, the first time: the device is over its budget, sweep_pressure, or an allocation
-// failed, tex_reclaim): RGBA8 was the choice of AC_ASTC_BC=auto or 0 for a card it assumed large enough, and the
+// failed, tex_reclaim): RGBA8 was the choice of TB_ASTC_BC=auto or 0 for a card it assumed large enough, and the
 // session proved it is not, or another program took the memory since (a recorder started after the game). The ASTC
 // textures made from here on are encoded to BC3, a quarter of RGBA8's bytes, for the rest of the run. The images
 // already made keep their format (each entry holds its own, TexVkFormat.astc_bc) until the cache drops them and they

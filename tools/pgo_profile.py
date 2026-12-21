@@ -1,9 +1,9 @@
-"""Merge the .profraw files of an instrumented game into tools/data/pgo/<version>.proftext.xz, the profile the
-installer optimises the generated code with (build_game.py --release-opt).
+"""Merge the .profraw files of an instrumented game into tools/data/pgo/<version>.proftext.xz, the profile
+build_game.py --pgo-use auto (and --release-opt) optimises the generated code with.
 
-    .venv/bin/python tools/build_game.py --version v101 --out build/pgo-gen --pgo-generate build/pgo-raw
-    (run build/pgo-gen/astralchain, copied into build/v101, on the scenes to cover; each run adds to build/pgo-raw)
-    .venv/bin/python tools/pgo_profile.py --version v101 build/pgo-raw
+    .venv/bin/python tools/build_game.py --version mrkb --out build/pgo-gen --pgo-generate build/pgo-raw
+    (run build/pgo-gen/tacticbunnies, copied into build/mrkb, on the scenes to cover; each run adds to build/pgo-raw)
+    .venv/bin/python tools/pgo_profile.py --version mrkb build/pgo-raw
 
 The profile is sparse: functions no run executed are left out, so clang compiles them as it does without a profile
 instead of treating them as cold. It is text compressed with xz: function names (f_<guest address>), one hash of each
@@ -11,7 +11,7 @@ function's control flow and its block counts, nothing else from the game. A func
 since the profile was taken loses its profile (clang warns and compiles it without), so take a new one when the
 generator's output changes.
 
-Needs llvm-profdata of the clang major version the release ships (tools/make_release_linux.py LLVM_VERSION).
+Needs llvm-profdata of the clang major version that compiles the game.
 Standard library only.
 """
 import argparse
@@ -30,7 +30,7 @@ PGO_DIR = ROOT / 'tools' / 'data' / 'pgo'
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('raw', nargs='+', type=Path, help='.profraw files or directories holding them')
-    ap.add_argument('--version', default='v101', help='game version (default v101)')
+    ap.add_argument('--version', default='mrkb', help='game version (default mrkb)')
     ap.add_argument('--llvm-profdata', default=shutil.which('llvm-profdata') or 'llvm-profdata')
     args = ap.parse_args()
     files = [f for p in args.raw for f in (sorted(p.glob('*.profraw')) if p.is_dir() else [p])]

@@ -17,7 +17,7 @@
 
 // ---- logging and results
 void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   // "[host] <msg>\n" to the log, one write
-// The log is stderr plus, in a game run whose stderr is not a file, logs\totk.log next to tacticbunnies.exe (main.c log_open).
+// The log is stderr plus, in a game run whose stderr is not a file, logs\tacticbunnies.log next to tacticbunnies.exe (main.c log_open).
 // rt_logf and rt_log_raw write to both without the prefix and the newline: crash reports, fatal errors, guest output.
 void rt_logf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 void rt_vlogf(const char *fmt, va_list ap);
@@ -25,8 +25,8 @@ void rt_log_raw(const char *p, size_t n);
 const char *rt_log_path(void);                  // the log file, NULL when this run writes none
 enum { RT_TRACE_SVC = 1, RT_TRACE_HOSTCALL = 2, RT_TRACE_IPC = 4, RT_TRACE_FS = 8, RT_TRACE_GFX = 16, RT_TRACE_PERF = 32,
        RT_TRACE_SCHED = 64, RT_TRACE_AUDIO = 128, RT_TRACE_PRESENT = 256, RT_TRACE_DIRTY = 512, RT_TRACE_LATENCY = 1024 };
-extern unsigned rt_trace;                       // from AC_TRACE=svc,host,ipc,fs,gfx,perf,sched,audio,present,dirty (or all)
-// prof_win.c: AC_PROFILE=<path> sampling profiler; AC_TRACE=perf frame timing (waits of the render thread)
+extern unsigned rt_trace;                       // from TB_TRACE=svc,host,ipc,fs,gfx,perf,sched,audio,present,dirty (or all)
+// prof_win.c: TB_PROFILE=<path> sampling profiler; TB_TRACE=perf frame timing (waits of the render thread)
 // PERF_TEX: texture uploads on the render thread (deswizzle, decode, staging), PERF_ASTC included
 enum { PERF_PACE, PERF_FENCE, PERF_DRAIN, PERF_PIPE, PERF_XLATE, PERF_TEX, PERF_ASTC, PERF_N };
 void prof_start(void);
@@ -35,7 +35,7 @@ uint64_t perf_begin(void);                      // start time of a wait; pair wi
 void perf_end(int kind, uint64_t t0);           // counts render-thread time only
 void perf_replay(uint64_t t0);                  // replay (NVN -> Vulkan recording) time on any thread, waits inside it included
 void perf_replay_thread(void);                  // the calling thread replays for the render thread: perf_end counts its waits
-void perf_main_thread(void);                    // the calling thread is the guest main thread (AC_PROFILE_MAIN)
+void perf_main_thread(void);                    // the calling thread is the guest main thread (TB_PROFILE_MAIN)
 // Events per 60-frame window: graphics pipelines finished by the background workers, draws skipped while pending,
 // first texture uploads and re-uploads after CPU writes, draws skipped while a shader translates in the background,
 // draws that waited for their pending pipeline and got it, draws into a target the previous frame did not render that
@@ -63,9 +63,9 @@ typedef struct {
 } PerfGpu;
 extern void (*perf_gpu_stats)(PerfGpu *out);
 // The performance overlay (perfmon.c): mode 0 off, 1 fps, 2 full. While it is on, perf_present hands every frame to
-// perfmon_frame; full also takes the event counts (perf_count) and the GPU timestamps as AC_TRACE=perf does.
+// perfmon_frame; full also takes the event counts (perf_count) and the GPU timestamps as TB_TRACE=perf does.
 void perf_set_overlay(int mode);
-int perf_gpu_timing(void);                      // GPU timestamps wanted: AC_TRACE=perf or the full overlay
+int perf_gpu_timing(void);                      // GPU timestamps wanted: TB_TRACE=perf or the full overlay
 void perf_gpu_busy(uint64_t ns);                // GPU busy time of a timed submission part (vk_sync.c, any thread)
 uint64_t perf_gpu_busy_total(void);             // its running total (the overlay's GPU time per frame)
 #define RT_RESULT(module, desc) ((uint32_t)(module) | ((uint32_t)(desc) << 9))
@@ -121,7 +121,7 @@ const char *hostfn_name(uint64_t addr);                    // name registered at
 // The sdk's libc on host code (ov_libc.c). libc_init: before ldr_load, binds memset, memmove, memcmp, strlen, strcmp
 // and strncmp when host_libc is on (memcpy is a linked override either way); libc_bind_all binds them whatever the
 // setting (--probe-libc); libc_host_fn: the host function of one of those names or memcpy, NULL for another;
-// libc_ab_frame: perf_present, every present, for AC_HOST_LIBC_AB's in-launch A/B.
+// libc_ab_frame: perf_present, every present, for TB_HOST_LIBC_AB's in-launch A/B.
 void libc_init(void);
 void libc_bind_all(void);
 GuestFn libc_host_fn(const char *name);
@@ -129,14 +129,14 @@ void libc_ab_frame(void);
 void hostfn_seal(void);                                    // build the dispatch table (rt_dispatch_init over every
                                                            // linked module); idempotent; registration ends here
 uint64_t hostfn_calls(void);                               // host-function calls so far, all threads (0 in play
-                                                           // without AC_TRACE=host or AC_CORE_DIAG: not counted)
+                                                           // without TB_TRACE=host or TB_CORE_DIAG: not counted)
 void hostfn_report(void);                                  // call count per host function to stderr, busiest first
 void hostfn_count_calls(int on);                           // count per function (on at start) or nothing (play)
-void hostfn_track_calls(void);                             // AC_CORE_DIAG: every host call in the thread's host depth
+void hostfn_track_calls(void);                             // TB_CORE_DIAG: every host call in the thread's host depth
                                                            // (and counted in the total); before guest threads start
 GuestFn hostfn_direct(uint64_t addr);                      // dispatch_miss: the function a thread's target cache may
-                                                           // hold in place of hostfn_entry (AC_HOSTFN_DIRECT), NULL
-                                                           // for nn::fs, AC_TRACE=host, AC_CORE_DIAG and any address
+                                                           // hold in place of hostfn_entry (TB_HOSTFN_DIRECT), NULL
+                                                           // for nn::fs, TB_TRACE=host, TB_CORE_DIAG and any address
                                                            // without a slot. Once it gave one, counting or tracking
                                                            // calls (the two functions above) is fatal
 int hostfn_table_size(int observers);                      // linked HOST_OVERRIDE (0) / HOST_OBSERVER (1) entries
@@ -160,7 +160,7 @@ typedef struct { uint64_t base, size; } RtRange;
 typedef struct { RtRange aslr, stack, heap, alias, kernel, hostfn; uint64_t pool; } RtGuestLayout;
 typedef struct { uint64_t base, size; uint32_t state, attr, perm, ipc, device, pad; } RtMemoryInfo;   // Horizon layout
 void mem_init(void);                                       // reserve every region; on a collision re-run the process
-                                                           // (up to 20 times, AC_REEXEC), then fatal
+                                                           // (up to 20 times, TB_REEXEC), then fatal
 const RtGuestLayout *mem_layout(void);
 uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr);                      // 0x01
 uint32_t mem_set_permission(uint64_t a, uint64_t n, uint32_t perm);             // 0x02
@@ -228,8 +228,7 @@ extern const int rt_exefs_sha256_count;
 extern const char rt_default_exefs[], rt_default_romfs[], rt_default_profile[];
 extern const int rt_game_version;                          // the game build: 195 (display version 1.9.5)
 extern const char rt_port_version[];                       // VERSION at the build's root: 0.1.0, 0.1.0+973c626 in a release
-#define RT_V110 0   // [mrkb] TotK versions of the code base this runtime came from; never this game
-#define RT_V143 0
+
 
 // ---- kernel (kernel.c)
 typedef struct RtThread RtThread;
@@ -247,16 +246,16 @@ void kern_core_back(int *away);
 void kern_checkpoint(void);                                // preemption point, at every SVC and indirect call
 // A preempt request is pending for the thread (Cpu.thread): its RtThread starts with the flag (kernel.c).
 static inline int kern_preempt_pending(const void *thread) { return __atomic_load_n((const int *)thread, __ATOMIC_RELAXED); }
-// Set once before guest threads start (AC_CORE_DIAG, AC_ASYNC_PREEMPT): guest code run from host code (hostfn.c rt_call,
-// rt_original), SVCs (svc.c) and, with AC_CORE_DIAG, every host call count their depth in the thread's second int, so
+// Set once before guest threads start (TB_CORE_DIAG, TB_ASYNC_PREEMPT): guest code run from host code (hostfn.c rt_call,
+// rt_original), SVCs (svc.c) and, with TB_CORE_DIAG, every host call count their depth in the thread's second int, so
 // the kernel knows whether a core owner runs game code at the top level.
 extern int kern_host_track;
 static inline int *kern_host_depth(void *thread) { return (int *)thread + 1; }
 void kern_host_left(void *thread);                         // back at depth 0 with a preempt request pending
-int kern_core_diag_on(void);                               // AC_CORE_DIAG
+int kern_core_diag_on(void);                               // TB_CORE_DIAG
 void kern_core_diag_frame(uint64_t frame, uint64_t interval_ns);   // perf_present, every present (also logs the
                                                            // asynchronous preemption counters)
-void kern_sched_report(uint64_t frame);                    // AC_TRACE=sched: per-thread time split, on present
+void kern_sched_report(uint64_t frame);                    // TB_TRACE=sched: per-thread time split, on present
 uint32_t kern_handle_new(int kind, void *obj);             // kind: KERN_SESSION or KERN_TMEM (ipc.c)
 void *kern_handle_get(uint32_t h, int kind);
 void kern_handle_close(uint32_t h);                        // CloseHandle from the host side, any thread; fatal on a
@@ -292,21 +291,14 @@ void fs_init(void);                                        // idempotent; paths 
 void account_uid(uint64_t out[2]);                         // the local user's nn::account::Uid {lo, hi}, persistent in
                                                            // <profile>/account.uid; fs_host.c names save data after it
 
-// ---- camera speed (camera_speed.c): AC_STICK_SENS
-float cam_speed_wanted(void);                              // the factor AC_STICK_SENS asks for, 0.1 to 3
-float cam_speed_applied(void);                             // the factor in effect: 1 until romfs.c serves the pack
-int cam_pack_build(const void *in, size_t n, const void *zsdic, size_t zsdic_n, void **out, size_t *out_n);
-                                                           // Pack/Actor/PlayerCamera.pack.zs with the camera speeds
-                                                           // multiplied, malloc'd; 0 = factor 1 or cannot (logged)
-void cam_pack_served(void);                                // romfs.c serves the multiplied pack
-// ---- game resolution (resolution.c): AC_OUTPUT_RES, AC_RENDER_SCALE
+// ---- game resolution (resolution.c): TB_OUTPUT_RES, TB_RENDER_SCALE
 uint64_t res_heap_extra_bytes(void);                       // added to the application pool (mem_init), 2 MiB steps
 uint64_t res_heap_extra_kib(void);                         // added to the HeapDef texture heap and its parent; 0 = none
 int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n);   // the HeapDef table (.byml.zs) with
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
 void res_heapdef_served(void);                             // romfs.c serves the grown table
 void res_init(void);                                       // after rt_patches_init: the patch page and the sets
-void quest_init(void);                                     // after rt_patches_init: the training menu's added rows (quest.c)
+
 // Upscaling on 1.0.1 (the scene set): the scene the game renders (the game resolution unless an upscaling mode reduced
 // it at start), whether it is reduced, and the scene a mode ("native", "quality" ... "ultra_performance") gives at the
 // game resolution (the menu's mode row).
@@ -323,15 +315,15 @@ void res_sizes(unsigned out[2], unsigned scene[2]);      // the output and scene
                                                            // until res_init switched the sets on)
 int res_is_16x9(unsigned w, unsigned h);                   // within 1% of 16:9 (the test res_init and romfs.c share)
 int res_wants_wide_overlay(const unsigned out[2]);         // not 16:9 on a game version with the camera aspect patch
-void res_wanted(unsigned out[2]);                          // the output size AC_OUTPUT_RES asks for
+void res_wanted(unsigned out[2]);                          // the output size TB_OUTPUT_RES asks for
 float res_output_scale(void);                              // the swapchain images made larger by this (vk_texture.c)
 void res_game_size(unsigned out[2]);                       // the size the game renders in: output_res with the res
                                                            // set, 1888x1062 with res1062, else res_sizes' output
 int res_hud_scale(float *sx, float *sy, int title);   // on the replay thread, for Snowdrop's UI draws
 int res_output_grid(const char *o, unsigned *w, unsigned *h);   // o is a size the 1.0.1 res set takes (16:9, 32n x
                                                            // 18n, 1280x720..3840x2160): 1 and the size; else 0
-void res_fov_live(void);                                   // AC_FOV to the camera (set fov); on a settings change
-void res_drawdist_live(void);                              // AC_DRAW_DISTANCE to the models' detail rates (set drawdist); at start too
+void res_fov_live(void);                                   // TB_FOV to the camera (set fov); on a settings change
+void res_drawdist_live(void);                              // TB_DRAW_DISTANCE to the models' detail rates (set drawdist); at start too
 // Wide pictures (aspect = wide, set wide): the game's present asks for the shape (width / height) of the frame it
 // presents, 0 for the picture's own, and the next frame's lens ratio is decided; the present thread reports the
 // window's size with each new swapchain.
@@ -358,16 +350,16 @@ double frame_step_limit_hz(void);                         // the frame rate the 
 int rt_movie_showing(void);                                // a full-screen movie is on screen (frame_rate.c); any thread
 void rt_movie_list(char *buf, size_t cap);                 // the open movies and their state, for a log line
 int frame_step_rush(void);                                 // a held cutscene far behind presents at 60 to catch up; any thread
-int frame_test_frozen(void);                               // AC_TEST_FREEZE: the audio output stands still now; any thread
+int frame_test_frozen(void);                               // TB_TEST_FREEZE: the audio output stands still now; any thread
 int frame_step_cutscene(void);                             // 1 while a cutscene holds presents to 30 under the 60 fps
                                                            // patch (frame_rate.c cutscene_rate); any thread
 int64_t frame_step_world_us(void);                         // game time since the loaded save's first frame, -1 before
-                                                           // (AC_FPS, live: 60 fps patch on or off)
+                                                           // (TB_FPS, live: 60 fps patch on or off)
 uint64_t frame_step_ticks(void);                           // game time since the first present in 60 Hz ticks (input scripts)
-// In-launch A/B measurement: AC_AB=<seconds> splits the world clock (frame_step_world_us) into blocks of that much
+// In-launch A/B measurement: TB_AB=<seconds> splits the world clock (frame_step_world_us) into blocks of that much
 // game time in the order A B B A (repeated); rt_ab() is 1 in the B blocks, 0 in A blocks, before the world clock and
-// without AC_AB. rt_knob(name, def) reads the switch
-// AC_<name> once per call (def when unset): 0 off, 2 for "ab" (on in the B blocks only), 1 for anything else;
+// without TB_AB. rt_knob(name, def) reads the switch
+// TB_<name> once per call (def when unset): 0 off, 2 for "ab" (on in the B blocks only), 1 for anything else;
 // callers keep it and test it with RT_KNOB_ON. The perf line counts the B frames of its window (tools/ab_summary.py
 // compares the windows that are wholly A or wholly B).
 int rt_ab(void);
@@ -379,7 +371,7 @@ void frame_step_present(uint64_t display_ns, int interval); // nvnQueuePresentTe
 typedef struct { const char *exefs, *romfs, *profile; int boot; double seconds; const char *shot, *gpu; } RtConfig;
                                                            // romfs: directory with romfs.bin and index.json;
                                                            // frames: --frames N (0 = no limit); shot: --shot
-                                                           // PATH; gpu: AC_GPU
+                                                           // PATH; gpu: TB_GPU
 const RtConfig *rt_config(void);
 void rt_boot_event(const char *what, Cpu *c, const char *detail);   // checkpoint log; "nvn" ends --boot
 void rt_boot(void);                                        // boot.c
@@ -389,7 +381,7 @@ void rt_boot(void);                                        // boot.c
 int probe_cfg(void);                                       // cfg_probe.c
 int probe_dpi(void);                                       // dpi_probe_win.c (Windows only)
 int probe_mods(void);                                      // mods_probe.c
-int probe_dlc(void);                                       // dlc_probe.c
+
 int probe_loader(void), probe_kernel(void), probe_ipc(void), probe_services(void), probe_fs(void);
 int probe_libc(void);                                      // libc_probe.c
 int probe_gfx_abi(void);                                   // gfx_abi_probe.c

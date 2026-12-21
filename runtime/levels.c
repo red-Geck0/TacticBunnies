@@ -58,11 +58,11 @@ int levels_print(const char *text) {
 
 const Level *level_requested(void) {
     char unit[64];
-    return plat_getenv("AC_LEVEL", unit, sizeof unit) ? levels_at(levels_find(unit)) : NULL;
+    return plat_getenv("TB_LEVEL", unit, sizeof unit) ? levels_at(levels_find(unit)) : NULL;
 }
 
-// "none", not unset: a restart keeps the command line, whose --level only counts while AC_LEVEL is not set
-void level_request(const char *unit) { plat_setenv("AC_LEVEL", unit ? unit : "none"); }
+// "none", not unset: a restart keeps the command line, whose --level only counts while TB_LEVEL is not set
+void level_request(const char *unit) { plat_setenv("TB_LEVEL", unit ? unit : "none"); }
 
 // ---- the save: JSON the game writes without spaces, edited as text
 static const char *const regions[] = {"F7B4C52556D5C0A100000001750F7170", "C7426213570CA94B0000264C676DE05E",

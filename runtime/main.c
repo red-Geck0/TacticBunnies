@@ -3,7 +3,7 @@
 //   tacticbunnies.exe [--exefs DIR] [--romfs DIR] [--profile DIR] <mode>
 //     --selftest        layout, dispatch table and host-function registry; needs no game files
 //     --probe-mods      the mods folder scan, order and switches (mods.c); needs no game files
-//     --probe-dlc       the DLC builder on archives and DLC folders of its own (dlc.c); needs no game files
+
 //     --probe-loader    load and relocate the modules, check them against the measured 1.2.1 values
 //     --probe-kernel, --probe-ipc, --probe-services, --probe-fs    host probes
 //     --probe-libc      the host memcpy, memset, memmove, memcmp, strlen, strcmp, strncmp (ov_libc.c) against the
@@ -17,7 +17,7 @@
 //     --boot            run the game to the first NVN call
 //     --seconds S       run the game (implies --boot's start-up) until the world clock (game time since the loaded
 //                       save's first frame) passed S seconds, then exit 0 at that present
-//     --shot PNG        with --seconds: save that frame; env AC_GPU=null|vulkan selects the back end
+//     --shot PNG        with --seconds: save that frame; env TB_GPU=null|vulkan selects the back end
 //     (no mode)         run the game
 //
 // Also here: the runtime services the generated code calls besides rt_dispatch and rt_svc (rt_brk, rt_udf,
@@ -42,8 +42,8 @@ unsigned rt_trace;
 
 // Log file. A game run whose stderr is not a file already (started from Explorer, a shortcut or a console) also
 // writes its log to logs\tacticbunnies.log next to tacticbunnies.exe, so a player has one to attach to a report; run_game.py and
-// `2> file` keep their own file. Each start moves the earlier logs to totk.1.log .. totk.4.log. A file stops at 64 MiB
-// (AC_TRACE can write that much). Lines from before log_open wait in a static buffer: mem_init runs first so that
+// `2> file` keep their own file. Each start moves the earlier logs to tacticbunnies.1.log .. tacticbunnies.4.log. A file stops at 64 MiB
+// (TB_TRACE can write that much). Lines from before log_open wait in a static buffer: mem_init runs first so that
 // nothing else lands in the guest address space, and an earlier open would put the CRT's heap there.
 #define LOG_KEEP 5
 #define LOG_CAP (64ull << 20)
@@ -114,10 +114,10 @@ static void log_open(int game) {
     if (cut && (size_t)(cut - dir) + sizeof "/logs" <= sizeof dir) {
         strcpy(cut, "/logs");
         plat_file_mkdir_p(dir);
-        for (int i = LOG_KEEP - 1; i > 0; i--) {   // totk.3.log -> totk.4.log, ..., tacticbunnies.log -> totk.1.log
-            if (i > 1) snprintf(from, sizeof from, "%s/totk.%d.log", dir, i - 1);
+        for (int i = LOG_KEEP - 1; i > 0; i--) {   // tacticbunnies.3.log -> tacticbunnies.4.log, ..., tacticbunnies.log -> tacticbunnies.1.log
+            if (i > 1) snprintf(from, sizeof from, "%s/tacticbunnies.%d.log", dir, i - 1);
             else snprintf(from, sizeof from, "%s/tacticbunnies.log", dir);
-            snprintf(to, sizeof to, "%s/totk.%d.log", dir, i);
+            snprintf(to, sizeof to, "%s/tacticbunnies.%d.log", dir, i);
             if (plat_file_exists(from)) plat_file_replace(from, to);
         }
         snprintf(g_log_path, sizeof g_log_path, "%s/tacticbunnies.log", dir);
@@ -136,7 +136,7 @@ static void log_open(int game) {
 }
 
 static void parse_trace(void) {
-    const char *e = cfg_get("AC_TRACE");   // no default: nothing is traced when unset
+    const char *e = cfg_get("TB_TRACE");   // no default: nothing is traced when unset
     if (!e) return;
     static const struct { const char *name; unsigned bit; } names[] = {
         {"svc", RT_TRACE_SVC}, {"host", RT_TRACE_HOSTCALL}, {"ipc", RT_TRACE_IPC}, {"fs", RT_TRACE_FS},
@@ -147,7 +147,7 @@ static void parse_trace(void) {
         int known = 0;
         for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
             if (strlen(names[i].name) == n && !strncmp(p, names[i].name, n)) rt_trace |= names[i].bit, known = 1;
-        if (!known && n) rt_log("AC_TRACE: unknown item '%.*s' (svc, host, ipc, fs, gfx, perf, sched, audio, present, dirty, latency, all)", (int)n, p);
+        if (!known && n) rt_log("TB_TRACE: unknown item '%.*s' (svc, host, ipc, fs, gfx, perf, sched, audio, present, dirty, latency, all)", (int)n, p);
         p += n + (p[n] == ',');
     }
 }
@@ -473,13 +473,13 @@ static int selftest(void) {
 
 static int usage(const char *argv0) {
     fprintf(stderr, "usage: %s [--exefs DIR] [--romfs DIR] [--profile DIR] [--level UNIT] [--levels [TEXT] | --launcher | --selftest | --probe-loader | "
-                    "--probe-cfg | --probe-dpi | --probe-mods | --probe-dlc | --probe-kernel | --probe-ipc | --probe-services | --probe-libc | --probe-fs | --probe-gfx-abi | "
+                    "--probe-cfg | --probe-dpi | --probe-mods | --probe-kernel | --probe-ipc | --probe-services | --probe-libc | --probe-fs | --probe-gfx-abi | "
                     "--probe-nvn | --probe-nvn-tex | --probe-window | --probe-shader | --probe-vkmem | "
                     "--probe-vkexec | --probe-astc | --probe-latency | --prepare-shaders | --warm-shaders | --compile-shaders | --boot |--seconds S [--shot PNG]]\n", argv0);
     return 2;
 }
 
-// Paths for a copied folder (tools/package_build.py). Per path: AC_EXEFS, AC_ROMFS, AC_PROFILE_DIR, else the
+// Paths for a copied folder. Per path: TB_EXEFS, TB_ROMFS, TB_PROFILE_DIR, else the
 // folder next to tacticbunnies.exe (exefs with main.npdm, romfs with romfs.bin, any profile folder) if it is there, else the
 // path baked in at build time. A relative value is relative to tacticbunnies.exe's folder.
 static char pp_exefs[PLAT_PATH_MAX * 2], pp_romfs[PLAT_PATH_MAX * 2], pp_profile[PLAT_PATH_MAX * 2];
@@ -506,9 +506,9 @@ static void portable_paths(RtConfig *c) {
     char *cut = n && n < sizeof exe ? plat_last_sep(exe) : NULL;
     if (!cut) return;
     *cut = 0;
-    c->exefs = portable_path(exe, "AC_EXEFS", "exefs", "main.npdm", pp_exefs, sizeof pp_exefs, c->exefs);
-    c->romfs = portable_path(exe, "AC_ROMFS", "romfs", "romfs.bin", pp_romfs, sizeof pp_romfs, c->romfs);
-    c->profile = portable_path(exe, "AC_PROFILE_DIR", "profile", NULL, pp_profile, sizeof pp_profile, c->profile);
+    c->exefs = portable_path(exe, "TB_EXEFS", "exefs", "main.npdm", pp_exefs, sizeof pp_exefs, c->exefs);
+    c->romfs = portable_path(exe, "TB_ROMFS", "romfs", "romfs.bin", pp_romfs, sizeof pp_romfs, c->romfs);
+    c->profile = portable_path(exe, "TB_PROFILE_DIR", "profile", NULL, pp_profile, sizeof pp_profile, c->profile);
 }
 
 int main(int argc, char **argv) {
@@ -522,26 +522,26 @@ int main(int argc, char **argv) {
     parse_trace();
     prof_start();
     // Timed guest waits (kernel.c block_inner) sleep in whole milliseconds; at the default 15.6 ms tick a 1 ms wait
-    // costs a full tick. AC_TIMER_1MS=0 keeps the default for comparison.
-    if (cfg_bool("AC_TIMER_1MS")) plat_timer_1ms();
+    // costs a full tick. TB_TIMER_1MS=0 keeps the default for comparison.
+    if (cfg_bool("TB_TIMER_1MS")) plat_timer_1ms();
     int power = plat_power_full();
     if (power >= 0)
         rt_log("power: %s", power ? "OS power throttling off (EcoQoS, timer resolution in the background)"
                                   : "OS power throttling: the opt-out was refused");
-    // Before any other thread starts: they inherit it. AC_CPU_BOOST: auto (what the frequency governor needs), 1 (the
-    // wait polling whatever the governor), 0 (off). AC_CPU_BOOST_SPIN_US: the longest poll of one wait.
+    // Before any other thread starts: they inherit it. TB_CPU_BOOST: auto (what the frequency governor needs), 1 (the
+    // wait polling whatever the governor), 0 (off). TB_CPU_BOOST_SPIN_US: the longest poll of one wait.
     {
-        const char *b = cfg_get("AC_CPU_BOOST"), *us = cfg_get("AC_CPU_BOOST_SPIN_US");
+        const char *b = cfg_get("TB_CPU_BOOST"), *us = cfg_get("TB_CPU_BOOST_SPIN_US");
         char line[192];
         plat_cpu_boost(b && !strcmp(b, "0") ? 0 : b && !strcmp(b, "1") ? 2 : 1,
                        (uint64_t)(us && atoi(us) >= 0 ? atoi(us) : 1000) * 1000u, line, sizeof line);
         rt_log("cpu: %s", line);
     }
     cfg = (RtConfig){.exefs = rt_default_exefs, .romfs = rt_default_romfs, .profile = rt_default_profile,
-                     .gpu = cfg_get("AC_GPU")};
+                     .gpu = cfg_get("TB_GPU")};
     portable_paths(&cfg);   // command-line paths below still win
     if (cfg.gpu && strcmp(cfg.gpu, "null") && strcmp(cfg.gpu, "vulkan")) {
-        rt_logf("AC_GPU must be null or vulkan, not '%s'\n", cfg.gpu);
+        rt_logf("TB_GPU must be null or vulkan, not '%s'\n", cfg.gpu);
         return 2;
     }
     const char *mode = NULL;
@@ -566,7 +566,7 @@ int main(int argc, char **argv) {
                 fprintf(stderr, "no level '%s'; --levels lists them\n", argv[i]);
                 return 2;
             }
-            if (!plat_getenv("AC_LEVEL", set, sizeof set)) level_request(argv[i]);   // set: the menu chose another
+            if (!plat_getenv("TB_LEVEL", set, sizeof set)) level_request(argv[i]);   // set: the menu chose another
         } else if (!strcmp(argv[i], "--shot")) {
             if (++i == argc) return usage(argv[0]);
             cfg.shot = argv[i];
@@ -579,12 +579,12 @@ int main(int argc, char **argv) {
     if (cfg.shot && !cfg.seconds) return usage(argv[0]);
     if (cfg.seconds && mode) return usage(argv[0]);
     char launched[4];   // "Play" restarted this process with the launcher's own command line
-    if (mode && !strcmp(mode, "--launcher") && plat_getenv("AC_LAUNCHED", launched, sizeof launched)) mode = NULL;
+    if (mode && !strcmp(mode, "--launcher") && plat_getenv("TB_LAUNCHED", launched, sizeof launched)) mode = NULL;
     log_open(!mode);
     ui_text_init();
     if (!mode) {
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints
-        hostfn_count_calls((rt_trace & RT_TRACE_HOSTCALL) != 0);   // per function only for the AC_TRACE=host report
+        hostfn_count_calls((rt_trace & RT_TRACE_HOSTCALL) != 0);   // per function only for the TB_TRACE=host report
         rt_boot();
         return 0;
     }
@@ -593,10 +593,10 @@ int main(int argc, char **argv) {
     if (!strcmp(mode, "--probe-loader")) return probe_loader();
     if (!strcmp(mode, "--probe-cfg")) return probe_cfg();
 #ifdef _WIN32
-    if (!strcmp(mode, "--probe-dpi")) return probe_dpi();   // the Win32 DPI awareness of totk.manifest
+    if (!strcmp(mode, "--probe-dpi")) return probe_dpi();   // the Win32 DPI awareness of tacticbunnies.manifest
 #endif
     if (!strcmp(mode, "--probe-mods")) return probe_mods();
-    if (!strcmp(mode, "--probe-dlc")) return probe_dlc();
+
     if (!strcmp(mode, "--probe-kernel")) return probe_kernel();
     if (!strcmp(mode, "--probe-ipc")) return probe_ipc();
     if (!strcmp(mode, "--probe-services")) return probe_services();

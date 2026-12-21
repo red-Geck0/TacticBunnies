@@ -33,9 +33,9 @@ static const char *const text_en[UI_TEXT_COUNT] = {
 
 
 def po_header(lang, font=''):
-    lines = [f'Language: {lang}\\n', 'Content-Type: text/plain; charset=UTF-8\\n', 'X-Astral-Language-Name: Test\\n']
+    lines = [f'Language: {lang}\\n', 'Content-Type: text/plain; charset=UTF-8\\n', 'X-Language-Name: Test\\n']
     if font:
-        lines.append(f'X-Astral-Font-Lang: {font}\\n')
+        lines.append(f'X-Font-Lang: {font}\\n')
     return 'msgid ""\nmsgstr ""\n' + ''.join(f'"{line}"\n' for line in lines) + '\n'
 
 

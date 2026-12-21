@@ -2,13 +2,13 @@
 # language). Add the other ids from lang/messages.pot to translate the menu as well.
 msgid ""
 msgstr ""
-"Project-Id-Version: astral-chain-pc-recomp\n"
+"Project-Id-Version: tacticbunnies\n"
 "Language: ko\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"X-Astral-Language-Name: 한국어\n"
-"X-Astral-Font-Lang: ko\n"
+"X-Language-Name: 한국어\n"
+"X-Font-Lang: ko\n"
 
 msgctxt "UI_SWKBD_TITLE"
 msgid "Text entry"

@@ -7,7 +7,7 @@
 // another shape: 3840x2160 on a 5120x1440 screen is reduced in height by the area average and enlarged in width with
 // Lanczos 2 (downscale.comp has the comparison; the area average on both axes made the steps of a slanted edge uneven
 // there). --probe-window checks the pass against the same filter computed on the CPU.
-// AC_UPSCALER=fsr|bilinear picks it, AC_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS; both apply at the next frame.
+// TB_UPSCALER=fsr|bilinear picks it, TB_SHARPNESS (0..100, 0 = no RCAS pass) sets RCAS; both apply at the next frame.
 // A scene an upscaler (DLSS, XeSS, FSR 3) scaled is sharpened by vk_dlaa.c before the game draws its HUD, with RCAS
 // from here (vk_fsr_rcas), when the window copies the picture 1:1: the present then copies it without RCAS
 // (vk_fsr_presharp_set), so the HUD stays as the game drew it and the scene is not sharpened twice. Where the window
@@ -170,13 +170,13 @@ static int ready(VkCtx *c) {
 }
 
 static int sharpness(void) {
-    int s = cfg_int("AC_SHARPNESS");
+    int s = cfg_int("TB_SHARPNESS");
     return s < 0 ? 0 : s > 100 ? 100 : s;
 }
 
 static void bind_pass(VkCommandBuffer cb, VkPipeline p, VkImageView in, VkImageView out, const float pc[8]);
 
-int vk_fsr_rcas_on(void) { return sharpness() > 0 && !strcmp(cfg_value("AC_UPSCALER"), "fsr") && ready(vk_ctx()); }
+int vk_fsr_rcas_on(void) { return sharpness() > 0 && !strcmp(cfg_value("TB_UPSCALER"), "fsr") && ready(vk_ctx()); }
 
 int vk_fsr_rcas(VkCommandBuffer cb, VkImageView src, VkImageView dst, uint32_t w, uint32_t h) {
     if (!vk_fsr_rcas_on()) return 0;
@@ -218,7 +218,7 @@ int vk_fsr_record(VkCommandBuffer cb, unsigned slot, VkImage src, VkFormat fmt, 
     int down = dw < (uint32_t)cw || dh < (uint32_t)ch;
     int mixed = down && (dw > (uint32_t)cw || dh > (uint32_t)ch);
     int same = dw + 2 >= (uint32_t)cw && dw <= (uint32_t)cw + 2 && dh + 2 >= (uint32_t)ch && dh <= (uint32_t)ch + 2;
-    int fsr = !strcmp(cfg_value("AC_UPSCALER"), "fsr") && fmt;
+    int fsr = !strcmp(cfg_value("TB_UPSCALER"), "fsr") && fmt;
     presharp_copied = 0;
     __atomic_store_n(&present_scales, fsr && !same, __ATOMIC_RELAXED);
     if (!fsr) return 0;

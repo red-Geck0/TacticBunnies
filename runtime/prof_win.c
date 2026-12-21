@@ -1,20 +1,20 @@
-// Sampling profiler (AC_PROFILE=<path>) and per-frame timing (AC_TRACE=perf). tools/prof_report.py reads the profile.
+// Sampling profiler (TB_PROFILE=<path>) and per-frame timing (TB_TRACE=perf). tools/prof_report.py reads the profile.
 // A host thread wakes every 1 ms and, for every other thread, suspends it, reads Rip and resumes it. The sampler never
 // allocates or takes a lock between SuspendThread and ResumeThread and never runs guest code. The profile is text:
 //   tacticbunnies-prof 1 / base <hex> / period_us / samples N / thread <tid> <samples> <in-exe samples> / module <base> <size> <path> /
-//   rip <hex> <count> (the top PROF_TOP Rips) / stack <count> <rip> <caller> ... (AC_PROFILE_RENDER or
-//   AC_PROFILE_CHAINS only, the top PROF_STACKS call chains)
-// With AC_PROFILE_RENDER (the render thread) or AC_PROFILE_CHAINS=1 (every thread, chains of all threads summed: for
+//   rip <hex> <count> (the top PROF_TOP Rips) / stack <count> <rip> <caller> ... (TB_PROFILE_RENDER or
+//   TB_PROFILE_CHAINS only, the top PROF_STACKS call chains)
+// With TB_PROFILE_RENDER (the render thread) or TB_PROFILE_CHAINS=1 (every thread, chains of all threads summed: for
 // short frame ranges, as each sample copies a stack) the sampler also copies up to STK_COPY bytes of the suspended
 // thread's stack and, after
 // ResumeThread, unwinds the copy with the .pdata tables (RtlVirtualUnwind), so it takes no lock while the thread is
 // suspended. The unwind stops at the first frame outside the copy; deeper callers are cut.
-// AC_PROFILE_SLOW=<ms> keeps every thread's chains of the last half second in a ring (a thread outside the exe, mostly
+// TB_PROFILE_SLOW=<ms> keeps every thread's chains of the last half second in a ring (a thread outside the exe, mostly
 // waiting, copies 8 KiB of stack, one in it STK_COPY; a thread that ran no cycle since its previous sample is not
 // suspended and repeats its previous chain; a sample that took over 2 ms to stop its thread, which happens while the
 // thread is in a long kernel call, is written as `tstall <tid> <ms into the window> <ms stopping> <rip>...` with the
 // chain where the thread stopped) and, after a present at least <ms> after the previous one, writes
-// that interval's samples (plus the 20 ms before) to <AC_PROFILE>.f<frame>: the profile format, one `stack 1` line per
+// that interval's samples (plus the 20 ms before) to <TB_PROFILE>.f<frame>: the profile format, one `stack 1` line per
 // sample, and `tstack <tid> <ms into the window> <rip>...` lines that keep the thread and the time. At most 64 dumps.
 #include <windows.h>
 #include <psapi.h>
@@ -44,7 +44,7 @@
 
 typedef struct { uint64_t rip, n; } RipCount;
 #define PROF_DEPTH 24             // frames kept per call chain, the sampled Rip first
-// cycles, depth, last: AC_PROFILE_SLOW only, the thread's cycle count and chain at its previous sample
+// cycles, depth, last: TB_PROFILE_SLOW only, the thread's cycle count and chain at its previous sample
 typedef struct { DWORD tid; HANDLE h; uint64_t n, in_exe, cycles; uint32_t depth; uint64_t last[PROF_DEPTH]; } ThreadSlot;
 
 static RipCount table[PROF_SLOTS];
@@ -59,14 +59,14 @@ static const char *out_path;
 static HANDLE sampler;
 static volatile LONG stop, written;
 static uintptr_t exe_lo, exe_hi;
-static int only_render;             // AC_PROFILE_RENDER=1: sample the render thread only
-static int only_main;               // AC_PROFILE_MAIN=1: sample the guest main thread only
-static int chains;                  // call chains are kept: AC_PROFILE_RENDER or AC_PROFILE_CHAINS
+static int only_render;             // TB_PROFILE_RENDER=1: sample the render thread only
+static int only_main;               // TB_PROFILE_MAIN=1: sample the guest main thread only
+static int chains;                  // call chains are kept: TB_PROFILE_RENDER or TB_PROFILE_CHAINS
 static volatile uint64_t cur_frame; // last presented frame
-static uint64_t frame_lo, frame_hi; // AC_PROFILE_FRAMES=<lo>-<hi>: sample only while presents lo..hi-1 are pending
-static int64_t world_lo, world_hi;  // AC_PROFILE_FRAMES=w<lo>-<hi>: only while the world clock is in [lo, hi) s (us)
+static uint64_t frame_lo, frame_hi; // TB_PROFILE_FRAMES=<lo>-<hi>: sample only while presents lo..hi-1 are pending
+static int64_t world_lo, world_hi;  // TB_PROFILE_FRAMES=w<lo>-<hi>: only while the world clock is in [lo, hi) s (us)
 
-#define SLOW_RING (1u << 15)        // AC_PROFILE_SLOW: about 0.5 s of samples of every thread
+#define SLOW_RING (1u << 15)        // TB_PROFILE_SLOW: about 0.5 s of samples of every thread
 #define SLOW_DUMPS 64
 typedef struct { uint64_t t; DWORD tid; uint32_t depth; uint64_t rip[PROF_DEPTH]; } Sample;
 static Sample ring[SLOW_RING];
@@ -74,7 +74,7 @@ static uint64_t ring_n;
 #define STALL_RING 1024
 static Sample stalls[STALL_RING];   // t: when the stop began; rip[PROF_DEPTH - 1] holds the stop's ns
 static uint64_t stall_n;
-static uint64_t slow_ns;            // AC_PROFILE_SLOW in ns, 0 off
+static uint64_t slow_ns;            // TB_PROFILE_SLOW in ns, 0 off
 static volatile LONG64 dump_lo, dump_hi, dump_frame;   // the render thread asks for a window, the sampler writes it
 
 static void count_rip(uint64_t rip) {
@@ -329,18 +329,18 @@ void prof_sampler_write(void) {
 }
 
 int prof_sampler_start(void) {
-    out_path = cfg_get("AC_PROFILE");
+    out_path = cfg_get("TB_PROFILE");
     if (!out_path || !*out_path) {
         out_path = NULL;
         return 0;
     }
-    only_render = cfg_get("AC_PROFILE_RENDER") != NULL;
-    only_main = !only_render && cfg_get("AC_PROFILE_MAIN") != NULL;
-    const char *ch = cfg_get("AC_PROFILE_CHAINS");
-    const char *sl = cfg_get("AC_PROFILE_SLOW");
+    only_render = cfg_get("TB_PROFILE_RENDER") != NULL;
+    only_main = !only_render && cfg_get("TB_PROFILE_MAIN") != NULL;
+    const char *ch = cfg_get("TB_PROFILE_CHAINS");
+    const char *sl = cfg_get("TB_PROFILE_SLOW");
     slow_ns = sl && atoi(sl) > 0 ? (uint64_t)atoi(sl) * 1000000ull : 0;
     chains = only_render || only_main || slow_ns || (ch && *ch && strcmp(ch, "0"));
-    const char *fr = cfg_get("AC_PROFILE_FRAMES");
+    const char *fr = cfg_get("TB_PROFILE_FRAMES");
     double wl, wh;
     if (fr && fr[0] == 'w' && sscanf(fr + 1, "%lf-%lf", &wl, &wh) == 2 && wl >= 0 && wl < wh)
         world_lo = (int64_t)(wl * 1e6), world_hi = (int64_t)(wh * 1e6);
@@ -359,7 +359,7 @@ int prof_sampler_start(void) {
     return 1;
 }
 
-// perf_present, every present: the frame the sampler's AC_PROFILE_FRAMES window counts, and a AC_PROFILE_SLOW
+// perf_present, every present: the frame the sampler's TB_PROFILE_FRAMES window counts, and a TB_PROFILE_SLOW
 // dump of a present at least slow_ns after the previous one (d 0 on the first present).
 void prof_sampler_frame(uint64_t frame, uint64_t now, uint64_t d) {
     cur_frame = frame;

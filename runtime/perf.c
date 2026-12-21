@@ -1,5 +1,5 @@
-// Frame timing (AC_TRACE=perf, the frame-time summary, the performance overlay's counts), the A/B switches (rt_ab,
-// rt_knob) and AC_ONE_PER_CORE. The sampling profiler (AC_PROFILE) is the OS's (prof_win.c); without one the weak
+// Frame timing (TB_TRACE=perf, the frame-time summary, the performance overlay's counts), the A/B switches (rt_ab,
+// rt_knob) and TB_ONE_PER_CORE. The sampling profiler (TB_PROFILE) is the OS's (prof_win.c); without one the weak
 // prof_sampler_* below do nothing.
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,13 +17,13 @@
 volatile uint32_t prof_render_tid, prof_main_tid, prof_replay_tid;
 
 __attribute__((weak)) int prof_sampler_start(void) {
-    if (cfg_get("AC_PROFILE")) rt_log("prof: AC_PROFILE: no sampling profiler on this OS");
+    if (cfg_get("TB_PROFILE")) rt_log("prof: TB_PROFILE: no sampling profiler on this OS");
     return 0;
 }
 __attribute__((weak)) void prof_sampler_write(void) {}
 __attribute__((weak)) void prof_sampler_frame(uint64_t frame, uint64_t now, uint64_t d) { (void)frame, (void)now, (void)d; }
 
-// AC_TRACE=perf, AC_FLIGHT=1 or the full performance overlay: event counts are taken. Wait times are always taken
+// TB_TRACE=perf, TB_FLIGHT=1 or the full performance overlay: event counts are taken. Wait times are always taken
 // (frame-time summary). perf_base: the part fixed at start.
 static int perf_on, perf_base;
 static int overlay;   // performance overlay mode (perf_set_overlay): 0 off, 1 fps, 2 full
@@ -41,7 +41,7 @@ void perf_gpu_busy(uint64_t ns) { plat_add64(&gpu_busy_total, (int64_t)ns); }
 
 uint64_t perf_gpu_busy_total(void) { return (uint64_t)__atomic_load_n(&gpu_busy_total, __ATOMIC_RELAXED); }
 
-// The machine, once at start with AC_TRACE=perf (the menu's Performance log): a log sent with a performance report
+// The machine, once at start with TB_TRACE=perf (the menu's Performance log): a log sent with a performance report
 // names the OS, the CPU and the memory (the GPU and its driver follow in the vk: lines).
 static void machine_log(void) {
     if (!(rt_trace & RT_TRACE_PERF)) return;
@@ -70,8 +70,8 @@ void prof_write(void) {
     prof_sampler_write();
 }
 
-// ---- AC_TRACE=perf: frame interval and the time the render thread spends waiting, logged every 60 presents. The
-// flight recorder (AC_FLIGHT=1, flight.c) takes the same numbers per frame.
+// ---- TB_TRACE=perf: frame interval and the time the render thread spends waiting, logged every 60 presents. The
+// flight recorder (TB_FLIGHT=1, flight.c) takes the same numbers per frame.
 static uint64_t wait_ns[PERF_N], frame_ns[PERF_N], worst_ns[PERF_N];   // window totals, this frame, the slowest frame
 
 uint64_t perf_begin(void) { return kern_now_ns(); }
@@ -97,7 +97,7 @@ static volatile int64_t other_wait_ns;     // perf_gpu_wait on threads other tha
 static volatile int64_t render_wait_ns;    // the same on the render thread
 void (*perf_gpu_stats)(PerfGpu *out);
 
-static volatile int64_t ft_other_wait_ns;  // the same as other_wait_ns over the frame-time summary's period (AC_TRACE=perf)
+static volatile int64_t ft_other_wait_ns;  // the same as other_wait_ns over the frame-time summary's period (TB_TRACE=perf)
 
 void perf_gpu_wait(uint64_t t0) {
     if (!t0 || !__atomic_load_n(&perf_on, __ATOMIC_RELAXED)) return;
@@ -110,7 +110,7 @@ void perf_gpu_wait(uint64_t t0) {
 static volatile int64_t replay_ns;         // perf_replay: summed over the window, any thread
 static volatile int64_t frame_replay_ns;   // the same since the previous present (frame-time summary)
 
-// AC_TRACE=perf: the frequency of the processor under the render thread (at each present) and under the thread that
+// TB_TRACE=perf: the frequency of the processor under the render thread (at each present) and under the thread that
 // replays (at the end of each replay), summed over the window. A game held back by the CPU on cores far below their
 // top frequency is what plat_cpu_boost is for (platform/linux.c); the line shows whether it took.
 static volatile int64_t mhz_sum[2], mhz_n[2];   // 0 render, 1 replay
@@ -139,7 +139,7 @@ void perf_count(int kind) {
 // ---- Frame-time summary, always on: every 60 s of play and at exit one line of frame count, mean fps, 1% low and the
 // frames over 25/50/100 ms, then the worst frames of the period with the render thread's waits in them. Per frame: a
 // histogram increment, the compare against the worst list, a memset of the wait array. No allocation.
-// With AC_TRACE=perf (the menu's Performance log, what a performance report is asked to switch on) one line between
+// With TB_TRACE=perf (the menu's Performance log, what a performance report is asked to switch on) one line between
 // the two splits the period's average frame: the time the game's frame thread was busy (the frame minus its pacing
 // sleep), the waits inside it, the replay thread's time, the GPU's busy time and the fence waits of other threads, and
 // names what held the frame rate: the frame limiter (pacing at least 15% of the period), the GPU (busy for 80% of the
@@ -150,7 +150,7 @@ void perf_count(int kind) {
 typedef struct { uint64_t frame, ns, wait[PERF_N], replay; } FtWorst;
 static struct {
     uint64_t t0, frames, sum, over25, over50, over100;
-    uint64_t wait[PERF_N], replay, gpu0;   // AC_TRACE=perf: sums over the period; perf_gpu_busy_total at its start
+    uint64_t wait[PERF_N], replay, gpu0;   // TB_TRACE=perf: sums over the period; perf_gpu_busy_total at its start
     uint32_t hist[FT_BINS];
     FtWorst worst[FT_WORST];   // slowest first
     int nworst;
@@ -279,7 +279,7 @@ static void perf_gpu_line(uint64_t frame, double interval_ms, double pace_share,
 int rt_ab(void) {
     static int64_t period = -1;   // us of world clock; 0: off
     if (period < 0) {
-        const char *e = cfg_get("AC_AB");
+        const char *e = cfg_get("TB_AB");
         period = e && *e ? (int64_t)(atof(e) * 1e6) : 0;
     }
     int64_t w = period ? frame_step_world_us() : -1;
@@ -290,13 +290,13 @@ int rt_ab(void) {
 
 int rt_knob(const char *name, const char *def) {
     char key[64];
-    snprintf(key, sizeof key, "AC_%s", name);
+    snprintf(key, sizeof key, "TB_%s", name);
     const char *e = cfg_get(key);
     if (!e || !*e) e = def;
     return !strcmp(e, "ab") ? 2 : strcmp(e, "0") != 0;
 }
 
-// AC_ONE_PER_CORE=1: the process keeps the first logical processor of each physical core, so busy threads (the
+// TB_ONE_PER_CORE=1: the process keeps the first logical processor of each physical core, so busy threads (the
 // render thread, the guest cores, the job workers) never share a core's execution units with another; "ab" switches
 // it with the A/B blocks. Off by default until measured here; Savage Wind Recomp
 // reported +4-10% from the same rule on an 8-core SMT CPU.
@@ -344,9 +344,9 @@ void perf_present(uint64_t frame) {
         last = now;
         return;
     }
-    static uint64_t slow_ns;   // AC_PERF_SLOW_MS (default 50): frames at least this long get a line of their own
+    static uint64_t slow_ns;   // TB_PERF_SLOW_MS (default 50): frames at least this long get a line of their own
     if (!slow_ns) {
-        const char *e = cfg_get("AC_PERF_SLOW_MS");
+        const char *e = cfg_get("TB_PERF_SLOW_MS");
         slow_ns = (uint64_t)(e && atoi(e) > 0 ? atoi(e) : 50) * 1000000ull;
     }
     if (last) {

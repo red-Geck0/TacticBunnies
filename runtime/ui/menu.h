@@ -5,11 +5,11 @@
 //
 // F1 or Esc on the keyboard and Minus and Plus held together (consumed in poll_merged, input_menu_gate in input.h) open it;
 // F1, Esc, B or "Continue" close it. While it is open the game gets no input (input_menu, input.h) and is paused
-// (pause.c, AC_MENU_PAUSE); the cursor is released from the mouse camera. Tabs Screen, Game, Mods, Sound, Controls and Menu (L / R or Q / E switch
+// (pause.c, TB_MENU_PAUSE); the cursor is released from the mouse camera. Tabs Screen, Game, Mods, Sound, Controls and Menu (L / R or Q / E switch
 // them) hold option rows (ui/option_rows.h) over the cfg settings and the mods folder (mods.h); the bottom row has
 // "Continue" and "Quit game".
-// Test hooks (ui/menu.cpp): AC_MENU_TEST=<frame>[:<frames per page>] opens the menu at that presented frame and saves
-// one swapchain shot per tab into AC_MENU_TEST_DIR; AC_MENU_TEST_SET=<frame>:<key>=<value>[,...][;...] sets settings
+// Test hooks (ui/menu.cpp): TB_MENU_TEST=<frame>[:<frames per page>] opens the menu at that presented frame and saves
+// one swapchain shot per tab into TB_MENU_TEST_DIR; TB_MENU_TEST_SET=<frame>:<key>=<value>[,...][;...] sets settings
 // at given frames without input (SAVE=1 writes tacticbunnies.ini).
 //
 // Threads: the event functions are called by the window thread, menu_toggle by whichever thread polls the pad, the
@@ -27,7 +27,7 @@ int menu_is_open(void);
 int menu_levels_active(void);
 void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plus on the pad
 // --launcher (gfx_window_probe.c launcher_run): the menu is all there is. It stays open, its first button is "Play", which
-// saves and starts the game in a new process (AC_LAUNCHED tells main.c), and it has no notes about a running game.
+// saves and starts the game in a new process (TB_LAUNCHED tells main.c), and it has no notes about a running game.
 extern int menu_launcher;
 void menu_levels(void);                   // F2, Minus+L+R on the pad: the menu at its Levels tab, or closed again
 void menu_perf_cycle(void);               // F10: the performance overlay off, fps, full
@@ -72,13 +72,13 @@ int menu_font_usable(const uint8_t *d, uint64_t n);
 const uint8_t *menu_font_roboto(uint64_t *n);
 
 // ---- what the menu asks of the platform side (gfx_window_win.c, gfx_window_sdl.c)
-void gfx_window_apply_settings(void);     // AC_FULLSCREEN or AC_WINDOW_SIZE changed: the window follows
+void gfx_window_apply_settings(void);     // TB_FULLSCREEN or TB_WINDOW_SIZE changed: the window follows
 void gfx_window_request_close(void);      // as the window's close button: the process ends
 void gfx_window_request_restart(void);    // the same, then tacticbunnies.exe starts again with the same command line
 int gfx_window_monitor_size(int *w, int *h);   // pixels of the monitor the window is on; 0 when unknown
-double gfx_window_refresh_hz(void);            // its refresh rate (AC_FPS_LIMIT=display); 0 when unknown
+double gfx_window_refresh_hz(void);            // its refresh rate (TB_FPS_LIMIT=display); 0 when unknown
 unsigned gfx_window_dpi(void);                 // the window's DPI (96 at 100% display scale); any thread
-// The present mode the swapchain got, as a AC_VK_PRESENT value ("fifo" when mailbox is missing); "" before the first
+// The present mode the swapchain got, as a TB_VK_PRESENT value ("fifo" when mailbox is missing); "" before the first
 // swapchain. Any thread.
 const char *gfx_window_present_mode(void);
 

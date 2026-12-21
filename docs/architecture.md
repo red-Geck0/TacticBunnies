@@ -1,6 +1,10 @@
 # Architecture
 
-How the Switch build of *Astral Chain* 1.0.1 becomes a native Windows x86-64 program. The upstream projects it builds on are listed under Credits in the [README](../README.md).
+How the Switch build of *Mario + Rabbids Kingdom Battle* 1.9.5 becomes a native Windows x86-64 program. The upstream projects it builds on are listed under Credits in the [README](../README.md).
+
+This port started from the recompilation of another game, and most of this document was written for that code base: unless a
+passage names Mario + Rabbids, what it says about a game's behaviour was observed there. Patch sets named below (`set ...`) came
+with that game's code patch table, which this repository does not have.
 
 ## Starting points
 
@@ -12,7 +16,7 @@ Two MIT projects cover different halves of the problem:
 | CPU | ARM64 lifted to C, runs on x86-64 | Original ARM64 code runs directly on Apple silicon |
 | OS boundary | IPC services and SVCs | ~163 `nn::*` SDK functions replaced by symbol, 38 SVCs |
 | Graphics | Own NVN layer on Vulkan, own Maxwell translator | NVN front end + Metal 4 back end, Ryujinx translator |
-| Useful to us | Lifter, NEON-to-C lowering, Windows memory layer, tests | Everything Astral Chain-specific: host behaviour, NVN front end, version tables, patches, shader list |
+| Useful to us | Lifter, NEON-to-C lowering, Windows memory layer, tests | Everything game-specific: host behaviour, NVN front end, version tables, patches, shader list |
 
 MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code natively. LAS Recomp's host only covers what *Link's Awakening* calls. The port takes the CPU half from LAS Recomp and the game half from MacNativeGames, and writes the parts neither has: a lifter that scales to Astral Chain, and a Vulkan back end for the NVN front end.
 
@@ -20,12 +24,12 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
 
 ### 1. Input
 
-- Base 1.0.0 (`01007300020FA000`) and its 1.0.1 update (`01007300020FA800`), NSP, plus the keys of the user's console.
-- ExeFS and RomFS extraction: MacNativeGames' Python extractor (`.venv`; the port's tools decode zstd through the `zstandard` package).
-- Update merging: hactool at `1d64a83` with MacNativeGames' BKTR patches, built by `tools/build_hactool.py`.
-- Verification: our `tools/data/expected-v*.json` hashes of the ExeFS and the merged RomFS.
-- Primary version: 1.0.1, the only update. It replaces `main`; `sdk` and `rtld` are byte-identical to 1.0.0. It builds with `--version v101`, `recomp/patches-v101.txt`; the fixed RomFS address differs from 1.0.0 and is chosen by `recomp/layout.py`.
-- Windows driver: `tools/extract.py` runs the vendored extractors (`tools/vendor/macnativegames/`) and identifies the update by the SHA-256 of its `main`. hactool has no Darwin `funopen` here, so the base Program NCA is copied out of the NSP before the BKTR merge (about 11 GB of temporary space).
+- The player's own dump (XCI or NSP, base game and update 1.9.5) and their console's keys.
+- `tools/nxextract` (Rust; container, NCA, key and NSO code from Witch-Time) writes the ExeFS and the whole RomFS image
+  into `targets/`.
+- Verification: `tools/data/expected-mrkb.json` holds the hashes of the ExeFS this port handles.
+- One version, tag `mrkb`. The game reads its RomFS through nn::fs only, so `recomp/layout.py` places no image at a
+  fixed address.
 
 ### 2. CPU: lift ARM64 to C
 
@@ -63,7 +67,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
     on the generated chunks.
 - Coverage oracle: MacNativeGames' NSO rewriter lists every site where game code touches the OS (SVCs, TLS reads, counter reads, `x18`, exclusive windows, jump tables): 68,968 sites in 1.4.3 `main`. The lifter must handle every one.
 - Memory: guest address equals host address, all below 2^39 (IPC encodes 39-bit addresses). The heap, stacks and the alias region are reserved with `MEM_WRITE_WATCH`, so the graphics back end can ask which pages the CPU wrote since the last upload (`runtime/memory.c`).
-- Indirect branches go through `rt_dispatch` (`runtime/dispatch.c`), which looks the target up and tail-calls it: first in the calling thread's own cache of 1024 targets, then in the address table (`AC_DISPATCH_CACHE=0` leaves the cache empty). On Windows (a Core Ultra 9 285H, standing in a scene at 60 fps) the dispatch takes 2.1-2.2% of the samples inside the executable with the cache and 3.5% without it; the frame time is the same. An import stub (`adrp; ldr; add; br` on a GOT slot) whose slot the generator resolves to a lifted function compares the slot with that function's address and calls it directly when they match (`rt_stub_hit` in `cpu.h`), which they do unless the runtime bound a host function to the name; in the town 15 to 22% of the guest threads' indirect branches were such calls.
+- Indirect branches go through `rt_dispatch` (`runtime/dispatch.c`), which looks the target up and tail-calls it: first in the calling thread's own cache of 1024 targets, then in the address table (`TB_DISPATCH_CACHE=0` leaves the cache empty). On Windows (a Core Ultra 9 285H, standing in a scene at 60 fps) the dispatch takes 2.1-2.2% of the samples inside the executable with the cache and 3.5% without it; the frame time is the same. An import stub (`adrp; ldr; add; br` on a GOT slot) whose slot the generator resolves to a lifted function compares the slot with that function's address and calls it directly when they match (`rt_stub_hit` in `cpu.h`), which they do unless the runtime bound a host function to the name; in the town 15 to 22% of the guest threads' indirect branches were such calls.
 - The sdk's C library on host code (`runtime/ov_libc.c`): `memcpy` always (a linked override, which also reads back
   GPU-written pool storage), and with `host_libc` (default 1) `memset`, `memmove`, `memcmp`, `strlen`, `strcmp` and
   `strncmp`, bound with `hostfn_add_override` before the modules load. The lift does not change: their import stubs
@@ -80,7 +84,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   start of the game, so no fight on foot or Neuron headquarters run was possible): before, the six lifted functions,
   their stubs and `memcpy`'s path took 2.3-2.9% of the render thread's running samples (`memcmp` 1.5-1.9%: the
   uniform block compare at main+0x9d6510 and `strstr`); the render thread makes about 7,000 of these calls a frame,
-  5,500 of them `memcpy`. With `host_libc` on, two in-launch A/Bs (`AC_HOST_LIBC_AB=1`, `AC_AB=16`) gave the render
+  5,500 of them `memcpy`. With `host_libc` on, two in-launch A/Bs (`TB_HOST_LIBC_AB=1`, `TB_AB=16`) gave the render
   thread -2.5% and -3.0% guest time per frame (+-1.7 and +-1.9), and across six alternated launches its CPU time per
   frame went from 5.17-5.25 ms to 3.66-4.58 ms. On Linux (ROG Ally at 15 W, 2026-11-21) the copies and fills of
   64 KiB or more no longer lift the write watch ahead (`plat_mem_will_write`): nearly all their pages are unprotected,
@@ -93,7 +97,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   stub and dispatch (mostly 0.1-0.5 ns for the dispatch alone since `hostfn_direct`) plus a few ns of register stores
   per call, at most about 0.5% of the render thread, with the hottest `memcpy` callers reaching the stub by tail calls.
 - Host calls (`runtime/hostfn.c`): on a miss the thread's target cache takes the host function itself in place of
-  `hostfn_entry` (`hostfn_direct`, default 1), except for `nn::fs`, `AC_TRACE=host` and `AC_CORE_DIAG`. On a ROG Ally
+  `hostfn_entry` (`hostfn_direct`, default 1), except for `nn::fs`, `TB_TRACE=host` and `TB_CORE_DIAG`. On a ROG Ally
   at 15 W in the town, four in-launch A/Bs took 1.8-2.5% off the draw command thread's CPU time per frame and 0.3-0.6%
   off the frame interval; twelve alternated launches were too noisy to show a change of the frame.
 - Testing: LAS Recomp's differential harness, every lifted instruction class checked against Unicorn (test-only, never linked into the game).
@@ -121,27 +125,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   format, and SDL3 opens the endpoint at that count (asked for 6 channels on a PRO X Wireless with Sonic on, it opened
   2), folding the 5.1 before the virtualiser sees it; WASAPI takes the 6 channel stream as it is. 7.1 ran without a
   fault in one test (the sink's table goes to 8 channels) and is left out for now.
-- zstd: the 82 `.pkz` archives of Astral Chain 1.0.1's RomFS (7225 MiB, every compressed asset; the rest is Wwise
-  audio and Bink movies) hold zstd frames, and the game's decoder runs lifted. Decoding them on the host's libzstd was
-  measured on 2026-11-22 and not kept. `ov_zstd.c` is TotK Recomp's version, with TotK 1.4.3's guest addresses, and
-  `recomp/patches-v101.txt` has no `zstd` set, so `AC_ZSTD_NATIVE` and `AC_ZSTD_CHECK` change nothing on 1.0.1.
-  The variant tried replaced the one call found into main's decoder from outside it: the `bl ZSTD_decompressStream`
-  (main+0x862300) at main+0x9a4de8, in the decompressor method at main+0x9a4dc0. It decoded whole frames on the host
-  and left frames fed in pieces to the game's decoder. Boot and the load of a first save make 1395 such calls: 1156
-  whole frames (607 MiB out) went to the host, and the other 239 calls are 66 larger frames fed in pieces of up to
-  2 MiB (633 MiB out), so the host covered about half of the bytes. Its check mode found no difference in the frames
-  it took. On a Core Ultra laptop with an Arc 140T, docked at 60 fps, two series of three alternated runs a side:
-  - in check mode the same 1156 frames took 559 ms on the host (into new buffers) and 633 ms lifted, where the lifted
-    decoder took almost three times the host's time on TotK;
-  - the save load went from 2.974 to 2.890 s in the first series and from 3.030 to 2.988 s in the second, whose two
-    sides overlap: 1-3 %;
-  - boot to the title movie went from 3.818 to 3.707 s, then from 3.715 to 3.711 s: no repeatable gain;
-  - giving the virtual core up for frames from 64 KiB, from 128 KiB or never loaded alike (2.88 to 2.93 s, two runs
-    each).
-  That gain did not justify a hook in the game's decoder and a re-lift. Not measured: a Steam Deck, a 4-6 core CPU,
-  other GPUs, area and chapter changes, play past the new game's first scene (about 30 s of it made no decode). Not
-  built: the pieced frames on the host, which would need a host stream per guest stream.
-- Settings and menu: every key with its default is in one table (`cfg.c`), read from `astralchain.ini` and `AC_*`
+- Settings and menu: every key with its default is in one table (`cfg.c`), read from `tacticbunnies.ini` and `TB_*`
   variables and written back when the in-game menu changes it. The menu and the performance overlay are Dear ImGui,
   drawn into the swapchain image (`runtime/ui/`). Their English text is compiled in (`ui_text.c`, the fallback of
   every id); every other language is a gettext catalog, `lang/<tag>.po` in the repository and `lang/<tag>.mo` beside
@@ -155,7 +139,7 @@ MacNativeGames cannot run on x86-64 as is: its CPU path executes ARM64 code nati
   changed source goes fuzzy, a new id comes in untranslated) and compiles the `.mo` files; docs/building.md "Texts and
   translations" has the workflow. The Japanese, Korean and Chinese glyphs come from a system font (Microsoft YaHei and
   the like, `plat_font_path`) merged into the font atlas, for the language names and for each catalog that names one
-  in its `X-Astral-Font-Lang` header.
+  in its `X-Font-Lang` header.
 - OS calls the host makes go through `runtime/platform/` (`platform.h`, `win32.c`), so a Linux or macOS host adds one file instead of touching the rest. The split is not finished: `tools/check_platform.py` lists the Win32 uses left in the other files.
 
 #### Threads and cores
@@ -164,8 +148,8 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
 
 - Three virtual cores. A guest thread runs guest code only while it holds a core; the others wait in a priority-ordered list.
 - Preemption. When a waiting thread has a better priority than a holder on a core it may use, exactly one holder is flagged. The holder checks the flag at its next SVC and at every indirect call (`rt_dispatch`: two loads when nobody waits), checks again under the kernel lock that a better thread still waits, and only then hands its core over. The indirect-call check comes from SavageWindRecomp's BotW port; checking only at SVCs left a better thread waiting up to 26 ms.
-- Asynchronous preemption (from MacNativeGames 8bf0893, on unless `AC_ASYNC_PREEMPT=0`). Game code can run for
-  milliseconds with neither (`AC_CORE_DIAG=1` measures it): a waiter that has spun 250 us suspends the holder and,
+- Asynchronous preemption (from MacNativeGames 8bf0893, on unless `TB_ASYNC_PREEMPT=0`). Game code can run for
+  milliseconds with neither (`TB_CORE_DIAG=1` measures it): a waiter that has spun 250 us suspends the holder and,
   if its host rip is in lifted code (not inside a host call or SVC) at host depth 0 (not in guest code that a host
   function runs through `rt_call` or `rt_original`, the only ways host code may enter guest code), moves it to `kern_ap_stub`, which
   saves the volatile registers and gives the core up there. Which host addresses are game code comes from the lifted
@@ -185,15 +169,15 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   log line names what it found (`lifted code: 2 ranges of 61454 starts` on the release link, 1 range on the plain
   one). A holder of a guest mutex counts at the priority of its
   best waiter, and one inside an SDK spin lock (TLR+0x100 `disable_count`) is not preempted: its interrupt flag is set
-  and the switch happens at SVC 0x36. `AC_ASYNC_PREEMPT=2` keeps those two without interrupting. The interruption is
+  and the switch happens at SVC 0x36. `TB_ASYNC_PREEMPT=2` keeps those two without interrupting. The interruption is
   Win32 (SuspendThread, SetThreadContext); another host needs a signal handler there, as MacNativeGames has.
 - Host work gives the core back. Queue submits, presents, GPU waits, shader translation, `nn::fs` calls and NVN memory pool setup run without a core (`NVN_BLOCKING`, `kern_core_away`), as the Switch blocks those threads in IPC, so a thread blocked in the driver or on a file does not hold up guest threads.
 - Spin waits. Loops that only another thread can end (857 in 1.4.3, 864 in 1.2.1, found by `tools/spin_waits.py`, the
   nxnative search) send their back-edges through `rt_spin_gate`, which pauses the core once per pass and hands it to a
-  waiter after 50 us of polling (`AC_SPIN`, `AC_SPIN_HANDOFF_US`). A wait that has lasted 200 us stops polling at full
+  waiter after 50 us of polling (`TB_SPIN`, `TB_SPIN_HANDOFF_US`). A wait that has lasted 200 us stops polling at full
   speed: each further pass leaves the core and sleeps an eighth of the time waited so far, 250 us at most
-  (`AC_SPIN_SLEEP_US`, 0 to keep polling).
-- `free_cores = 1` (`AC_FREE_CORES=1`) turns the gate off, for experiments only: the game crashes or hangs, usually
+  (`TB_SPIN_SLEEP_US`, 0 to keep polling).
+- `free_cores = 1` (`TB_FREE_CORES=1`) turns the gate off, for experiments only: the game crashes or hangs, usually
   at start, because its job workers all report core 0 and share per-core memory (#212).
 - Pause (`runtime/pause.c`; `menu_pause = 1`, the default: while the menu is open; `assume_focus = 0`: while the
   window is out of focus). The game sets `FocusHandlingMode` 3, AlwaysSuspend, so a Switch suspends it out of focus
@@ -240,7 +224,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
 - NVN front end from MacNativeGames (`nvn_api_*.c`, `nvn_obj.h`, texture layout and deswizzle). The game records command buffers through it; nothing reaches the GPU until the game submits.
 - Vulkan 1.3 back end in place of MacNativeGames' Metal one. At `QueueSubmitCommands` the recorded NVN commands are replayed into Vulkan command buffers (`vk_exec*.c`).
 - Memory pools. Apple's unified memory let MacNativeGames use the game's pools zero-copy. The back end imports the pools as host memory (`VK_EXT_external_memory_host`). On a discrete GPU, pools bound as buffers are mirrored in device-local memory, by the 64 KiB chunks the replay binds, and the pages the CPU wrote in them (write watch, above) are uploaded before a replay; the large storage buffers the shaders write stay in the mirror until the CPU touches them; idle pool regions are made read-only so the write-watch queries skip them (`vk_memory.c`). GPU-rendered textures are written back when the CPU reads them: on a pool invalidate, on a CPU copy, and for small targets once the CPU waits for a fence (`vk_texture.c`).
-- Replay thread. `AC_REPLAY_ASYNC=1` (the default; `=0` turns it off) moves the replay off the submitting thread onto a queue at most one frame behind the game; reads of GPU results wait for the newest writer instead of draining the queue (`vk_backend.c`). It is on because an A/B run on the dev machine with a save load and gameplay showed identical throughput; the waits were under 160 ms over 3,472 frames. That A/B predates the fix of the bound (2026-11-22): until then each queued texture release also counted as a present done, so R releases let the game run R more frames ahead. With the fix, one launch of the opening motorway at 60 fps (Arc 140T, 1080p, FIFO on a 60 Hz display, one test executable with the counting switched) kept 60.0 fps and waited for the bound 5 times, 82 ms over 6,471 frames; two launches with the old count waited 4 times (141 ms over 6,471 frames) and twice (78 ms over 6,167). A replay slower than the game, where the bound costs or saves most, was not measured in play; `--probe-vkexec` checks the bound with the replay held up.
+- Replay thread. `TB_REPLAY_ASYNC=1` (the default; `=0` turns it off) moves the replay off the submitting thread onto a queue at most one frame behind the game; reads of GPU results wait for the newest writer instead of draining the queue (`vk_backend.c`). It is on because an A/B run on the dev machine with a save load and gameplay showed identical throughput; the waits were under 160 ms over 3,472 frames. That A/B predates the fix of the bound (2026-11-22): until then each queued texture release also counted as a present done, so R releases let the game run R more frames ahead. With the fix, one launch of the opening motorway at 60 fps (Arc 140T, 1080p, FIFO on a 60 Hz display, one test executable with the counting switched) kept 60.0 fps and waited for the bound 5 times, 82 ms over 6,471 frames; two launches with the old count waited 4 times (141 ms over 6,471 frames) and twice (78 ms over 6,167). A replay slower than the game, where the bound costs or saves most, was not measured in play; `--probe-vkexec` checks the bound with the replay held up.
   Early reads (a CPU read of GPU results waiting for the part of the submission that wrote them, `vk_sync_split`,
   instead of the whole submission) were measured on 2026-11-22 and not kept. On the motorway the game starts on
   (Arc 140T, docked 1920x1080 at 60 fps, 85 to 170 s of the run, three runs), with the sync fix described below
@@ -270,24 +254,24 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   DXVK's median-of-three maximum over 32 frames) minus a margin that grows on a missed slot and shrinks back. XeLL
   has no Vulkan API. On an Arc 140T the built-in sleep took the pad read to present from 33.3 to about 23 ms at 60 fps
   and from 66.7 to about 33 ms at 30 fps (fifo, the Deck's present mode), with no more frames over 25 (50) ms than without
-  it. `AC_TRACE=latency` logs every 600 frames where a frame's time went; `--probe-latency` runs the back end on a
+  it. `TB_TRACE=latency` logs every 600 frames where a frame's time went; `--probe-latency` runs the back end on a
   synthetic game.
-- Recorder thread. The Vulkan calls the replay makes into its command buffer are made by a thread of their own (`vk_rec.c`, after Savage Wind Recomp and LAS Recomp): each `vkCmd*` copies its arguments into a packet of a ring and the recorder makes the calls in order; calls into other command buffers are made at once; the recorder also ends the command buffer, and the submit waits until it has. In the town on an RX 9070 the replay takes 17% less time on the submitting thread. It is off by default on AMD GPUs, where the driver loses the device or hangs the GPU at startup with it (`AC_VK_RECORDER=1` forces it on, `=0` makes every call on the submitting thread).
+- Recorder thread. The Vulkan calls the replay makes into its command buffer are made by a thread of their own (`vk_rec.c`, after Savage Wind Recomp and LAS Recomp): each `vkCmd*` copies its arguments into a packet of a ring and the recorder makes the calls in order; calls into other command buffers are made at once; the recorder also ends the command buffer, and the submit waits until it has. In the town on an RX 9070 the replay takes 17% less time on the submitting thread. It is off by default on AMD GPUs, where the driver loses the device or hangs the GPU at startup with it (`TB_VK_RECORDER=1` forces it on, `=0` makes every call on the submitting thread).
 - Uniform snapshot. The game rewrites per-object uniform blocks on other threads soon after it submits the frame
   that reads them, while the replay still records it. At the start of a submission's replay every uniform range it
   binds from CPU-written pools is copied, and the draws bind the copy (`vk_usnap.c`, after MacNativeGames'
-  `AC_UBO_SNAPSHOT`); without it, late draws read another object's matrix. The arenas prefer device-local memory
+  `TB_UBO_SNAPSHOT`); without it, late draws read another object's matrix. The arenas prefer device-local memory
   the CPU can write, but only within that heap's budget: without resizable BAR it is a 256 MiB window, and AMD's
   Windows driver on APUs refuses every submit once it is over budget (Longshot issue 1879, Z1 Extreme and 780M);
   past it the arena goes to host memory.
 - Repeated uniform binds. The game binds all 14 uniform slots of a stage before nearly every draw (54,560 bindings
   a frame in the town, 87% of them the range the recording already holds at that stage and slot). The recorder
-  leaves those out (`nvn_api_cmd.c` `ubo_table`; `AC_UBO_DEDUPE=0` records them all): they were 1.7 of the 2.6 MiB of
+  leaves those out (`nvn_api_cmd.c` `ubo_table`; `TB_UBO_DEDUPE=0` records them all): they were 1.7 of the 2.6 MiB of
   records a frame, copied at EndRecording and walked at the submit and by the replay, which sets its binding at such
   a record and nowhere else. The command memory reported to the game counts them as before.
 - Driver data. The NVN driver keeps a per-stage constant bank (c0) that shaders read for things like point size, dispatch size and base instance. The back end fills it the way the driver does.
-- Shaders: the Ryujinx translator 1.3.2 with MacNativeGames' patches and ours (`tools/xlate/patches/`), built with .NET 10 NativeAOT as `ac_xlate.exe` and run as a separate process. Its SPIR-V goes to Vulkan directly. `tools/prepare_shaders.py` and `astralchain.exe --prepare-shaders` translate and compile the variants of MacNativeGames' shared list ahead of play (29,587 for 1.4.3); the rest are translated on first use and cached on disk.
-- Pipelines: `VK_EXT_graphics_pipeline_library` where the driver has it. Shader stages are compiled ahead into libraries; a draw that meets a new state links them at once (fast link), and an optimised pipeline replaces the linked one when a background thread finishes it. Pipeline keys seen in play are saved and built at boot. A draw whose pipeline is not ready is skipped when one of its pass's targets was rendered in the previous frame, and waits otherwise, so one-shot passes are never lost; a full-screen draw is skipped as well rather than waiting (`AC_PIPE_SKIP`); the stage libraries a waiting draw needs are built on idle workers in parallel (`AC_PIPE_WAIT`). Without the extension, a missing pipeline is built on a worker and the draw waits or is skipped by the same rule.
+- Shaders: the Ryujinx translator 1.3.2 with MacNativeGames' patches and ours (`tools/xlate/patches/`), built with .NET 10 NativeAOT as `ac_xlate.exe` and run as a separate process. Its SPIR-V goes to Vulkan directly. `tools/prepare_shaders.py` and `tacticbunnies.exe --prepare-shaders` translate and compile the variants of MacNativeGames' shared list ahead of play (29,587 for 1.4.3); the rest are translated on first use and cached on disk.
+- Pipelines: `VK_EXT_graphics_pipeline_library` where the driver has it. Shader stages are compiled ahead into libraries; a draw that meets a new state links them at once (fast link), and an optimised pipeline replaces the linked one when a background thread finishes it. Pipeline keys seen in play are saved and built at boot. A draw whose pipeline is not ready is skipped when one of its pass's targets was rendered in the previous frame, and waits otherwise, so one-shot passes are never lost; a full-screen draw is skipped as well rather than waiting (`TB_PIPE_SKIP`); the stage libraries a waiting draw needs are built on idle workers in parallel (`TB_PIPE_WAIT`). Without the extension, a missing pipeline is built on a worker and the draw waits or is skipped by the same rule.
 - Resolution. Patch sets make the game read its output, swapchain and scene sizes from the patch page
   (MacNativeGames' sites); `resolution.c` sets them from `output_res` and `render_scale` and grows the texture heap
   and the application pool to match. Astral Chain 1.0.1 has no output set: there the `res` set does the same at the
@@ -329,7 +313,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   when the window's shape differs from the output's: `fit` letterboxes, where a 16:9 game in a wider window used to be
   stretched.
 - Wide pictures on 1.0.1 (`aspect = wide`, the default; `resolution.c` `res_wide_tick`, set `wide` of
-  `recomp/patches-v101.txt`, switched on the first time the window's shape is more than 1 % off 16:9;
+  its patch table, switched on the first time the window's shape is more than 1 % off 16:9;
   `cfg_migrate_aspect` removes, once, an ini `aspect = fit` or `stretch` from before the option and marks the file
   with `aspect_migrated = 1`; the menu's Picture shape row switches it live between wide and `fit` (`stretch` is an ini value only), and
   leaving wide sends the lenses back to 16:9 through the same sites, since the set stays on). The game's targets stay 16:9, since sizes off the 32n x 18n grid lose the device; a
@@ -358,10 +342,10 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   its extra height); the side is decided once per instance from the layout's
   own places, only instances placed at the plane's middle count (one placed elsewhere hangs on a place in the world
   or on a part of a block that has moved already), and menus keep their composition in the middle 16:9. Not done:
-  widening a layout's own backdrops that span the screen. `--shot` and `AC_SHOTS` save the
-  game's 16:9 texture; `AC_PRESENT_SHOT` saves the window's picture.
+  widening a layout's own backdrops that span the screen. `--shot` and `TB_SHOTS` save the
+  game's 16:9 texture; `TB_PRESENT_SHOT` saves the window's picture.
 - Draw distance (`draw_distance`, 100 to 400 %, 100 by default and in the Steam Deck profile; `resolution.c`
-  `res_drawdist_live`, set `drawdist` of `recomp/patches-v101.txt`). A model holds up to four level-of-detail rates
+  `res_drawdist_live`, set `drawdist` of its patch table). A model holds up to four level-of-detail rates
   in 0..1 (`DistRate0` to `DistRate2`, the steps between its four levels, and `LostDistRate`, below which it is not
   drawn). The set divides each rate by the percentage where the model's set-up stores the defaults and where its
   named parameters are read, so models keep their finer level, and small ones stay drawn, from further away. In
@@ -371,13 +355,13 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   (main+0x991220, one or two entries a frame in the city, nothing visible changed) and the radius placed objects are
   made within (20 m, main+0x4bb1ac).
 - No HUD (`hud = 0`; F12 and the menu's Game tab switch and save it; `resolution.c` `res_hud_tick`, set `nohud` of
-  `recomp/patches-v101.txt`). The game sends a layout instance's parts to the renderer from two functions
+  its patch table). The game sends a layout instance's parts to the renderer from two functions
   (main+0x9177d0 for an instance with a layer of its own, main+0x915e50 for the queued ones); the set's site in
   each makes an instance of the gameplay HUD's archive (`hud2`) read as one with nothing to draw
   (`rt_hud_off23_x8`, `rt_hud_off22_x8`). The game keeps updating those layouts, so the HUD is back whole in the
   frame after the set goes off, and the menus, the title screen, the loading screens and the dialogue's lines,
   which are not `hud2` layouts, stay. The game's present switches the set when the setting changed.
-- Photo mode (`photo.c`, `vk_photo.c`, set `photo` of `recomp/patches-v101.txt`, on unless `AC_PHOTO_PATCH=0`).
+- Photo mode (`photo.c`, `vk_photo.c`, set `photo` of its patch table, on unless `TB_PHOTO_PATCH=0`).
   ZR in photo mode runs main+0x57b060, which records passes after the frame's scaling pass and before the HUD: they
   copy the output texel for texel into targets of the scene's size and draw the result into a 1280x720 RGBA8
   texture, which main+0x57b150 reads back a few frames later and stores as a JPEG in `GameData.dat`. The copy holds
@@ -394,7 +378,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   read-back gets it. A thread of its own then makes a finer album picture (area-averaged in linear light to
   1280x720), which `JpegEncoder::SetPixelData` (observed) gets in place of the pixels read back, and saves the picture
   as shown (the output stretched to the frame's shape on one axis, Catmull-Rom) as
-  `screenshots/AstralChain_<date>_<time>.png` next to the executable. The game's album stays 16:9, as its layouts and save slots are. The writer (`png.c`,
+  `screenshots/TacticBunnies_<date>_<time>.png` next to the executable. The game's album stays 16:9, as its layouts and save slots are. The writer (`png.c`,
   shared with the flight recorder's thumbnails) picks each row's filter and writes dynamic-Huffman deflate with lazy
   matching: on a Core Ultra 9 285H a 1920x1080 photo took 3.4 MB in 234 ms on that thread (zlib level 6: 3.3 MB;
   the former fixed-Huffman writer: 4.7 MB). Checked with one recorded photo replayed in Harmony Square: FSR 3 balanced,
@@ -415,7 +399,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   FSR 1 or the blit then scale. A frame without the scene (movies, loading screens) is shown at the HUD's white. The
   in-game menu is drawn into an RGBA8 image and blended on at the HUD's white. Without an HDR10 surface format
   (Windows with "Use HDR" off, a compositor without colour management) the swapchain stays SDR and the tonemap writes
-  the game's own result. `AC_SHOTS` reads the window texture, so its pictures clip highlights in HDR.
+  the game's own result. `TB_SHOTS` reads the window texture, so its pictures clip highlights in HDR.
 - Temporal upscaling (`vk_dlaa.c`, off by default): `upscaling` puts NVIDIA DLSS (`dlss`, through the driver's NGX core
   loaded at run time, Windows only), Intel XeSS (`xess`, `vk_xess.c`, `libxess.dll` loaded at run time, Windows only),
   AMD FSR 3 (`fsr3`, `vk_fsr3.c`, every OS; `auto` is DLSS where it can run, else FSR 3) or AMD FSR 4 (`fsr4`,
@@ -441,7 +425,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   the tonemapped composite, which is sRGB-encoded, the non-linear colour flags. AMD's loader makes its newest
   upscaler that takes the GPU, FSR 3.1 where FSR 4 does not run (provider 3.1.6 on an Arc 140T), without an error:
   `vk_fsr4.c` asks the context for its version and, when it is not FSR 4, destroys it and turns FSR 4 off for the
-  run (`AC_FSR4_ANY_VERSION=1`, a test switch, keeps the context). The library picks FSR 4's model from the GPU
+  run (`TB_FSR4_ANY_VERSION=1`, a test switch, keeps the context). The library picks FSR 4's model from the GPU
   family: the full network on the Radeon RX 7000 and 9000 series, a version of it for the RX 6000, FSR 4 Lite on its
   integrated GPUs. The SDK 2.4.0 DLL lists no family for the integrated RDNA 3 GPUs before the Radeon 890M (a Ryzen
   Z1 Extreme's 780M got FSR 3.1.6), so on Linux, where ffx-vk-linux answers the library's question about the family,
@@ -464,7 +448,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   alternated): with a cold driver cache and no kernels in the pipeline cache the first resolved frame took 5602 and
   6261 ms without the pre-warm and 16.2 and 18.0 ms with it, the start unchanged; with warm caches frames 1-5 stayed
   at 14-21 ms either way, and a throw-away evaluation changed nothing. Upscaled with a cold cache and other GPUs: not
-  measured. `AC_UPSCALER_PREWARM` is the test knob: `0` as before, `2` synchronous, `3` with the throw-away
+  measured. `TB_UPSCALER_PREWARM` is the test knob: `0` as before, `2` synchronous, `3` with the throw-away
   evaluation. DLSS's feature is made there only with `2` or `3`: that path has never run (no NVIDIA GPU at hand), so
   by default DLSS still makes its feature at its first frame, and its gain is not measured. With `upscaling = fsr4`
   at start the device also enables
@@ -482,11 +466,11 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   (256 bytes: view, projection, view-projection, inverse view), and one reprojection matrix (last frame's
   view-projection times the inverse of this frame's, in double precision on the CPU) takes every depth pixel to last
   frame's position. Over them comes a per-object pass (`vk_rt.c`
-  `vk_rt_motion`; `AC_DLAA_OBJMV=0` turns it off): the depth prepass's triangles, taken through transform feedback as
+  `vk_rt_motion`; `TB_DLAA_OBJMV=0` turns it off): the depth prepass's triangles, taken through transform feedback as
   they are drawn (the same ones the rays use), are turned into world space and drawn into the motion image at this
   frame's and last frame's places, so whatever moves on its own gets its own vectors, however the game moved it
   (instance table, bones, shader). A draw finds last frame's by its shader, buffers and count; triangles that stood
-  still or jumped more than 1.5 units keep the camera's. `AC_DLAA_MVDEBUG=1`
+  still or jumped more than 1.5 units keep the camera's. `TB_DLAA_MVDEBUG=1`
   shows the vectors in place of the anti-aliased picture. Camera cuts, a missed AA point for 6 presents, another scene
   size or another light target start a new history. DLSS is created with model K (the transformer) and given the
   measured frame time. After 600 presents with DLSS no longer chosen (another backend picked in the menu, or DLSS
@@ -494,7 +478,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   a load, a movie or a menu keeps them, so a run makes its feature once per pair of sizes (by the code, untested). At
   exit NGX is shut down before the device goes. The performance overlay's Scaling line names the AA while it resolves
   frames.
-  A smaller scene (`resolution.c`, the `scene` patch set of `recomp/patches-v101.txt`): the six `csel` of the game's
+  A smaller scene (`resolution.c`, the `scene` patch set of its patch table): the six `csel` of the game's
   dynamic-resolution ladder (main+0x40f18c..0x40f1dc) take every level's size from the patch page, so the game makes
   its scene targets (depth prepass, light target, bloom, composite) at the mode's share of the game resolution, on the
   32n x 18n grid the game takes (off it the first 3D frame lost the device), at least 640x360 and in handheld at most
@@ -541,7 +525,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   the run; a single refused set keeps the feature (NGX sets it up again itself), a second in a row remakes it. On
   Windows NGX takes the model beside the executable, else the one in the driver's folder: the 310.2.1 of driver
   32.0.15.9xxx (RTX 5060 Ti) predates frame generation in the DLSS SDK (310.4.0) and refused every evaluation
-  (bad00005; `AC_NGX_LOG=1` puts NGX's own log in the port's: its cached sizes stayed zero), so `vk_dlaa.c` reads the
+  (bad00005; `TB_NGX_LOG=1` puts NGX's own log in the port's: its cached sizes stayed zero), so `vk_dlaa.c` reads the
   version of the model NGX loaded and leaves frame generation off below 310.4.0, with the reason in the log. 310.4.0 and
   310.9.16 from the SDK both run. The evaluation also sets `DLSSG.BackbufferSubrect*`, the older name of
   `InputBackbufferSubrect*`, which older models read. Frame generation set at start takes NVIDIA Reflex with it
@@ -660,8 +644,8 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   in heights of the target, so ultrawide targets and `aspect = wide` (an ultrawide view in a 16:9 target) behave alike.
   On an Arc 140T, apply included: 0.72 ms (low) and 0.98 ms (high) on a 1472x828 scene (FSR 3 balanced for
   2560x1440), about 1.85 ms (low) at 2560x1440; occluding only what the sky gives and the light sent out added
-  0.16 ms (low) to the first. `AC_GPU_PASSES` times each step ("ao"),
-  `AC_AO_DEBUG=1` shows the factor alone, `2` the part of the scene the occlusion acts on (without the fog computed
+  0.16 ms (low) to the first. `TB_GPU_PASSES` times each step ("ao"),
+  `TB_AO_DEBUG=1` shows the factor alone, `2` the part of the scene the occlusion acts on (without the fog computed
   here and the light beyond what the sky gives: a check of both), `3` multiplies the fog too.
   `ao = gi` runs the occlusion as `high` and adds radiance cascades over the depth buffer (`vk_rc.c`), for the light
   the visible surfaces send each other at long range, only when the game's ambient light is known (without it the
@@ -677,11 +661,11 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   `ao_apply.frag` lets rise above 1; there, a pixel whose four texels all lie on another surface searches the 4x4
   texels around it for its own within the fade distance (with a factor far from 1 that band showed one-texel stairs
   along slanted depth edges; no measurable cost on the Arc 140T); the other levels keep their shaders' paths
-  unchanged. `AC_RC_LIGHT=zero` counts
-  the samples' whole light, `AC_RC_APPLY=0` computes without applying; `AC_RC_DEBUG=g` and `open` (with
-  `AC_RC_DEBUG_CASCADE=<i>` for one cascade alone) show the bounce and the open share of the hemisphere through
+  unchanged. `TB_RC_LIGHT=zero` counts
+  the samples' whole light, `TB_RC_APPLY=0` computes without applying; `TB_RC_DEBUG=g` and `open` (with
+  `TB_RC_DEBUG_CASCADE=<i>` for one cascade alone) show the bounce and the open share of the hemisphere through
   `ao_apply.frag`'s debug path. On an Arc 140T, 1472x828 scene, before the application: 0.68 ms for the cascades and
-  0.05 ms for the resolve (`AC_GPU_PASSES` "ao step 6" and "7"), 9.5 MiB of images, made at the first frame at `gi`
+  0.05 ms for the resolve (`TB_GPU_PASSES` "ao step 6" and "7"), 9.5 MiB of images, made at the first frame at `gi`
   and given back after 600 presents without it; applied, `gi` cost 0.83 to 0.93 ms over `high` in single runs at
   1472x828 (FSR 3 or XeSS balanced for 2560x1440), 1.2 to 1.4 ms at 2560x1440 without an upscaler.
   On captured frames the shaders match a numpy oracle (ratio of the
@@ -692,7 +676,7 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   screen-space input under the camera's motion and jitter, and sampling changes (more directions or steps, a light
   level set by the ray's footprint, a tent filter) gained 11% at most there; a 3x3 average of g had no visible effect in
   play. So the bounce is blended with last frame's at the probes, on by default at `gi` (outside the design's
-  no-history rule; `AC_RC_TEMPORAL=0` turns it off as a debug switch), reprojected with the camera and kept on the same
+  no-history rule; `TB_RC_TEMPORAL=0` turns it off as a debug switch), reprojected with the camera and kept on the same
   surface, dropped at a camera cut: offline 70% less frame-to-frame change in the shimmering patch, in game on a
   turning camera the probes' change from 0.23-0.33 to 0.05-0.06 of the mean bounce (about 80% less), for 0.02 ms and
   0.3 MiB (Arc 140T, 184x104 probes), made only at the first frame at `gi`, at the price of the bounce of moving things
@@ -715,8 +699,8 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   off, 6.4-6.9 of the machine's 63.6 GiB of system RAM free the whole time because another process holds the rest),
   and no validation error either in 90 s at the desktop profile on that GPU and on an RTX 5060 Ti.
 - ASTC textures are uploaded as they are where the device reports `textureCompressionASTC_LDR`, and decoded by a
-  compute shader everywhere else (`vk_astc.c`, `AC_ASTC`). A discrete GPU with 6 GB of video memory or more keeps
-  the decoded textures as RGBA8, their full quality (`AC_ASTC_BC=auto`, the default, resolves to `0`), and the
+  compute shader everywhere else (`vk_astc.c`, `TB_ASTC`). A discrete GPU with 6 GB of video memory or more keeps
+  the decoded textures as RGBA8, their full quality (`TB_ASTC_BC=auto`, the default, resolves to `0`), and the
   texture cache's default bound grows to half the device budget for them. Below 6 GB and on integrated GPUs
   (`bc1`) they are re-encoded on the GPU: the alpha scan of the raw storage (`tex_astc.c`, sound, the swizzle only
   permutes 16-byte sectors) picks BC1 for the provably opaque textures — the same colour quality as BC3 at half its
@@ -727,16 +711,16 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
   Video memory can still run short: the RGBA8 textures outgrow a 6 GB card, or another program takes memory after the
   game started (a recorder) and the system lowers the game's budget. Two guards, both for the rest of the session.
   Before anything fails, once the device is over its whole budget, RGBA8 turns into BC3 for every ASTC texture made
-  from then on and the texture cache's budget drops to what it holds less the overshoot past `AC_TEX_VRAM_PRESSURE`
+  from then on and the texture cache's budget drops to what it holds less the overshoot past `TB_TEX_VRAM_PRESSURE`
   (`vk_texture.c` `over_budget`, `vk_astc.c` `vk_astc_low_memory`). When an ASTC decode finds no room for its scratch
   buffer anyway, the deferred objects that are done are freed (the scratch buffers of the decodes before it first) and
   the decode runs again; then the cache budget drops the same way, the entries that can come back intact are purged
   and the decode runs again; at last the scratch is taken from system memory, slower but never left out
   (`vk_texture.c` `tex_reclaim`, `vk_astc.c` `vk_astc_record_host`). A texture that still got nothing is decoded again
   at its next use instead of keeping stale memory.
-  `AC_VRAM_LIMIT_MIB` makes the port act as if the card had that much video memory, to drive these paths on a large
+  `TB_VRAM_LIMIT_MIB` makes the port act as if the card had that much video memory, to drive these paths on a large
   card or an integrated GPU: the budget the guards read is at most the limit, the texture cache's default bound and
-  the mirror refusal follow it, and the start choices taken from the card's size (`AC_ASTC_BC=auto`, `output_res =
+  the mirror refusal follow it, and the start choices taken from the card's size (`TB_ASTC_BC=auto`, `output_res =
   auto`) take the limit as the size. On an integrated GPU the imported guest pools sit in the device-local heap; they
   leave the usage held against the limit, as a discrete card keeps them in system memory. The driver knows nothing of
   the limit, so no allocation fails past it (`vk_memory.c` `vk_mem_vram_limit`). The memory census at frames 600 and
@@ -746,11 +730,11 @@ Every guest thread is a host thread. Astral Chain assumes Horizon's scheduler: t
 - Colour render targets are made `MUTABLE_FORMAT`, for the game's views in another format. Below GFX11 RADV turns
   colour compression off for such an image unless it carries a format list, so under RADV on an RDNA 2 GPU (the
   Steam Deck, RX 6000 cards, Ryzen 6000/7000 integrated GPUs) each one gets a list of its own format and its sRGB or
-  UNORM twin (`AC_TARGET_COMPRESSION`, `vk_texture.c` `target_compression`): -3 to -4% GPU time per frame in Harmony
+  UNORM twin (`TB_TARGET_COMPRESSION`, `vk_texture.c` `target_compression`): -3 to -4% GPU time per frame in Harmony
   Square in the Steam Deck profile, measured on a Z1 Extreme whose Mesa applies the GFX10.3 rule (`tools/deck_power.sh`
   loads it). A view in a format outside the list makes the target again without one, with its content (`unlist`).
 - Draw state. A draw whose program, bound state and textures repeat reuses the previous draw's shaders and skips rebuilding its descriptor sets; descriptor sets are written through update templates (`vk_exec_draw.c`, `vk_pipeline.c`).
-- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`AC_DUMP`, or F12 with `AC_DUMP_KEY=1`; `vk_dump.c`) and a flight recorder (`AC_FLIGHT`). RenderDoc cannot capture, because it hides `VK_EXT_external_memory_host` from the application.
+- Allocation: Vulkan Memory Allocator. Debugging: Vulkan validation layers, per-pass frame dumps (`TB_DUMP`, or F12 with `TB_DUMP_KEY=1`; `vk_dump.c`) and a flight recorder (`TB_FLIGHT`). RenderDoc cannot capture, because it hides `VK_EXT_external_memory_host` from the application.
 
 Maxwell behaviour the back end has to match, and the Astral Chain bugs other ports fixed: [maxwell.md](maxwell.md).
 
@@ -766,5 +750,5 @@ Why Vulkan rather than D3D12 or wgpu:
 - Host code: the same Clang, C11.
 - Builds: `tools/build_game.py` writes a Ninja file and runs MSYS2 Ninja. Every object is hashed before linking, because a faulty RAM module once flipped bits in stored objects.
 - Analysis: Ghidra with the Switch loader, Capstone, `llvm-objdump`.
-- Players: the installer ([installer.md](installer.md)) builds the game code on the player's machine with a bundled llvm-mingw, so no recompiled code is ever distributed.
+- Players build the game code from their own dump (README.md), so no recompiled code is ever distributed.
 

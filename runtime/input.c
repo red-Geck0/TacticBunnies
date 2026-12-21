@@ -33,14 +33,14 @@ static SDL_Gamepad *pad;
 static uint64_t next_scan;
 static int pad_rumble;               // the open gamepad has rumble motors
 static volatile int32_t pad_labels[4];  // ... and the labels of its south, east, west, north buttons (PAD_LABEL_*), any thread
-static int pad_east_a;               // ... and labels its east face button A (Nintendo layout under AC_PAD_LAYOUT=auto)
+static int pad_east_a;               // ... and labels its east face button A (Nintendo layout under TB_PAD_LAYOUT=auto)
 static int pad_layout = -1;          // PAD_LAYOUT_* in effect for the open gamepad, -1 to pick again; live (cfg_version)
 static unsigned pad_layout_seen;
 static volatile int32_t pad_layout_shown = -1;   // pad_layout for the menu (any thread), -1 without a gamepad
 static volatile int32_t pad_kind_shown = PAD_KIND_NONE;   // the open gamepad's kind for the menu, NONE without one
 static SDL_JoystickID sensor_pad;    // the gamepad whose sensors the motion thread set up, 0 none
 static int sensor_ok;                // ... and it has both sensors, enabled
-static int motion_thread;            // 0 not started, 1 running, -1 off (AC_MOTION=0, no SDL)
+static int motion_thread;            // 0 not started, 1 running, -1 off (TB_MOTION=0, no SDL)
 // Co-op (input_players): the number of players the game has, and a second gamepad, opened only while it has two. pad
 // stays the first gamepad (the menu's, the solo controller's, the motion thread's); when it goes away pad2 takes its
 // place. The keyboard and the mouse go to the first player without a gamepad (player_pad).
@@ -62,7 +62,7 @@ static const SDL_GamepadButton pad_sdl[PAD_COUNT] = {
     [PAD_LPADDLE2] = SDL_GAMEPAD_BUTTON_LEFT_PADDLE2, [PAD_RPADDLE2] = SDL_GAMEPAD_BUTTON_RIGHT_PADDLE2,
 };
 
-// AC_INPUT_SCRIPT=<file>: lines "<frame> <button> [hold]" or "<frame> LSTICK|RSTICK <x> <y> [hold]", ORed into the real input.
+// TB_INPUT_SCRIPT=<file>: lines "<frame> <button> [hold]" or "<frame> LSTICK|RSTICK <x> <y> [hold]", ORed into the real input.
 // <frame> and its hold are 60 Hz ticks of game time since the first present (frame_step_ticks: presents at 60 fps), so
 // the title menus get the presses at the same game time at any frame limit. A line "@<ms> ..." is timed instead: <ms>
 // and its hold are milliseconds of the world clock (frame_step_world_us, game time since the loaded save's first
@@ -81,8 +81,8 @@ static int script_n, script_state;   // 0 not loaded, 1 loaded
 static int script_mixed;             // the script has timed lines: its untimed ones end where the world clock starts
 static int script_p2;                // the script has lines for player 2: player 2 is connected in co-op
 
-// AC_INPUT_LIVE=<file>: the same lines, read while the game runs: each line appended to the file takes effect <frame>
-// ticks after it is read (0: at once), so a test can be played from a shell that looks at AC_SHOTS pictures. What the
+// TB_INPUT_LIVE=<file>: the same lines, read while the game runs: each line appended to the file takes effect <frame>
+// ticks after it is read (0: at once), so a test can be played from a shell that looks at TB_SHOTS pictures. What the
 // file holds at start is skipped.
 enum { LIVE_MAX = 16384 };
 static FILE *live_f;
@@ -150,17 +150,17 @@ static void script_read(FILE *f, const char *path, uint64_t base) {
 }
 
 static void script_load(void) {
-    const char *live = cfg_get("AC_INPUT_LIVE"), *path = cfg_get("AC_INPUT_SCRIPT");
+    const char *live = cfg_get("TB_INPUT_LIVE"), *path = cfg_get("TB_INPUT_SCRIPT");
     plat_mutex_lock(&live_lock);
     if (script_state) { plat_mutex_unlock(&live_lock); return; }
     if (live && *live) {
         live_f = fopen(live, "rb");
-        if (!live_f) rt_log("input: cannot open AC_INPUT_LIVE %s", live);
+        if (!live_f) rt_log("input: cannot open TB_INPUT_LIVE %s", live);
         else fseek(live_f, 0, SEEK_END), live_pos = ftell(live_f), rt_log("input: live lines from %s", live);
     }
     if (path && *path) {
         FILE *f = fopen(path, "r");
-        if (!f) rt_log("input: cannot open AC_INPUT_SCRIPT %s", path);
+        if (!f) rt_log("input: cannot open TB_INPUT_SCRIPT %s", path);
         else script_read(f, path, 0), fclose(f);
     }
     script_state = 1;
@@ -203,7 +203,7 @@ static void script_apply(int player, uint64_t *b, int32_t sl[2], int32_t sr[2]) 
     }
 }
 
-// AC_INPUT_RECORD=<file>: writes the merged input as AC_INPUT_SCRIPT lines, one per button press and per stick
+// TB_INPUT_RECORD=<file>: writes the merged input as TB_INPUT_SCRIPT lines, one per button press and per stick
 // segment, so a played session replays as a script. A stick segment ends when an axis moves by more than REC_STICK_STEP.
 // An event that begins on the world clock is written timed ("@<ms>", hold in ms), one before it in ticks
 // (frame_step_ticks). When the world clock starts, held buttons and sticks are cut there and go on as timed events.
@@ -246,11 +246,11 @@ static void rec_flush_all(void) {
 
 static void rec_apply(uint64_t b, const int32_t sl[2], const int32_t sr[2]) {
     if (!rec_state) {
-        const char *path = cfg_get("AC_INPUT_RECORD");   // no default: not recording when unset
+        const char *path = cfg_get("TB_INPUT_RECORD");   // no default: not recording when unset
         rec = path && *path ? fopen(path, "w") : NULL;
         rec_state = rec ? 1 : -1;
-        if (path && *path && !rec) rt_log("input: cannot open AC_INPUT_RECORD %s", path);
-        if (rec) { fprintf(rec, "# Recorded input (AC_INPUT_RECORD); frame = 60 Hz ticks of game time, @ms = world clock.\n"); atexit(rec_flush_all);
+        if (path && *path && !rec) rt_log("input: cannot open TB_INPUT_RECORD %s", path);
+        if (rec) { fprintf(rec, "# Recorded input (TB_INPUT_RECORD); frame = 60 Hz ticks of game time, @ms = world clock.\n"); atexit(rec_flush_all);
                    rt_log("input: recording to %s", path); }
     }
     if (rec_state != 1) return;
@@ -293,26 +293,26 @@ static void rec_apply(uint64_t b, const int32_t sl[2], const int32_t sr[2]) {
     if (wrote) fflush(rec);
 }
 
-static float mouse_sens = -1;              // AC_MOUSE_SENS, 0 = mouse camera off; live (cfg_version)
+static float mouse_sens = -1;              // TB_MOUSE_SENS, 0 = mouse camera off; live (cfg_version)
 static unsigned mouse_sens_seen;
 
 static float mouse_sens_get(void) {
     unsigned ver = cfg_version();
     if (mouse_sens >= 0 && ver == mouse_sens_seen) return mouse_sens;
     mouse_sens_seen = ver;
-    double v = cfg_double("AC_MOUSE_SENS");
+    double v = cfg_double("TB_MOUSE_SENS");
     mouse_sens = (float)(v < 0 ? 0 : v > 10 ? 10 : v);
     return mouse_sens;
 }
 
 
-// ---- walk key: the keyboard's stick samples scaled down while a key is held (AC_WALK_KEY, AC_WALK_SCALE)
+// ---- walk key: the keyboard's stick samples scaled down while a key is held (TB_WALK_KEY, TB_WALK_SCALE)
 // A keyboard key is all or nothing, so every keyboard-driven stick sample is +/-32767 and the game only ever sees a
 // full tilt. Holding this key scales those two samples, which gives the half tilt a gamepad gets from its analog range,
 // so the keyboard can walk as well as run. yuzu and eden do the same with their modifier and modifier_scale settings.
 // Only the keyboard is scaled: the gamepad's axes and the mouse camera sample their own values.
-static int walk_key = KEY_NONE;        // AC_WALK_KEY as a KEY_*, KEY_NONE = off; live (cfg_version)
-static float walk_scale = 0.51f;       // AC_WALK_SCALE, 0.2 to 0.9; live (cfg_version)
+static int walk_key = KEY_NONE;        // TB_WALK_KEY as a KEY_*, KEY_NONE = off; live (cfg_version)
+static float walk_scale = 0.51f;       // TB_WALK_SCALE, 0.2 to 0.9; live (cfg_version)
 static unsigned walk_seen = ~0u;
 
 // The ini takes the key names the Controls tab writes; a hand-written line may spell them in any case.
@@ -330,7 +330,7 @@ static void walk_get(void) {
     unsigned ver = cfg_version();
     if (ver == walk_seen) return;
     walk_seen = ver;
-    const char *name = cfg_value("AC_WALK_KEY");   // "none" (the default) turns the key off
+    const char *name = cfg_value("TB_WALK_KEY");   // "none" (the default) turns the key off
     int key = KEY_NONE;
     if (*name && !name_matches(name, "none")) {
         for (int k = KEY_A; k < KEY_COUNT && key == KEY_NONE; k++)
@@ -340,10 +340,10 @@ static void walk_get(void) {
     // 0.51 rather than 0.5: a keyboard sample is 32767, and 32767 * 0.5 = 16383 falls one short of stick_bits'
     // STICK_DIR (16384), which would leave the game's stick-direction bits clear while the walk key is held. The value
     // in the settings table carries that default; this code only rejects what the table's range does not allow.
-    const char *sv = cfg_value("AC_WALK_SCALE");
+    const char *sv = cfg_value("TB_WALK_SCALE");
     char *end;
     double d = strtod(sv, &end);
-    double s = end == sv || *end || !(d >= 0.2 && d <= 0.9) ? strtod(cfg_meta("AC_WALK_SCALE")->def, NULL) : d;
+    double s = end == sv || *end || !(d >= 0.2 && d <= 0.9) ? strtod(cfg_meta("TB_WALK_SCALE")->def, NULL) : d;
     if (key != walk_key || (float)s != walk_scale) {
         walk_key = key;
         walk_scale = (float)s;
@@ -352,10 +352,7 @@ static void walk_get(void) {
     }
 }
 
-// The mouse camera as a right-stick sample, held for the whole presented frame. Under `lock`. The sample is divided by
-// the camera speed factor the game runs with (camera_speed.c, cam_speed_applied), which multiplies every right-stick
-// turn rate, so AC_MOUSE_SENS alone sets the mouse's speed; below 1 the sample stays within the stick's range, so the
-// mouse's top speed drops with the factor.
+// The mouse camera as a right-stick sample, held for the whole presented frame. Under `lock`.
 static void mouse_camera(int32_t out[2]) {
     static uint64_t frame = ~0ull, t0;
     static int32_t held[2];
@@ -378,7 +375,7 @@ static void mouse_camera(int32_t out[2]) {
             held[0] = held[1] = 0;   // frames stopped: do not hold a deflection
         }
     }
-    double k = cam_speed_applied(), x = held[0] / k, y = held[1] / k, len = sqrt(x * x + y * y);
+    double x = held[0], y = held[1], len = sqrt(x * x + y * y);
     if (len > STICK_MAX) x *= STICK_MAX / len, y *= STICK_MAX / len;
     out[0] = (int32_t)lround(x);
     out[1] = (int32_t)lround(y);
@@ -531,7 +528,7 @@ static int pad_layout_get(void) {
     if (pad_layout >= 0 && ver == pad_layout_seen) return pad_layout;
     pad_layout_seen = ver;
     int was = pad_layout;
-    const char *set = cfg_value("AC_PAD_LAYOUT");
+    const char *set = cfg_value("TB_PAD_LAYOUT");
     int kind = (int)plat_cas32(&pad_kind_shown, 0, 0);
     int forced = input_forced_layout();
     pad_layout = forced >= 0 ? forced : input_pad_layout_pick(set, pad_east_a, kind);
@@ -552,11 +549,11 @@ static int pad2_layout_get(void) {
     if (pad2_layout >= 0 && ver == pad2_layout_seen) return pad2_layout;
     pad2_layout_seen = ver;
     int forced = input_forced_layout();
-    pad2_layout = forced >= 0 ? forced : input_pad_layout_pick(cfg_value("AC_PAD_LAYOUT"), pad2_east_a, pad2_kind);
+    pad2_layout = forced >= 0 ? forced : input_pad_layout_pick(cfg_value("TB_PAD_LAYOUT"), pad2_east_a, pad2_kind);
     return pad2_layout;
 }
 
-// The AC_BIND_* values last applied, one per line; the tables are built again when one changes (the menu's remapping rows write
+// The TB_BIND_* values last applied, one per line; the tables are built again when one changes (the menu's remapping rows write
 // them while the game runs). Under lock.
 static unsigned binds_seen = ~0u;
 static char binds_applied[4096];
@@ -569,7 +566,7 @@ static void binds_refresh(void) {
     size_t len = 0;
     for (int a = 0; a < ACTION_COUNT; a++) {
         char var[32];
-        snprintf(var, sizeof var, "AC_BIND_%s", input_action_name(a));
+        snprintf(var, sizeof var, "TB_BIND_%s", input_action_name(a));
         const char *s = cfg_get(var);
         len += (size_t)snprintf(now + len, len < sizeof now ? sizeof now - len : 0, "%s\n", s ? s : "");
     }
@@ -578,18 +575,18 @@ static void binds_refresh(void) {
     input_map_configure();
 }
 
-// AC_TEST_PAD=<lx>,<ly>,<rx>,<ry> (test runs): an SDL virtual gamepad whose sticks rest at these raw SDL axis values
+// TB_TEST_PAD=<lx>,<ly>,<rx>,<ry> (test runs): an SDL virtual gamepad whose sticks rest at these raw SDL axis values
 // (-32768..32767, down is +y), attached before the first scan so it is the gamepad the game reads: drift and full
-// deflection go through the same mapping and dead zone as a real pad. With AC_INPUT set to anything but "none" (which
-// run_game.py sets) and AC_MENU_TEST it also shows that a pad resting past its dead zone still reaches the game after
+// deflection go through the same mapping and dead zone as a real pad. With TB_INPUT set to anything but "none" (which
+// run_game.py sets) and TB_MENU_TEST it also shows that a pad resting past its dead zone still reaches the game after
 // the menu closed: "3500,0,0,0" rests at 10.7 %, past the default 8 %.
 static void test_pad_attach(void) {
     static SDL_Joystick *joy;   // kept open: a virtual joystick's axes are set through an open handle
-    const char *e = cfg_get("AC_TEST_PAD");
+    const char *e = cfg_get("TB_TEST_PAD");
     int v[4];
     if (!e || !*e) return;
     if (sscanf(e, "%d,%d,%d,%d", &v[0], &v[1], &v[2], &v[3]) != 4) {
-        rt_log("input: AC_TEST_PAD=%s is not <lx>,<ly>,<rx>,<ry>; no test gamepad", e);
+        rt_log("input: TB_TEST_PAD=%s is not <lx>,<ly>,<rx>,<ry>; no test gamepad", e);
         return;
     }
     SDL_VirtualJoystickDesc d;
@@ -613,8 +610,8 @@ static void test_pad_attach(void) {
 
 static void start(void) {
     binds_refresh();
-    const char *e = cfg_get("AC_INPUT");
-    if (e && !strcmp(e, "none")) { state = -1; rt_log("input: disabled (AC_INPUT=none)"); return; }
+    const char *e = cfg_get("TB_INPUT");
+    if (e && !strcmp(e, "none")) { state = -1; rt_log("input: disabled (TB_INPUT=none)"); return; }
     if (!SDL_Init(SDL_INIT_GAMEPAD)) { state = -1; rt_log("input: SDL gamepad init failed (%s), keyboard only", SDL_GetError()); }
     else state = 1;
     if (state == 1) test_pad_attach();
@@ -660,7 +657,7 @@ static int pad_physical(uint8_t pd[PAD_COUNT]) {
     return pad_buttons(pad, pd);
 }
 
-// Under lock, state 1, after pads_update: gamepad g's buttons (Switch bits after AC_PAD_LAYOUT and the AC_BIND_* lines)
+// Under lock, state 1, after pads_update: gamepad g's buttons (Switch bits after TB_PAD_LAYOUT and the TB_BIND_* lines)
 // and sticks; 0 without g connected.
 static int pad_read_of(SDL_Gamepad *g, uint64_t *b, int32_t sl[2], int32_t sr[2]) {
     uint8_t pd[PAD_COUNT] = {0};
@@ -679,7 +676,7 @@ static int pad_read(uint64_t *b, int32_t sl[2], int32_t sr[2]) {
 
 // Under lock, co-op: player p's gamepad (NULL for none) and in *kb whether the keyboard and the mouse are theirs. The
 // gamepads take the players in order (pad, then pad2), the keyboard the first player without one, or player 1 when
-// both have one. Off (state <= 0, AC_INPUT=none): nothing.
+// both have one. Off (state <= 0, TB_INPUT=none): nothing.
 static SDL_Gamepad *player_pad(int p, int *kb) {
     SDL_Gamepad *g[2];
     int n = 0;
@@ -805,12 +802,9 @@ static void poll_merged(int who, uint64_t *buttons, int32_t *lx, int32_t *ly, in
     *held = input_release_held(raw, tilt);
     // Minus and Plus held together (gamepad or keys) open or close the menu and never reach the game; each source of
     // polls keeps its own memory of the chord
-    static int combo_held_of[3], overlay_held_of[3], page_held_of[3];
+    static int combo_held_of[3], overlay_held_of[3];
     int *combo = &combo_held_of[who + 1], *overlay_held = &overlay_held_of[who + 1];
     int32_t st[4] = {sl[0], sl[1], sr[0], sr[1]};
-    // Minus+L / Minus+R step the save page while save pages are on and no game is in progress (save_pages.c)
-    int *page_held = &page_held_of[who + 1];
-    int page_step = (*page_held || save_pages_chord_on()) ? input_save_page_gate(page_held, &b) : 0;
     // L+R+Minus+Plus step the performance overlay (F10); checked first, so it takes Minus and Plus from the menu's chord
     int overlay = *combo ? 0 : input_overlay_gate(overlay_held, &b);
     static uint64_t levels_since_of[3];
@@ -824,7 +818,6 @@ static void poll_merged(int who, uint64_t *buttons, int32_t *lx, int32_t *ly, in
     }
     if (overlay) menu_perf_cycle();
     if (levels) menu_levels();
-    if (page_step) save_pages_step(page_step);
     stick_bits(&b, sl[0], sl[1], B_SL_LEFT);
     stick_bits(&b, sr[0], sr[1], B_SR_LEFT);
     *buttons = b; *lx = sl[0]; *ly = sl[1]; *rx = sr[0]; *ry = sr[1];
@@ -855,7 +848,7 @@ static volatile uint32_t g_wait[3];  // by who + 1 (poll_merged)
 static volatile uint64_t g_closed_ns;   // plat_now_ns at the last close
 
 int input_cursor_allowed(void) {
-    const char *in = cfg_get("AC_INPUT");
+    const char *in = cfg_get("TB_INPUT");
     return !g_block && !g_menu && mouse_sens_get() > 0 && !(in && !strcmp(in, "none"));
 }
 
@@ -1059,7 +1052,7 @@ int input_pad_kind(void) {
 // *none_found: the scan ran and found no gamepad at all (not: a gamepad of another kind, or input switched off).
 static int detect_pad_kind(int *none_found) {
     *none_found = 0;
-    const char *e = cfg_get("AC_INPUT");
+    const char *e = cfg_get("TB_INPUT");
     if (e && !strcmp(e, "none")) return PAD_KIND_NONE;
     if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
         rt_log("input: auto prompts: SDL gamepad init failed (%s)", SDL_GetError());
@@ -1144,7 +1137,7 @@ int input_capture(int reset, int *id) {
 }
 
 int input_rumble_triggers_enabled(void) {
-    return cfg_bool("AC_RUMBLE_TRIGGERS");
+    return cfg_bool("TB_RUMBLE_TRIGGERS");
 }
 
 int input_rumble(uint16_t low, uint16_t high, uint32_t ms) {
@@ -1231,13 +1224,13 @@ int input_motion_enabled(void) {
     unsigned v = cfg_version();
     if (on < 0 || v != seen) {
         seen = v;
-        on = cfg_bool("AC_MOTION");
+        on = cfg_bool("TB_MOTION");
     }
     return on;
 }
 
 // 250 Hz: the gamepads update (reports read, rumble expiry) and the newest gyro and accelerometer sample goes into the
-// fusion. Without a gamepad with sensors, or with motion off (AC_MOTION=0, live), nothing is fed and the six-axis
+// fusion. Without a gamepad with sensors, or with motion off (TB_MOTION=0, live), nothing is fed and the six-axis
 // sensor reads at rest.
 static void motion_main(void *arg) {
     (void)arg;
@@ -1263,7 +1256,7 @@ void input_motion_start(void) {
     plat_mutex_lock(&lock);
     if (!state) start();
     if (!motion_thread) {
-        if (!input_motion_enabled()) rt_log("input: motion off (AC_MOTION=0); it can be turned on while the game runs");
+        if (!input_motion_enabled()) rt_log("input: motion off (TB_MOTION=0); it can be turned on while the game runs");
         if (state != 1) motion_thread = -1;
         else {
             if (!plat_thread_spawn(motion_main, NULL, "motion", 0)) rt_fatal("input: cannot start the motion thread");

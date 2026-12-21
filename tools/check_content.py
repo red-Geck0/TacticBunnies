@@ -1,7 +1,6 @@
 """Refuse files that look like game content, keys or generated game code.
 
-Runs in CI on every push and pull request, and locally as the pre-commit hook
-(.githooks/pre-commit). With no arguments it checks every tracked file; with
+Run it before each commit. With no arguments it checks every tracked file; with
 --staged it checks the files staged for the next commit.
 
 Standard library only, so it runs before any environment is set up.
@@ -28,14 +27,14 @@ BLOCKED_SUFFIXES = {
 # ExeFS modules carry no extension.
 BLOCKED_NAMES = {"main", "sdk", "rtld", "subsdk0", "subsdk1", "main.npdm"}
 
-# The controller button mods have no exception: controller-ui/ holds only the blocks
-# their authors redrew (tools/make_prompts_folders.py), and the setup draws them into
-# the player's own UI archive. An emulator mod's .dtt files are the game's archives
-# with edited glyphs, and the suffix guard refuses them like any other game file.
+# The button prompts have no exception: tools/make_prompts.py draws them into the
+# player's own archives at build time, and nothing of the game goes into the repository.
 
 
 # Written by the code generator into every file it emits.
-GENERATED_MARKER = "AC_RECOMP_" + "GENERATED_FROM_GAME_CODE"
+GENERATED_MARKER = "TB_RECOMP_" + "GENERATED_FROM_GAME_CODE"
+# Files generated before the TB_ rename carry this one.
+OLD_MARKER = "AC_RECOMP_" + "GENERATED_FROM_GAME_CODE"
 
 # A prod.keys / title.keys line: name containing key, kek or seed, then hex.
 KEY_LINE = re.compile(
@@ -66,14 +65,15 @@ def problems_for(path: Path, allow_large: bool = False) -> list[str]:
         return found
     size = path.stat().st_size
     if size > MAX_BYTES and (allow_large or path.as_posix() in LARGE_OK):
-        if GENERATED_MARKER.encode() in path.read_bytes():
+        data = path.read_bytes()
+        if GENERATED_MARKER.encode() in data or OLD_MARKER.encode() in data:
             found.append("generated from game code")
         return found
     if size > MAX_BYTES:
         found.append(f"{size // 1024} KiB, over the {MAX_BYTES // 1024} KiB limit")
         return found
     data = path.read_bytes()
-    if GENERATED_MARKER.encode() in data:
+    if GENERATED_MARKER.encode() in data or OLD_MARKER.encode() in data:
         found.append("generated from game code")
     if KEY_LINE.search(data.decode("utf-8", errors="ignore")):
         found.append("contains a key in prod.keys format")

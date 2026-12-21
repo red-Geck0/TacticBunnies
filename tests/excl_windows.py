@@ -108,7 +108,7 @@ class Windows:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--exefs', type=Path, default=ROOT / 'build' / 'extracted' / 'v101' / 'exefs')
+    ap.add_argument('--exefs', type=Path, default=ROOT / 'targets' / 'exefs')
     ap.add_argument('--modules', help='comma-separated (default: every lifted module of the ExeFS)')
     ap.add_argument('--limit', type=int, default=64, help='instructions a window may hold before it counts as unknown')
     ap.add_argument('--samples', type=int, default=8, help='failing windows printed per module')

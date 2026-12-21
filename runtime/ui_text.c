@@ -1,10 +1,9 @@
 // Text the host shows the player (ui_text.h): the English text is compiled in (text_en, the fallback of every id), and
-// every other language comes from a compiled gettext catalog, lang/<tag>.mo beside the executable (AC_LANG_DIR moves
+// every other language comes from a compiled gettext catalog, lang/<tag>.mo beside the executable (TB_LANG_DIR moves
 // it), read once at start by ui_text_init before any other thread runs.
 //
 // The catalogs are made from lang/<tag>.po by tools/ui_text_catalogs.py, which build_game.py runs and which copies the
-// .mo files next to the executable it builds; the release ships them and the installer copies them into the install
-// folder. An entry is msgctxt = the id's name (ui_text_keys.inc, generated from the enum), msgid = the English source,
+// .mo files next to the executable it builds. An entry is msgctxt = the id's name (ui_text_keys.inc, generated from the enum), msgid = the English source,
 // msgstr = the translation. An entry is used only when its msgid is the English text this build has, so a translation
 // made before the English changed falls back to English instead of saying something else, and only when text_ok
 // accepts it: valid UTF-8, the same printf conversions as the English (the menu formats it with the English
@@ -237,13 +236,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                           "inside, and restart the game.",
     [UI_MENU_MODS_OPEN] = "Open mods folder",
     [UI_MENU_MODS_OPEN_DESC] = "Shows the folder the game loads mods from. It is created if it is missing.",
-    [UI_MENU_DLC_GROUP] = "Downloadable content",
-    [UI_MENU_DLC] = "Load DLC",
-    [UI_MENU_DLC_DESC] = "Loads the DLCs of the dlc folder next to tacticbunnies.exe: trainings, texts and tutorial windows written by players as XML. They are built into the game's archives from your own game files at start and kept in your profile. Off: the game runs exactly as it is.",
-    [UI_MENU_DLC_LOADED] = "Loaded at this start: %s.",
-    [UI_MENU_DLC_NONE] = "No DLC was found in the dlc folder at this start.",
-    [UI_MENU_DLC_OPEN] = "Open DLC folder",
-    [UI_MENU_DLC_OPEN_DESC] = "Shows the folder the game loads DLCs from, one folder per DLC with its dlc.xml. It is created if it is missing.",
     [UI_MENU_MODS_ROW_DESC] = "Game files it replaces: %u. New files it adds: %u.",
     [UI_MENU_MODS_OVERRIDDEN] = "%u of its files come from %s, which is higher in the list.",
     [UI_MENU_MODS_MOVE_HINT] = "The top face button or Ctrl+Up moves it up, the left face button or Ctrl+Down moves it "
@@ -338,7 +330,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_PROMPTS_RESTART] = "prompts change after restart",
     [UI_MENU_PROMPTS_OFF_SHAPE] = "off at a game resolution not 16:9",
     [UI_MENU_PROMPTS_OFF_MODS] = "off: a RomFS mod replaces their files",
-    [UI_MENU_PROMPTS_OFF_PATCHES] = "off while AC_ROMFS_PATCHES is set",
+    [UI_MENU_PROMPTS_OFF_PATCHES] = "off while TB_ROMFS_PATCHES is set",
     [UI_MENU_RESTART] = "Restart now",
     [UI_MENU_RESTART_DESC] = "Closes the game and starts it again with the new prompts. Progress since your last save "
                              "is lost.",
@@ -360,9 +352,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_WALK_SCALE] = "Walk scale",
     [UI_MENU_WALK_SCALE_DESC] = "The tilt the keyboard's sticks get while the walk key is held. Half is a walk, the "
                                 "full tilt a run.",
-    [UI_MENU_STICK_SENS] = "Stick camera speed",
-    [UI_MENU_STICK_SENS_DESC] = "Multiplies the game's own right-stick camera speed, top speed included, at each of the "
-                                "game's five camera sensitivities. The mouse keeps its own setting.",
 
     [UI_BINDS_HELP] = "Select a cell and press A or Enter, then the key, mouse button or controller button. Delete or "
                       "X clears a cell. A key in use moves here; a controller button swaps with the one it replaces.",
@@ -528,21 +517,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
                                    "now.",
     [UI_MENU_CHEAT_UNSUPPORTED] = "not supported",
     [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This cheat cannot be used with this version of the game:",
-    [UI_MENU_SAVE_PAGES] = "Save pages",
-    [UI_MENU_SAVE_PAGES_DESC] = "More save slots: the game's own LOAD DATA and SAVE screens show one page of its "
-                                "slots at a time, and every page keeps its own slots (the settings and photos stay "
-                                "shared). Switch pages with the row below, Page Up and Page Down, or Minus held with L "
-                                "or R, on the title screen before a game is loaded. Off keeps the game's slots as they "
-                                "are. Read live.",
-    [UI_MENU_SAVE_PAGE] = "Save page",
-    [UI_MENU_SAVE_PAGE_DESC] = "The page of save slots the game sees now. Left and right switch it; the LOAD DATA "
-                               "screen shows the new page the next time it opens.",
-    [UI_MENU_SAVE_PAGE_TITLE_ONLY] = "Before a game is loaded",
-    [UI_MENU_SAVE_PAGE_NOTE] = "Save page %d of %d: open LOAD DATA to see its slots",
-    [UI_MENU_SAVE_PAGE_BUSY] = "The game is reading or writing its save: the page stays",
-    [UI_MENU_SAVE_PAGE_IN_GAME] = "Save pages switch before a game is loaded or saved: restart the game to switch",
-    [UI_MENU_SAVE_PAGE_REFUSED] = "The game's save data is not where this version expects it: the page stays",
-    [UI_MENU_SAVE_PAGE_FAILED] = "The save page could not be switched (see logs/tacticbunnies.log)",
     [UI_MENU_TAB_LEVELS] = "Levels",
     [UI_MENU_LEVELS_NONE] = "The list of levels is missing. Build the game again to make it.",
     [UI_MENU_LEVELS_NO_SAVE] = "A level starts from your saved game: start a new game and play to its first save.",
@@ -559,44 +533,6 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LEVELS_BACK] = "Back to the chapters", [UI_MENU_LEVELS_BACK_DESC] = "Shows the list of chapters again.",
     [UI_MENU_LEVELS_MINE] = "Return to my own save",
     [UI_MENU_LEVELS_MINE_DESC] = "Restarts the game with your own save, where you left it.",
-    [UI_MENU_TAB_LOAD] = "Load saves",
-    [UI_MENU_LOAD_INTRO] = "Every save file, on every save page. A loads one at once, from the title screen or during "
-                           "play, as the game's own Load does.",
-    [UI_MENU_LOAD_PAGE] = "Save page %d",
-    [UI_MENU_LOAD_PAGE_ACTIVE] = "Save page %d (active)",
-    [UI_MENU_LOAD_NONE] = "No save files on this page.",
-    [UI_MENU_LOAD_ROW] = "DATA SLOT %s - File %02d - %s",
-    [UI_MENU_LOAD_NEWER] = "newer",
-    [UI_MENU_LOAD_OLDER] = "older",
-    [UI_MENU_LOAD_SUMMARY] = "%s, File %02d, play time %s, saved %s",
-    [UI_MENU_LOAD_ROW_DESC] = "%s, save page %d: DATA SLOT %s%s.\n\n%s, %s.\n\n%s %s",
-    [UI_MENU_LOAD_DESC_NEWER] = ", the newer of its two saves, the one the game's own LOAD DATA shows",
-    [UI_MENU_LOAD_DESC_OLDER] = ", the older of its two saves, which the game's own LOAD DATA does not show",
-    [UI_MENU_LOAD_NEXT_SAVE] = "The game's next save in this slot then writes %s, the slot's other save (%s).",
-    [UI_MENU_LOAD_EMPTY_FILE] = "empty now",
-    [UI_MENU_LOAD_CHECKPOINT_ROW] = "Checkpoint - File %02d - %s",
-    [UI_MENU_LOAD_CHECKPOINT] = "Retry data: not loaded here",
-    [UI_MENU_LOAD_CHECKPOINT_DESC] = "%s, save page %d: a checkpoint (%s). The game writes one when a scene starts, and "
-                                     "Retry and Continue load it for the save that names it: %s.",
-    [UI_MENU_LOAD_NO_OWNER] = "none now",
-    [UI_MENU_LOAD_BAD] = "Not a save file of this game",
-    [UI_MENU_LOAD_BAD_DESC] = "This file has not the size or the header of the game's slot files: the game would not "
-                              "load it.",
-    [UI_MENU_LOAD_PENDING] = "A load is under way: the game takes it once the menu closes.",
-    [UI_MENU_LOAD_CONFIRM] = "Load SlotData_%d.dat from save page %d?",
-    [UI_MENU_LOAD_CONFIRM_LOST] = "What the current game has not saved is lost.",
-    [UI_MENU_LOAD_YES] = "Load",
-    [UI_MENU_LOAD_NOTE_LOADING] = "Loading %s from save page %d",
-    [UI_MENU_LOAD_NOTE_DONE] = "Loaded %s from save page %d",
-    [UI_MENU_LOAD_NOTE_FAILED] = "The game could not load %s: the game in play goes on",
-    [UI_MENU_LOAD_NOTE_BUSY] = "The game is reading or writing its save: try again in a moment",
-    [UI_MENU_LOAD_NOTE_PAGE_FAILED] = "The save page could not be switched for the load (see logs/tacticbunnies.log)",
-    [UI_MENU_LOAD_NOTE_MISSING] = "That save file is not there any more: nothing was loaded",
-    [UI_MENU_LOAD_NOTE_REFUSED] = "The game's save data is not where this version expects it: nothing was loaded",
-    [UI_MENU_PLAY_STYLE_CASUAL] = "Casual",
-    [UI_MENU_PLAY_STYLE_STANDARD] = "Pt Standard",
-    [UI_MENU_PLAY_STYLE_ULTIMATE] = "Pt Ultimate",
-    [UI_MENU_PLAY_STYLE_UNCHAINED] = "Unchained",
     [UI_MENU_CHEATS_REBUILD] = "Rebuild the game now",
     [UI_MENU_CHEATS_REBUILD_DESC] = "Some cheats change the game's code and are not built into it: they are new or "
                                     "edited, or their last rebuild failed or was cancelled. Closes the game; the setup "
@@ -830,11 +766,11 @@ static int parse_catalog(const char *path, const char *stem, Row *row) {
 
     char lang[16], name[64], charset[256], font[16];
     int ok = header_value(header, "Language", lang, sizeof lang) &&
-             header_value(header, "X-Astral-Language-Name", name, sizeof name) && *name &&
+             header_value(header, "X-Language-Name", name, sizeof name) && *name &&
              header_value(header, "Content-Type", charset, sizeof charset) && has_utf8(charset) &&
              !strcmp(lang, stem);
     font[0] = 0;
-    if (ok && header_value(header, "X-Astral-Font-Lang", font, sizeof font) && !valid_tag(font)) ok = 0;
+    if (ok && header_value(header, "X-Font-Lang", font, sizeof font) && !valid_tag(font)) ok = 0;
     if (ok) {
         snprintf(row->lang, sizeof row->lang, "%s", lang);
         snprintf(row->name, sizeof row->name, "%s", name);
@@ -889,7 +825,7 @@ static int load_catalog(const char *name, void *ctx) {
 
 static const char *catalog_dir(void) {
     static char dir[PLAT_PATH_MAX * 2];
-    const char *set = cfg_get("AC_LANG_DIR");
+    const char *set = cfg_get("TB_LANG_DIR");
     if (set && *set) return set;
     char exe[PLAT_PATH_MAX * 2];
     int n = plat_exe_path(exe, sizeof exe);
@@ -1018,7 +954,7 @@ const char *ui_text_font_lang(const char *lang) {
 }
 
 static const char *resolve_menu_lang(void) {
-    const char *v = cfg_value("AC_MENU_LANG");
+    const char *v = cfg_value("TB_MENU_LANG");
     const char *sys = plat_ui_language();
     const char *lang = ui_text_lang(v && *v ? v : sys && *sys ? sys : "en");
     if (ui_text_defined(lang, UI_MENU_TITLE)) return lang;

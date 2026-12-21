@@ -1,4 +1,4 @@
-// The scene as triangles for ray queries (AC_RT), used by the lighting passes of vk_ao.c.
+// The scene as triangles for ray queries (TB_RT), used by the lighting passes of vk_ao.c.
 //
 // The game's vertex shaders place every object themselves (instance tables, skinning), so the triangles are taken where
 // they come out: vk_rt_shader_patch makes every vertex shader also write its position through transform feedback, and
@@ -12,7 +12,7 @@
 // left to the game's own shadow maps. Everything solid is left out of those maps instead, once the rays answer for it,
 // so the two together are the whole shadow and neither blurs the other.
 //
-// The same triangles give every object its own motion vectors (vk_rt_motion, with or without AC_RT): those of a draw at
+// The same triangles give every object its own motion vectors (vk_rt_motion, with or without TB_RT): those of a draw at
 // this frame's and at last frame's places in the world, whatever moved them, for the upscalers and frame generation.
 //
 // vk_rt_shader_patch also gives the lighting shader a way to take the sun's shadow from the rays: it reads its ambient
@@ -88,7 +88,7 @@ static struct {
 
 int vk_rt_mode(void) {
     if (R.mode < 0) {
-        const char *q = cfg_value("AC_RT");
+        const char *q = cfg_value("TB_RT");
         R.mode = !strcmp(q, "full") ? 2 : !strcmp(q, "shadows") ? 1 : 0;
     }
     return R.mode;
@@ -212,7 +212,7 @@ static int patch_light(const uint32_t *w, uint64_t n, Out *o) {
 void vk_rt_shader_patch(int vertex, uint32_t **spirv, uint64_t *words) {
     // shortcut: an upscaler picked in a game started without one gets no object motion, until the next start
     static int up = -1;
-    if (up < 0) up = strcmp(cfg_value("AC_UPSCALING"), "off") && vk_ctx() && vk_ctx()->has_transform_feedback;
+    if (up < 0) up = strcmp(cfg_value("TB_UPSCALING"), "off") && vk_ctx() && vk_ctx()->has_transform_feedback;
     if (!(vk_rt_mode() || (vertex && up)) || !*spirv || *words < 5) return;
     for (uint64_t i = 5; i < *words; i += (*spirv)[i] >> 16)
         if (!((*spirv)[i] >> 16) || i + ((*spirv)[i] >> 16) > *words) return;

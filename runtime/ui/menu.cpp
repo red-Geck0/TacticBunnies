@@ -40,7 +40,7 @@ extern "C" {
 #include "audio_out.h"
 #include "cheats.h"
 #include "cfg.h"
-#include "dlc.h"
+
 #include "fs.h"
 #include "input.h"
 #include "input_map.h"
@@ -253,7 +253,7 @@ static void make_context(void) {
     io.IniFilename = nullptr;
     io.LogFilename = nullptr;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    io.BackendPlatformName = "totk_menu";
+    io.BackendPlatformName = "tacticbunnies_menu";
     style_init(g_base_style);
     ImGui::GetStyle() = g_base_style;
     g_ctx_ok = 1;
@@ -299,7 +299,7 @@ static int vk_up(const MenuTarget *t) {
 
 // Roboto Medium (Latin, Cyrillic, dashes and quotes) at 26 px per 1080 lines, with the glyphs of the Japanese, Korean
 // and Chinese language names merged in from a system font when there is one (each language is named in its own script,
-// in the Game tab's language row and the Menu tab's), and the glyphs of every catalog whose X-Astral-Font-Lang names
+// in the Game tab's language row and the Menu tab's), and the glyphs of every catalog whose X-Font-Lang names
 // that font (ui_text.c): every string such a catalog has goes into the builder, since the merged font must cover the
 // whole menu of that language, not only its name. The four names are merged even without a lang folder, as before the
 // catalogs moved out of the executable. Made again when the window height changes; the old texture goes after the queue
@@ -423,18 +423,17 @@ extern "C" void menu_vk_release(void) {
 }
 
 // ---- test hooks
-// TOTK_MENU_TEST=<frame>[:<frames per page>]: at that presented frame the menu opens on its first tab; each tab stays
-// <frames per page> frames (default 30) and its last frame's swapchain image goes to TOTK_MENU_TEST_DIR (default: the
+// TB_MENU_TEST=<frame>[:<frames per page>]: at that presented frame the menu opens on its first tab; each tab stays
+// <frames per page> frames (default 30) and its last frame's swapchain image goes to TB_MENU_TEST_DIR (default: the
 // working directory) as menu-test-<frame>-<page>.png; after the last tab the menu closes.
-// TOTK_MENU_TEST_FOCUS=<key>: the cursor starts on that setting's row (opt_focus_key), so the shot of its tab shows
+// TB_MENU_TEST_FOCUS=<key>: the cursor starts on that setting's row (opt_focus_key), so the shot of its tab shows
 // rows further down the page.
-// TOTK_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TOTK_ prefix
-// optional) at that presented frame; changes live settings with no input, menu open or not. totk.ini is written only by
+// TB_MENU_TEST_SET=<frame>:<key>=<value>[,<key>=<value>...][;<frame>:...]: cfg_set of each key (TB_ prefix
+// optional) at that presented frame; changes live settings with no input, menu open or not. tacticbunnies.ini is written only by
 // the pseudo-key SAVE=1 (cfg_save, as a row change does; a failed write shows the menu's save note).
-// AC_MENU_TEST_KEYS=<frame>:<key>[,<frame>:<key>...]: at each presented frame, in frame order: OPEN or CLOSE the menu,
-// LEVELS is F2, TAB<n> shows tab n, SHOT writes this frame's image to AC_MENU_TEST_DIR as keys-<frame>.png, and UP, DOWN, LEFT, RIGHT,
-// A, B, L, R press that gamepad button for two frames, as the pad would (the Load saves tab's rows and its
-// confirmation, driven from a script).
+// TB_MENU_TEST_KEYS=<frame>:<key>[,<frame>:<key>...]: at each presented frame, in frame order: OPEN or CLOSE the menu,
+// LEVELS is F2, TAB<n> shows tab n, SHOT writes this frame's image to TB_MENU_TEST_DIR as keys-<frame>.png, and UP, DOWN, LEFT, RIGHT,
+// A, B, L, R press that gamepad button for two frames, as the pad would (rows and confirmations driven from a script).
 // The Cheats tab (ui/cheats_tab.cpp tab_cheats) is not listed: the cheats are not ready to be shown. Their switches
 // are still read from tacticbunnies.ini (cheats.c).
 enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_MODS, TAB_LEVELS, TAB_COUNT };
@@ -442,23 +441,23 @@ enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
     int parsed;
-    uint64_t at;          // TOTK_MENU_TEST frame; 0 none
+    uint64_t at;          // TB_MENU_TEST frame; 0 none
     uint64_t per_page;
     uint64_t opened;      // the frame the hook opened the menu; 0 not yet
     int page;             // the tab being shot; -1 none
     TestSet sets[TEST_SETS];
-    int n_sets, next_set; // TOTK_MENU_TEST_SET, in frame order
+    int n_sets, next_set; // TB_MENU_TEST_SET, in frame order
 } g_test = {0, 0, 0, 0, -1, {}, 0, 0};
 
 static void test_parse(void) {
     g_test.parsed = 1;
-    if (const char *e = cfg_get("AC_MENU_TEST")) {
+    if (const char *e = cfg_get("TB_MENU_TEST")) {
         long long at = atoll(e), per = 0;
         if (const char *c = strchr(e, ':')) per = atoll(c + 1);
         g_test.at = at > 0 ? (uint64_t)at : 0;
         g_test.per_page = per > 0 ? (uint64_t)per : TEST_PAGE_FRAMES;
     }
-    const char *s = cfg_get("AC_MENU_TEST_SET");
+    const char *s = cfg_get("TB_MENU_TEST_SET");
     while (s && *s) {   // groups "<frame>:<key>=<value>,..." separated by ';'
         char *end;
         unsigned long long f = strtoull(s, &end, 10);
@@ -471,7 +470,7 @@ static void test_parse(void) {
                 TestSet &t = g_test.sets[g_test.n_sets++];
                 t.frame = f;
                 int kn = (int)(eq - s), vn = (int)(s + n - eq - 1);
-                snprintf(t.key, sizeof t.key, "%s%.*s", strncmp(s, "AC_", 3) ? "AC_" : "", kn, s);
+                snprintf(t.key, sizeof t.key, "%s%.*s", strncmp(s, "TB_", 3) ? "TB_" : "", kn, s);
                 snprintf(t.value, sizeof t.value, "%.*s", vn, eq + 1);
             }
             s += n;
@@ -485,7 +484,7 @@ static void test_parse(void) {
                (unsigned long long)g_test.at, (unsigned long long)g_test.per_page, g_test.n_sets);
 }
 
-// AC_MENU_TEST_KEYS: the steps, parsed at the first frame, and the button a step holds down.
+// TB_MENU_TEST_KEYS: the steps, parsed at the first frame, and the button a step holds down.
 enum { KEY_STEPS = 64 };
 static struct {
     int parsed, n, next;
@@ -497,7 +496,7 @@ static struct {
 
 static void keys_parse(void) {
     g_keys.parsed = 1;
-    const char *s = cfg_get("AC_MENU_TEST_KEYS");
+    const char *s = cfg_get("TB_MENU_TEST_KEYS");
     static const struct { const char *name; int what; } names[] = {
         {"OPEN", -1}, {"CLOSE", -2}, {"SHOT", -3}, {"LEVELS", -4}, {"UP", ImGuiKey_GamepadDpadUp}, {"DOWN", ImGuiKey_GamepadDpadDown},
         {"LEFT", ImGuiKey_GamepadDpadLeft}, {"RIGHT", ImGuiKey_GamepadDpadRight}, {"A", ImGuiKey_GamepadFaceDown},
@@ -514,7 +513,7 @@ static void keys_parse(void) {
             if (strlen(k.name) == n && !strncmp(s, k.name, n)) what = k.what;
         if (!what && n > 3 && !strncmp(s, "TAB", 3)) what = -100 - atoi(s + 3);
         if (what) g_keys.step[g_keys.n].frame = f, g_keys.step[g_keys.n++].what = what;
-        else rt_log("menu: AC_MENU_TEST_KEYS: unknown step %.*s", (int)n, s);
+        else rt_log("menu: TB_MENU_TEST_KEYS: unknown step %.*s", (int)n, s);
         s += n;
         if (*s == ',') s++;
     }
@@ -525,7 +524,7 @@ static void test_apply_sets(uint64_t frame) {
     for (; g_test.next_set < g_test.n_sets && g_test.sets[g_test.next_set].frame <= frame; g_test.next_set++) {
         const TestSet &t = g_test.sets[g_test.next_set];
         rt_log("menu: test hook: frame %llu: %s=%s", (unsigned long long)frame, t.key, t.value);
-        if (!strcmp(t.key, "AC_SAVE")) rt_log("menu: test hook: cfg_save %s", cfg_save() ? "wrote" : "failed");
+        if (!strcmp(t.key, "TB_SAVE")) rt_log("menu: test hook: cfg_save %s", cfg_save() ? "wrote" : "failed");
         else cfg_set(t.key, t.value);
     }
 }
@@ -535,7 +534,7 @@ enum { MAX_GPUS = 8 };
 static char g_gpu_names[MAX_GPUS][VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 static int g_gpu_n = -1;   // -1: not listed yet
 
-// The Vulkan devices in vkEnumeratePhysicalDevices order, which TOTK_GPU_INDEX counts in (vk_device.c pick_device).
+// The Vulkan devices in vkEnumeratePhysicalDevices order, which TB_GPU_INDEX counts in (vk_device.c pick_device).
 static void list_gpus(VkInstance inst) {
     if (g_gpu_n >= 0) return;
     VkPhysicalDevice pd[MAX_GPUS];
@@ -555,7 +554,7 @@ enum { MAX_SIZES = sizeof kWindowSizes / sizeof *kWindowSizes + 1 };
 static void row_window_size(void) {
     int sz[MAX_SIZES][2], n = 0, mw = 0, mh = 0, cw = 0, ch = 0;
     int have = gfx_window_monitor_size(&mw, &mh);
-    int cur_ok = sscanf(cfg_value("AC_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
+    int cur_ok = sscanf(cfg_value("TB_WINDOW_SIZE"), "%dx%d", &cw, &ch) == 2;
     bool listed = false;
     for (const auto &size : kWindowSizes) {
         int w = size[0], h = size[1];
@@ -578,7 +577,7 @@ static void row_window_size(void) {
         pv[i] = vals[i];
         pn[i] = shown[i];
     }
-    opt_choice_list("AC_WINDOW_SIZE", UI_MENU_WINDOW_SIZE, pv, pn, n, UI_MENU_WINDOW_SIZE_DESC);
+    opt_choice_list("TB_WINDOW_SIZE", UI_MENU_WINDOW_SIZE, pv, pn, n, UI_MENU_WINDOW_SIZE_DESC);
 }
 
 // Offer the internal 16:9 sizes the game can render. Other sizes from the ini show as entered.
@@ -600,7 +599,7 @@ static void row_output_res(void) {
     res_game_size(g);
     char now[16];
     snprintf(now, sizeof now, "%ux%u", g[0], g[1]);
-    const char *v = cfg_value("AC_OUTPUT_RES"), *note = nullptr;
+    const char *v = cfg_value("TB_OUTPUT_RES"), *note = nullptr;
     static char buf[128];
     if (!strcmp(v, "auto") && !strcmp(res_output_asked(), "auto")) {   // the size auto took, and the next start's
         char in_use[32];
@@ -617,7 +616,7 @@ static void row_output_res(void) {
     } else if (strcmp(v, strcmp(v, "auto") ? now : res_output_asked())) {
         note = menu_text(UI_MENU_AFTER_RESTART);
     }
-    opt_choice_list("AC_OUTPUT_RES", UI_MENU_OUTPUT_RES, vals, names, N, UI_MENU_OUTPUT_RES_DESC, -1, note);
+    opt_choice_list("TB_OUTPUT_RES", UI_MENU_OUTPUT_RES, vals, names, N, UI_MENU_OUTPUT_RES_DESC, -1, note);
 }
 
 // The upscaler, its mode and the game's anti-aliasing (vk_dlaa.c, resolution.c), laid out as in other games. The
@@ -662,7 +661,7 @@ static void rows_upscaling(void) {
         snprintf(note_up, sizeof note_up, menu_text(UI_MENU_PRESENT_IN_USE), runs), note = note_up;
     }
     if (menu_launcher) note = nullptr;   // the upscalers' libraries are not loaded here: nothing to report yet
-    opt_choice_list("AC_UPSCALING", UI_MENU_UPSCALING, vals, names, n, desc, cur, note);
+    opt_choice_list("TB_UPSCALING", UI_MENU_UPSCALING, vals, names, n, desc, cur, note);
     {
         static const char *const qv[] = {"native", "quality", "balanced", "performance", "ultra_performance"};
         const char *qn[] = {menu_text(UI_MENU_UPSCALING_NATIVE), menu_text(UI_MENU_DLSS_QUALITY),
@@ -678,19 +677,19 @@ static void rows_upscaling(void) {
         snprintf(note_q, sizeof note_q, "%u × %u", sz[0], sz[1]);   // U+00D7, the multiplication sign
         bool off = !strcmp(up, "off") && !res_scene_reduced();
         if (off) opt_disable_next(UI_MENU_UPSCALING_MODE_OFF);
-        opt_choice_list("AC_UPSCALING_QUALITY", UI_MENU_UPSCALING_QUALITY, qv, qn, 5, UI_MENU_UPSCALING_QUALITY_DESC, qcur,
+        opt_choice_list("TB_UPSCALING_QUALITY", UI_MENU_UPSCALING_QUALITY, qv, qn, 5, UI_MENU_UPSCALING_QUALITY_DESC, qcur,
                         off ? nullptr : note_q);
     }
     {
         static const char *const av[] = {"off", "smaa"};
         const char *an[] = {menu_text(UI_MENU_AA_OFF), "FXAA"};
         if (vk_dlaa_running()) opt_disable_next(UI_MENU_AA_BY_UPSCALER);
-        opt_choice_list("AC_ANTI_ALIASING", UI_MENU_AA, av, an, 2, UI_MENU_AA_DESC, cfg_smaa() ? 1 : 0);
+        opt_choice_list("TB_ANTI_ALIASING", UI_MENU_AA, av, an, 2, UI_MENU_AA_DESC, cfg_smaa() ? 1 : 0);
     }
     {   // frame generation (vk_dlssg.c): 3x and 4x where NVIDIA DLSS makes that many (the RTX 50 series), 2x with FSR 3
         static const char *const fv[] = {"off", "auto", "2x", "3x", "4x"};
         const char *fn[] = {menu_text(UI_MENU_UPSCALING_OFF), menu_text(UI_MENU_UPSCALING_AUTO), "2x", "3x", "4x"};
-        const char *fg = cfg_value("AC_FRAME_GENERATION");
+        const char *fg = cfg_value("TB_FRAME_GENERATION");
         int max = menu_launcher ? 4 : vk_dlssg_max_multiplier(), n = 3 + (max >= 3) + (max >= 4), fcur = -1;
         for (int i = 0; i < 5; i++)
             if (fg && !strcmp(fg, fv[i])) fcur = i;
@@ -706,14 +705,14 @@ static void rows_upscaling(void) {
                 snprintf(note_fg, sizeof note_fg, menu_text(UI_MENU_PRESENT_IN_USE), on), fnote = note_fg;
         }
         if (menu_launcher) fnote = nullptr;
-        opt_choice_list("AC_FRAME_GENERATION", UI_MENU_FRAMEGEN, fv, fn, n, UI_MENU_FRAMEGEN_DESC, fcur, fnote);
+        opt_choice_list("TB_FRAME_GENERATION", UI_MENU_FRAMEGEN, fv, fn, n, UI_MENU_FRAMEGEN_DESC, fcur, fnote);
         // switched on after the start: NGX, NVIDIA Reflex and its present queue come up with the device
         restart_row(vk_dlssg_choice_state() == 1, UI_MENU_FRAMEGEN_RESTART_DESC);
         // the method: the note says which one makes the frames, or that the one asked for does not run here
         static const char *const mv[] = {"auto", "dlss", "fsr3"};
         const char *mn[] = {menu_text(UI_MENU_UPSCALING_AUTO), menu_text(UI_MENU_FRAMEGEN_METHOD_DLSS),
                             menu_text(UI_MENU_FRAMEGEN_METHOD_FSR)};
-        const char *mset = cfg_value("AC_FRAME_GENERATION_METHOD");
+        const char *mset = cfg_value("TB_FRAME_GENERATION_METHOD");
         int mcur = 0;
         for (int i = 0; i < 3; i++)
             if (mset && !strcmp(mset, mv[i])) mcur = i;
@@ -724,7 +723,7 @@ static void rows_upscaling(void) {
         else if (inuse && strcmp(fg ? fg : "off", "off"))
             snprintf(note_m, sizeof note_m, menu_text(UI_MENU_PRESENT_IN_USE), mn[inuse]), mnote = note_m;
         if (menu_launcher) mnote = nullptr;
-        opt_choice_list("AC_FRAME_GENERATION_METHOD", UI_MENU_FRAMEGEN_METHOD, mv, mn, 3, UI_MENU_FRAMEGEN_METHOD_DESC,
+        opt_choice_list("TB_FRAME_GENERATION_METHOD", UI_MENU_FRAMEGEN_METHOD, mv, mn, 3, UI_MENU_FRAMEGEN_METHOD_DESC,
                         mcur, mnote);
     }
 }
@@ -732,7 +731,7 @@ static void rows_upscaling(void) {
 static void row_shadow_scale(void) {
     static const char *const vals[] = {"1", "2", "3", "4"};
     static const char *const names[] = {"1x", "2x", "3x", "4x"};
-    opt_choice_list("AC_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC);
+    opt_choice_list("TB_SHADOW_SCALE", UI_MENU_SHADOW_SCALE, vals, names, 4, UI_MENU_SHADOW_SCALE_DESC);
 }
 
 static void row_gpu(void) {
@@ -745,11 +744,10 @@ static void row_gpu(void) {
         vals[i + 1] = idx[i];
         names[i + 1] = g_gpu_names[i];
     }
-    opt_choice_list("AC_GPU_INDEX", UI_MENU_GPU, vals, names, g_gpu_n + 1, UI_MENU_GPU_DESC);
+    opt_choice_list("TB_GPU_INDEX", UI_MENU_GPU, vals, names, g_gpu_n + 1, UI_MENU_GPU_DESC);
 }
 
-// The game language: one entry per language TotK ships (a Switch code that names it), each under its own name. The
-// Switch's Portuguese is not among them.
+// The game language: one entry per language of the list below (a Switch code that names it), each under its own name.
 static void row_game_lang(void) {
     static const struct { const char *code; UiTextId name; } langs[] = {
         {"en-US", UI_MENU_LANGNAME_EN}, {"ja", UI_MENU_LANGNAME_JA}, {"fr", UI_MENU_LANGNAME_FR},
@@ -761,31 +759,31 @@ static void row_game_lang(void) {
     const char *vals[N], *names[N];
     vals[0] = "";
     names[0] = menu_text(UI_MENU_GAME_LANG_AUTO);
-    const char *now = cfg_value("AC_LANG");
+    const char *now = cfg_value("TB_LANG");
     int cur = *now ? -1 : 0;
     for (int i = 1; i < N; i++) {
         vals[i] = langs[i - 1].code;
         names[i] = menu_text(langs[i - 1].name);
         if (*now && !strcmp(ui_text_lang(now), ui_text_lang(vals[i]))) cur = i;   // en-GB is English too
     }
-    opt_choice_list("AC_LANG", UI_MENU_GAME_LANG, vals, names, N, UI_MENU_GAME_LANG_DESC, cur);
+    opt_choice_list("TB_LANG", UI_MENU_GAME_LANG, vals, names, N, UI_MENU_GAME_LANG_DESC, cur);
 }
 
-// The game's frame rate (frame_rate.c, patches-v101.txt): 60 fps runs the community 60 fps patch, 30 fps switches it
-// off. The row is the patch switch itself, so it takes effect on the next frame.
+// The game's frame rate (frame_rate.c): 30 keeps the game's own present interval, 60 halves it; it takes effect on the
+// next frame.
 static void row_fps_limit() {
     static const char *const vals[] = {"30", "60"};
     static const UiTextId ids[] = {UI_MENU_FPS_30, UI_MENU_FPS_60};
     enum { N = sizeof vals / sizeof *vals };
     const char *names[N];
     for (int i = 0; i < N; i++) names[i] = menu_text(ids[i]);
-    const char *set = cfg_get("AC_FPS");
+    const char *set = cfg_get("TB_FPS");
     int cur = set && !strcmp(set, "30") ? 0 : 1;
-    opt_choice_list("AC_FPS", UI_MENU_FPS_LIMIT, vals, names, N, UI_MENU_FPS_LIMIT_DESC, cur);
+    opt_choice_list("TB_FPS", UI_MENU_FPS_LIMIT, vals, names, N, UI_MENU_FPS_LIMIT_DESC, cur);
 }
 
-// Experimental frame rates above 60 in gameplay (frame_rate.c, AC_FPS_UNLOCK): off by default, flagged under its value
-// as experimental work in progress, and greyed out at 30 FPS, where the 60 fps patch it runs on is off.
+// Experimental frame rates above 60 in gameplay (frame_rate.c, TB_FPS_UNLOCK): off by default, flagged under its value
+// as experimental work in progress, and greyed out at 30 FPS.
 static void row_fps_unlock() {
     static const char *const vals[] = {"off", "90", "120", "144", "165", "240", "uncapped"};
     enum { N = sizeof vals / sizeof *vals };
@@ -797,11 +795,11 @@ static void row_fps_unlock() {
         names[i] = nums[i];
     }
     names[N - 1] = menu_text(UI_MENU_FPS_UNLOCK_UNCAPPED);
-    if (cfg_int("AC_FPS") < 60) opt_disable_next(UI_MENU_FPS_UNLOCK_NEEDS_60);
-    opt_choice_list("AC_FPS_UNLOCK", UI_MENU_FPS_UNLOCK, vals, names, N, UI_MENU_FPS_UNLOCK_DESC);
+    if (cfg_int("TB_FPS") < 60) opt_disable_next(UI_MENU_FPS_UNLOCK_NEEDS_60);
+    opt_choice_list("TB_FPS_UNLOCK", UI_MENU_FPS_UNLOCK, vals, names, N, UI_MENU_FPS_UNLOCK_DESC);
 }
 
-// The menu's name of a TOTK_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
+// The menu's name of a TB_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
 static const char *present_name(const char *mode) {
     static const struct { const char *mode; UiTextId name; } names[] = {
         {"mailbox", UI_MENU_PRESENT_MAILBOX}, {"fifo", UI_MENU_PRESENT_VSYNC}, {"immediate", UI_MENU_PRESENT_IMMEDIATE},
@@ -815,7 +813,7 @@ static const char *present_name(const char *mode) {
 // mailbox gets fifo); NULL when they agree or before the first swapchain.
 static const char *present_note(void) {
     const char *got = gfx_window_present_mode(), *name = present_name(got);
-    if (!*got || !strcmp(got, cfg_value("AC_VK_PRESENT")) || !name) return nullptr;
+    if (!*got || !strcmp(got, cfg_value("TB_VK_PRESENT")) || !name) return nullptr;
     static char note[96];
     snprintf(note, sizeof note, menu_text(UI_MENU_PRESENT_IN_USE), name);
     return note;
@@ -840,69 +838,69 @@ static void rows_color(void) {
     static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
                                      UI_MENU_COLOR_CUSTOM};
     opt_group(UI_MENU_COLOR);
-    if (opt_choice("AC_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 4, UI_MENU_COLOR_PRESET_DESC)) {
-        const char *p = cfg_value("AC_COLOR_PRESET");
+    if (opt_choice("TB_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 4, UI_MENU_COLOR_PRESET_DESC)) {
+        const char *p = cfg_value("TB_COLOR_PRESET");
         for (const auto &e : presets)
             if (!strcmp(p, e.name)) {
-                cfg_set("AC_COLOR_BRIGHTNESS", e.b), cfg_set("AC_COLOR_CONTRAST", e.c);
-                cfg_set("AC_COLOR_SATURATION", e.s), cfg_set("AC_COLOR_GAMMA", e.g);
+                cfg_set("TB_COLOR_BRIGHTNESS", e.b), cfg_set("TB_COLOR_CONTRAST", e.c);
+                cfg_set("TB_COLOR_SATURATION", e.s), cfg_set("TB_COLOR_GAMMA", e.g);
                 cfg_save();
             }
     }
-    bool moved = opt_slider("AC_COLOR_BRIGHTNESS", UI_MENU_COLOR_BRIGHTNESS, -30, 30, UI_MENU_COLOR_BRIGHTNESS_DESC, 1,
+    bool moved = opt_slider("TB_COLOR_BRIGHTNESS", UI_MENU_COLOR_BRIGHTNESS, -30, 30, UI_MENU_COLOR_BRIGHTNESS_DESC, 1,
                             "%+.0f %%");
-    moved |= opt_slider("AC_COLOR_CONTRAST", UI_MENU_COLOR_CONTRAST, 70, 150, UI_MENU_COLOR_CONTRAST_DESC, 5, "%.0f %%");
-    moved |= opt_slider("AC_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
+    moved |= opt_slider("TB_COLOR_CONTRAST", UI_MENU_COLOR_CONTRAST, 70, 150, UI_MENU_COLOR_CONTRAST_DESC, 5, "%.0f %%");
+    moved |= opt_slider("TB_COLOR_SATURATION", UI_MENU_COLOR_SATURATION, 50, 200, UI_MENU_COLOR_SATURATION_DESC, 5,
                         "%.0f %%");
-    moved |= opt_slider("AC_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
-    if (moved && strcmp(cfg_value("AC_COLOR_PRESET"), "custom")) {
-        cfg_set("AC_COLOR_PRESET", "custom");
+    moved |= opt_slider("TB_COLOR_GAMMA", UI_MENU_COLOR_GAMMA, 0.8f, 1.2f, UI_MENU_COLOR_GAMMA_DESC, 0.02f, "%.2f");
+    if (moved && strcmp(cfg_value("TB_COLOR_PRESET"), "custom")) {
+        cfg_set("TB_COLOR_PRESET", "custom");
         cfg_save();
     }
 }
 
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
-    opt_toggle("AC_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
+    opt_toggle("TB_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
     row_window_size();
     static const char *const aspects[] = {"fit", "stretch", "expand"};
     const char *shape_names[] = {menu_text(UI_MENU_ASPECT_FIT), menu_text(UI_MENU_ASPECT_STRETCH), menu_text(UI_MENU_ASPECT_WIDE)};
-    opt_choice_list("AC_ASPECT", UI_MENU_ASPECT, aspects, shape_names, 3, UI_MENU_ASPECT_DESC,
-                    !strcmp(cfg_value("AC_ASPECT"), "expand") ? 2 : !strcmp(cfg_value("AC_ASPECT"), "stretch") ? 1 : 0);
+    opt_choice_list("TB_ASPECT", UI_MENU_ASPECT, aspects, shape_names, 3, UI_MENU_ASPECT_DESC,
+                    !strcmp(cfg_value("TB_ASPECT"), "expand") ? 2 : !strcmp(cfg_value("TB_ASPECT"), "stretch") ? 1 : 0);
     static const UiTextId hud_areas[] = {UI_MENU_HUD_EDGES, UI_MENU_HUD_CENTER, UI_MENU_HUD_INSET};
-    opt_choice("AC_HUD_AREA", UI_MENU_HUD_AREA, hud_areas, 3, UI_MENU_HUD_AREA_DESC);
+    opt_choice("TB_HUD_AREA", UI_MENU_HUD_AREA, hud_areas, 3, UI_MENU_HUD_AREA_DESC);
     static const UiTextId present[] = {UI_MENU_PRESENT_MAILBOX, UI_MENU_PRESENT_VSYNC, UI_MENU_PRESENT_IMMEDIATE};
-    opt_choice("AC_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
+    opt_choice("TB_VK_PRESENT", UI_MENU_PRESENT, present, 3, UI_MENU_PRESENT_DESC, present_note());
     static const UiTextId lowlat[] = {UI_MENU_LOW_LATENCY_OFF, UI_MENU_LOW_LATENCY_ON, UI_MENU_LOW_LATENCY_BOOST};
-    opt_choice("AC_LOW_LATENCY", UI_MENU_LOW_LATENCY, lowlat, 3, UI_MENU_LOW_LATENCY_DESC, low_latency_note());
+    opt_choice("TB_LOW_LATENCY", UI_MENU_LOW_LATENCY, lowlat, 3, UI_MENU_LOW_LATENCY_DESC, low_latency_note());
     row_gpu();
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
-    opt_choice("AC_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
+    opt_choice("TB_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_group(UI_MENU_GRAPHICS);
     row_output_res();
     rows_upscaling();
     static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
-    opt_choice("AC_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
-    opt_slider("AC_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
+    opt_choice("TB_UPSCALER", UI_MENU_UPSCALER, up, 2, UI_MENU_UPSCALER_DESC);
+    opt_slider("TB_SHARPNESS", UI_MENU_SHARPNESS, 0, 100, UI_MENU_SHARPNESS_DESC, 5, "%.0f %%");
     static const char *const aniso[] = {"auto", "game", "2", "4", "8", "16"};
     const char *aniso_names[] = {menu_text(UI_MENU_ANISO_AUTO), menu_text(UI_MENU_ANISO_GAME), "2x", "4x", "8x", "16x"};
-    opt_choice_list("AC_ANISO", UI_MENU_ANISO, aniso, aniso_names, 6, UI_MENU_ANISO_DESC);
+    opt_choice_list("TB_ANISO", UI_MENU_ANISO, aniso, aniso_names, 6, UI_MENU_ANISO_DESC);
     row_shadow_scale();
     static const UiTextId ao[] = {UI_MENU_AO_OFF, UI_MENU_AO_LOW, UI_MENU_AO_HIGH, UI_MENU_AO_GI};
-    opt_choice("AC_AO", UI_MENU_AO, ao, 4, UI_MENU_AO_DESC);
+    opt_choice("TB_AO", UI_MENU_AO, ao, 4, UI_MENU_AO_DESC);
     static const UiTextId rt[] = {UI_MENU_AO_OFF, UI_MENU_RT_SHADOWS, UI_MENU_RT_FULL};
-    const char *rv = cfg_value("AC_RT");   // the mode asked for at start, and whether it waits for another
+    const char *rv = cfg_value("TB_RT");   // the mode asked for at start, and whether it waits for another
     static const char *const rt_modes[] = {"off", "shadows", "full"};
     static const int rt_first = !strcmp(rv, rt_modes[2]) ? 2 : !strcmp(rv, rt_modes[1]) ? 1 : 0;
-    opt_choice("AC_RT", UI_MENU_RT, rt, 3, UI_MENU_RT_DESC,
+    opt_choice("TB_RT", UI_MENU_RT, rt, 3, UI_MENU_RT_DESC,
                strcmp(rv, rt_modes[rt_first]) ? menu_text(UI_MENU_AFTER_RESTART) : nullptr);
     rows_color();
     opt_group(UI_MENU_HDR_GROUP);
-    opt_toggle("AC_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
-    opt_slider("AC_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
-    opt_slider("AC_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 1, "%.0f");
-    opt_slider("AC_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 1, "%.0f");
-    opt_slider("AC_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
+    opt_toggle("TB_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
+    opt_slider("TB_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
+    opt_slider("TB_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 1, "%.0f");
+    opt_slider("TB_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 1, "%.0f");
+    opt_slider("TB_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
     opt_end();
     restart_confirm();
 }
@@ -913,8 +911,8 @@ static void tab_game(float scale) {
     row_fps_unlock();
     row_game_lang();
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
-    opt_choice("AC_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
-    opt_toggle("AC_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
+    opt_choice("TB_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
+    opt_toggle("TB_ASSUME_FOCUS", UI_MENU_ASSUME_FOCUS, UI_MENU_ASSUME_FOCUS_DESC);
     opt_end();
 }
 
@@ -934,7 +932,7 @@ static UiTextId layout_name(int layout) {
 static const char *pad_layout_note(void) {
     int got = input_pad_layout();
     if (got < 0) return nullptr;
-    const char *set = cfg_value("AC_PAD_LAYOUT");
+    const char *set = cfg_value("TB_PAD_LAYOUT");
     int named = input_pad_layout_pick(set, input_pad_label(PAD_EAST) == PAD_LABEL_A, input_pad_kind());
     if (got == named && strcmp(set, "auto")) return nullptr;
     static char note[96];
@@ -957,13 +955,13 @@ static int key_action(const InputMap *m, int key) {
 }
 
 // The walk key as the handful of keys a player is likely to pick. "none" rather than an empty value closes it: an
-// unset key falls back to the default in the settings table, the same as a fresh installation. totk.ini takes any name
+// unset key falls back to the default in the settings table, the same as a fresh installation. tacticbunnies.ini takes any name
 // input_map.c knows (walks of the keyboard sticks, not of the gamepad). A key the current bindings also use says which
 // action it presses.
 static void row_walk_key(void) {
     static const char *const keys[] = {"none", "lshift", "lalt", "lctrl", "tab", "capslock"};
     const char *names[sizeof keys / sizeof *keys] = {menu_text(UI_MENU_OFF), "Shift", "Alt", "Ctrl", "Tab", "Caps Lock"};
-    const char *cur = cfg_value("AC_WALK_KEY");
+    const char *cur = cfg_value("TB_WALK_KEY");
     static char note[64];
     const char *n = nullptr;
     InputMap m;
@@ -973,20 +971,20 @@ static void row_walk_key(void) {
         int a = key_action(&m, k);
         if (a >= 0 && input_action_name(a)) snprintf(note, sizeof note, menu_text(UI_MENU_WALK_KEY_TAKEN), input_action_name(a)), n = note;
     }
-    opt_choice_list("AC_WALK_KEY", UI_MENU_WALK_KEY, keys, names, sizeof keys / sizeof *keys, UI_MENU_WALK_KEY_DESC,
+    opt_choice_list("TB_WALK_KEY", UI_MENU_WALK_KEY, keys, names, sizeof keys / sizeof *keys, UI_MENU_WALK_KEY_DESC,
                     -1, n);
 }
 
 // The note under the prompts. The settings name a prompts folder (input_prompts_folder: AUTO resolved through the
 // gamepad in effect), but the game reads its UI archive once at start (romfs.c overlay_init). While the folder in
 // use differs: "files missing" when the setup did not write the one asked for, why it was left out at start
-// (damaged, a game resolution that is not 16:9, a RomFS mod with the same files, AC_ROMFS_PATCHES), else "prompts
+// (damaged, a game resolution that is not 16:9, a RomFS mod with the same files, TB_ROMFS_PATCHES), else "prompts
 // change after restart", and only then *restart is set: a restart would bring the prompts asked for. NULL when
 // they match.
 static const char *prompts_note(bool *restart) {
     *restart = false;
-    const char *layout = cfg_value("AC_PAD_LAYOUT"), *used = romfs_prompts();
-    int pick = input_prompts_pick(cfg_get("AC_PROMPTS"), layout);
+    const char *layout = cfg_value("TB_PAD_LAYOUT"), *used = romfs_prompts();
+    int pick = input_prompts_pick(cfg_get("TB_PROMPTS"), layout);
     if (pick == PROMPTS_AUTO) pick = input_prompts_auto_live();
     const char *want = input_prompts_folder(pick, layout);
     if (want == used || (want && used && !strcmp(want, used))) return nullptr;
@@ -1056,7 +1054,7 @@ static void restart_confirm(void) {
     } else if (accepted && cfg_save()) {
         if (restart_rebuild) cheats_rebuild_allow();
         if (restart_level) level_request(*restart_level ? restart_level : nullptr);
-        if (menu_launcher) plat_setenv("AC_LAUNCHED", "1");
+        if (menu_launcher) plat_setenv("TB_LAUNCHED", "1");
         gfx_window_request_restart();
     }
     ImGui::EndDisabled();
@@ -1084,7 +1082,7 @@ static const char *speaker_name(int ch, int nmix) {
 // The line under the output row (audio_out.h), so a player sees whether the setup is right before switching and that the
 // 5.1 gets through after: what the device takes, then how many channels the game sends it now. A headset with Windows
 // spatial sound on keeps a 2 channel mixer while it takes 5.1, so the line names spatial sound there rather than a count
-// that reads as "no 5.1". NULL before the game opened its output, or with AC_AUDIO=none. *warn: 5.1 is asked for and the
+// that reads as "no 5.1". NULL before the game opened its output, or with TB_AUDIO=none. *warn: 5.1 is asked for and the
 // device takes none.
 static const char *audio_output_line(bool *warn) {
     AudioOutInfo info;
@@ -1111,7 +1109,7 @@ static const char *audio_output_line(bool *warn) {
         n += snprintf(line + n, sizeof line - (size_t)n, " ");
         snprintf(line + n, sizeof line - (size_t)n, menu_text(UI_MENU_AUDIO_SENDING), info.stream_channels);
     }
-    *warn = !info.surround_ok && !strcmp(cfg_value("AC_AUDIO_OUTPUT"), "5.1");
+    *warn = !info.surround_ok && !strcmp(cfg_value("TB_AUDIO_OUTPUT"), "5.1");
     return line;
 }
 
@@ -1119,7 +1117,7 @@ static const char *audio_output_line(bool *warn) {
 // in use takes now (audio_out.h audio_out_auto_channels), so the restart is offered once it would change the mix (a
 // 5.1 receiver or a headset with spatial sound switched on during the run). 0: not known yet (no output tried).
 static int audio_output_wanted(void) {
-    const char *set = cfg_value("AC_AUDIO_OUTPUT");
+    const char *set = cfg_value("TB_AUDIO_OUTPUT");
     if (!strcmp(set, "5.1")) return 6;
     if (!strcmp(set, "stereo")) return 2;
     AudioOutInfo info;
@@ -1194,35 +1192,35 @@ static void rows_mix(void) {
         {"immersive", "0", "0", "-3", "3", "3", "0", "1"}};
     static const UiTextId names[] = {UI_MENU_AUDIO_PRESET_BALANCED, UI_MENU_AUDIO_PRESET_VOICES,
                                      UI_MENU_AUDIO_PRESET_IMMERSIVE, UI_MENU_AUDIO_PRESET_CUSTOM};
-    if (opt_choice("AC_AUDIO_MIX_PRESET", UI_MENU_AUDIO_PRESET, names, 4, UI_MENU_AUDIO_PRESET_DESC)) {
-        const char *p = cfg_value("AC_AUDIO_MIX_PRESET");
+    if (opt_choice("TB_AUDIO_MIX_PRESET", UI_MENU_AUDIO_PRESET, names, 4, UI_MENU_AUDIO_PRESET_DESC)) {
+        const char *p = cfg_value("TB_AUDIO_MIX_PRESET");
         for (const auto &e : presets)
             if (!strcmp(p, e.name)) {
-                cfg_set("AC_AUDIO_FRONT_LEFT", e.fl), cfg_set("AC_AUDIO_FRONT_RIGHT", e.fr);
-                cfg_set("AC_AUDIO_CENTER", e.c), cfg_set("AC_AUDIO_SURROUND_LEFT", e.sl);
-                cfg_set("AC_AUDIO_SURROUND_RIGHT", e.sr), cfg_set("AC_AUDIO_SUBWOOFER", e.sub);
-                cfg_set("AC_AUDIO_BASS", e.bass);
+                cfg_set("TB_AUDIO_FRONT_LEFT", e.fl), cfg_set("TB_AUDIO_FRONT_RIGHT", e.fr);
+                cfg_set("TB_AUDIO_CENTER", e.c), cfg_set("TB_AUDIO_SURROUND_LEFT", e.sl);
+                cfg_set("TB_AUDIO_SURROUND_RIGHT", e.sr), cfg_set("TB_AUDIO_SUBWOOFER", e.sub);
+                cfg_set("TB_AUDIO_BASS", e.bass);
                 cfg_save();
             }
     }
-    static const char *const keys[6] = {"AC_AUDIO_FRONT_LEFT", "AC_AUDIO_FRONT_RIGHT", "AC_AUDIO_CENTER",
-                                        "AC_AUDIO_SURROUND_LEFT", "AC_AUDIO_SURROUND_RIGHT", "AC_AUDIO_SUBWOOFER"};
+    static const char *const keys[6] = {"TB_AUDIO_FRONT_LEFT", "TB_AUDIO_FRONT_RIGHT", "TB_AUDIO_CENTER",
+                                        "TB_AUDIO_SURROUND_LEFT", "TB_AUDIO_SURROUND_RIGHT", "TB_AUDIO_SUBWOOFER"};
     static const UiTextId labels[6] = {UI_MENU_AUDIO_FRONT_LEFT, UI_MENU_AUDIO_FRONT_RIGHT, UI_MENU_AUDIO_CENTER,
                                        UI_MENU_AUDIO_SURROUND_LEFT, UI_MENU_AUDIO_SURROUND_RIGHT, UI_MENU_AUDIO_SUBWOOFER};
     static const UiTextId descs[6] = {UI_MENU_AUDIO_FRONT_DESC,    UI_MENU_AUDIO_FRONT_DESC,    UI_MENU_AUDIO_CENTER_DESC,
                                       UI_MENU_AUDIO_SURROUND_DESC, UI_MENU_AUDIO_SURROUND_DESC, UI_MENU_AUDIO_SUBWOOFER_DESC};
     bool moved = false;
     for (int i = 0; i < 6; i++) moved |= opt_slider(keys[i], labels[i], -12, 6, descs[i], 1, "%+.0f dB");
-    moved |= opt_toggle("AC_AUDIO_BASS", UI_MENU_AUDIO_BASS, UI_MENU_AUDIO_BASS_DESC);
-    if (moved && strcmp(cfg_value("AC_AUDIO_MIX_PRESET"), "custom")) {
-        cfg_set("AC_AUDIO_MIX_PRESET", "custom");
+    moved |= opt_toggle("TB_AUDIO_BASS", UI_MENU_AUDIO_BASS, UI_MENU_AUDIO_BASS_DESC);
+    if (moved && strcmp(cfg_value("TB_AUDIO_MIX_PRESET"), "custom")) {
+        cfg_set("TB_AUDIO_MIX_PRESET", "custom");
         cfg_save();
     }
 }
 
 static void tab_sound(float scale) {
     opt_begin("##sound", scale);
-    opt_slider("AC_VOLUME", UI_MENU_VOLUME, 0, 100, UI_MENU_VOLUME_DESC, 5, "%.0f %%");
+    opt_slider("TB_VOLUME", UI_MENU_VOLUME, 0, 100, UI_MENU_VOLUME_DESC, 5, "%.0f %%");
 
     opt_group(UI_MENU_AUDIO_GROUP_OUTPUT);
     static const UiTextId output[] = {UI_MENU_AUDIO_AUTO, UI_MENU_AUDIO_STEREO, UI_MENU_AUDIO_51};   // cfg.c's values
@@ -1231,7 +1229,7 @@ static void tab_sound(float scale) {
 #else
     const UiTextId output_desc = UI_MENU_AUDIO_OUTPUT_DESC;
 #endif
-    opt_choice("AC_AUDIO_OUTPUT", UI_MENU_AUDIO_OUTPUT, output, 3, output_desc);
+    opt_choice("TB_AUDIO_OUTPUT", UI_MENU_AUDIO_OUTPUT, output, 3, output_desc);
     bool warn;
     if (const char *line = audio_output_line(&warn)) opt_text_str(line, warn);
     // The output is fixed when the game opens it: while the one asked for differs, offer the restart right here.
@@ -1259,39 +1257,39 @@ static void tab_controls(float scale) {
     opt_begin("##controls", scale);
     static const UiTextId layout[] = {UI_MENU_PAD_LAYOUT_AUTO, UI_MENU_PAD_LAYOUT_NINTENDO, UI_MENU_PAD_LAYOUT_XBOX,
                                         UI_MENU_PAD_LAYOUT_PLAYSTATION};
-    opt_choice("AC_PAD_LAYOUT", UI_MENU_PAD_LAYOUT, layout, 4, UI_MENU_PAD_LAYOUT_DESC, pad_layout_note());
+    opt_choice("TB_PAD_LAYOUT", UI_MENU_PAD_LAYOUT, layout, 4, UI_MENU_PAD_LAYOUT_DESC, pad_layout_note());
     static const UiTextId prompts[] = {UI_MENU_PROMPTS_AUTO, UI_MENU_PROMPTS_NINTENDO, UI_MENU_PROMPTS_XBOX,
                                         UI_MENU_PROMPTS_PLAYSTATION};
     bool restart;
     const char *note = menu_launcher ? NULL : prompts_note(&restart);   // the launcher loads no game files
-    opt_choice("AC_PROMPTS", UI_MENU_PROMPTS, prompts, 4, UI_MENU_PROMPTS_DESC, note);
+    opt_choice("TB_PROMPTS", UI_MENU_PROMPTS, prompts, 4, UI_MENU_PROMPTS_DESC, note);
     restart_row(restart, UI_MENU_RESTART_DESC);
-    opt_toggle("AC_MOTION", UI_MENU_MOTION, UI_MENU_MOTION_DESC);
-    opt_slider("AC_RUMBLE_STRENGTH", UI_MENU_RUMBLE_STRENGTH, 0, 300, UI_MENU_RUMBLE_STRENGTH_DESC, 10, "%.0f %%");
-    opt_slider("AC_RUMBLE_CURVE", UI_MENU_RUMBLE_CURVE, 0.2f, 1.5f, UI_MENU_RUMBLE_CURVE_DESC, 0.05f, "%.2f");
-    opt_toggle("AC_RUMBLE_TRIGGERS", UI_MENU_RUMBLE_TRIGGERS, UI_MENU_RUMBLE_TRIGGERS_DESC);
+    opt_toggle("TB_MOTION", UI_MENU_MOTION, UI_MENU_MOTION_DESC);
+    opt_slider("TB_RUMBLE_STRENGTH", UI_MENU_RUMBLE_STRENGTH, 0, 300, UI_MENU_RUMBLE_STRENGTH_DESC, 10, "%.0f %%");
+    opt_slider("TB_RUMBLE_CURVE", UI_MENU_RUMBLE_CURVE, 0.2f, 1.5f, UI_MENU_RUMBLE_CURVE_DESC, 0.05f, "%.2f");
+    opt_toggle("TB_RUMBLE_TRIGGERS", UI_MENU_RUMBLE_TRIGGERS, UI_MENU_RUMBLE_TRIGGERS_DESC);
     // With a gamepad connected the trigger row shows how far each trigger is pulled now, to set the threshold above a
     // worn trigger's resting value.
     double trig[2];
     char trig_note[64];
     bool trig_pad = input_pad_trigger_percent(trig) != 0;
     snprintf(trig_note, sizeof trig_note, menu_text(UI_MENU_TRIGGER_THRESHOLD_NOW), trig[0], trig[1]);
-    opt_slider("AC_TRIGGER_THRESHOLD", UI_MENU_TRIGGER_THRESHOLD, 0, 95, UI_MENU_TRIGGER_THRESHOLD_DESC, 1, "%.0f %%",
+    opt_slider("TB_TRIGGER_THRESHOLD", UI_MENU_TRIGGER_THRESHOLD, 0, 95, UI_MENU_TRIGGER_THRESHOLD_DESC, 1, "%.0f %%",
                trig_pad ? trig_note : nullptr);
-    // One row per stick, falling back to AC_STICK_DEADZONE (both sticks) while unset. With a gamepad connected each
+    // One row per stick, falling back to TB_STICK_DEADZONE (both sticks) while unset. With a gamepad connected each
     // row shows its stick's deflection now, before the dead zone: a drifting stick's resting value, to set it above.
     double now[2];
     bool pad = input_pad_stick_percent(now) != 0;
     char stick_note[2][64];
     for (int s = 0; s < 2; s++)
         snprintf(stick_note[s], sizeof stick_note[s], menu_text(UI_MENU_STICK_DEADZONE_NOW), now[s]);
-    opt_slider("AC_LSTICK_DEADZONE", UI_MENU_LSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
-               pad ? stick_note[0] : nullptr, "AC_STICK_DEADZONE");
-    opt_slider("AC_RSTICK_DEADZONE", UI_MENU_RSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
-               pad ? stick_note[1] : nullptr, "AC_STICK_DEADZONE");
-    opt_slider("AC_MOUSE_SENS", UI_MENU_MOUSE_SENS, 0, 10, UI_MENU_MOUSE_SENS_DESC, 0.1f, "%.1f");
+    opt_slider("TB_LSTICK_DEADZONE", UI_MENU_LSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
+               pad ? stick_note[0] : nullptr, "TB_STICK_DEADZONE");
+    opt_slider("TB_RSTICK_DEADZONE", UI_MENU_RSTICK_DEADZONE, 0, 50, UI_MENU_STICK_DEADZONE_DESC, 1, "%.0f %%",
+               pad ? stick_note[1] : nullptr, "TB_STICK_DEADZONE");
+    opt_slider("TB_MOUSE_SENS", UI_MENU_MOUSE_SENS, 0, 10, UI_MENU_MOUSE_SENS_DESC, 0.1f, "%.1f");
     row_walk_key();
-    opt_slider("AC_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
+    opt_slider("TB_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
     binds_rows(scale);
     opt_end();
     binds_after_page();
@@ -1312,7 +1310,7 @@ static void tab_menu(float scale) {
         names[n + 1] = ui_text_lang_name(lang);
         n++;
     }
-    opt_choice_list("AC_MENU_LANG", UI_MENU_MENU_LANG, values, names, n + 1, UI_MENU_MENU_LANG_DESC);
+    opt_choice_list("TB_MENU_LANG", UI_MENU_MENU_LANG, values, names, n + 1, UI_MENU_MENU_LANG_DESC);
     opt_end();
 }
 
@@ -1533,7 +1531,7 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     }
     if (play) {
         if (!menu_launcher) set_open(0);
-        else if (cfg_save()) plat_setenv("AC_LAUNCHED", "1"), gfx_window_request_restart();
+        else if (cfg_save()) plat_setenv("TB_LAUNCHED", "1"), gfx_window_request_restart();
     }
     ImGui::SameLine();
     if (ImGui::Button(quit, ImVec2(bw, 0))) gfx_window_request_close();
@@ -1547,16 +1545,16 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::End();
 }
 
-static int g_save_pending;   // a changed setting still waits for its write to totk.ini (opt_save_tick)
+static int g_save_pending;   // a changed setting still waits for its write to tacticbunnies.ini (opt_save_tick)
 
-// ---- the performance overlay (AC_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
+// ---- the performance overlay (TB_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
 // the last half second; with frame generation (vk_dlssg.c) that of the pictures shown, its frames among them, then the
 // game's own and the multiplier, "120 fps (60 x2 FG)". "full": a panel of perfmon.c's numbers, in the style of SavageWindRecomp's perf_overlay_draw
 // (menu.mm): the machine's load and temperatures, the frame rate and frame times with a graph, the render thread's waits.
 // Off, it costs a cfg_version load per present.
 static unsigned g_perf_ver = ~0u;
 static int g_perf_mode;                  // 0 off, 1 fps, 2 full
-static std::atomic<int> g_perf_save;     // F10 changed the mode: totk.ini is written on the present thread
+static std::atomic<int> g_perf_save;     // F10 changed the mode: tacticbunnies.ini is written on the present thread
 static uint64_t g_perf_last_ns, g_perf_win_ns, g_perf_max_ns;
 static int g_perf_frames;
 // The same window over the game's own frames (MenuTarget.fg_more leaves frame generation's pictures out), measured
@@ -1571,7 +1569,7 @@ static int perf_mode_of(const char *s) { return !strcmp(s, "full") ? 2 : !strcmp
 
 extern "C" void menu_perf_cycle(void) {
     static const char *const modes[] = {"off", "fps", "full"};
-    cfg_set("AC_PERF_OVERLAY", modes[(perf_mode_of(cfg_value("AC_PERF_OVERLAY")) + 1) % 3]);
+    cfg_set("TB_PERF_OVERLAY", modes[(perf_mode_of(cfg_value("TB_PERF_OVERLAY")) + 1) % 3]);
     g_perf_save.store(1);
 }
 
@@ -1604,7 +1602,7 @@ static void perf_gpu_once(const MenuTarget *t) {
 static void perf_tick(uint64_t now, const MenuTarget *t) {
     if (cfg_version() != g_perf_ver) {
         g_perf_ver = cfg_version();
-        int m = perf_mode_of(cfg_value("AC_PERF_OVERLAY"));
+        int m = perf_mode_of(cfg_value("TB_PERF_OVERLAY"));
         if (m != g_perf_mode) {
             g_perf_last_ns = 0, g_perf_text[0] = 0;
             if (m == 2) perf_gpu_once(t);
@@ -1699,10 +1697,10 @@ static void perf_picture(const MenuTarget *t, const ImVec4 &c, const PerfStats &
     snprintf(v[1], sizeof v[1], menu_text(UI_MENU_OV_FMT_SIZE), (unsigned)t->image_w, (unsigned)t->image_h);
     snprintf(v[2], sizeof v[2], menu_text(UI_MENU_OV_FMT_SCENE), rw, rh, rw * 100.0 / out[0]);
     if (t->scaler == 4) {   // the upscaled scene was sharpened before the HUD, the present copies it
-        int s = cfg_int("AC_SHARPNESS");
+        int s = cfg_int("TB_SHARPNESS");
         snprintf(v[3], sizeof v[3], menu_text(UI_MENU_OV_FMT_PRESHARP), s < 0 ? 0 : s > 100 ? 100 : s);
     } else if (t->scaler >= 2) {
-        int s = cfg_int("AC_SHARPNESS");
+        int s = cfg_int("TB_SHARPNESS");
         snprintf(v[3], sizeof v[3], menu_text(t->scaler == 3 ? UI_MENU_OV_FMT_AREA : UI_MENU_OV_FMT_FSR),
                  s < 0 ? 0 : s > 100 ? 100 : s);
     } else {
@@ -1829,11 +1827,10 @@ static void perf_full_draw(const MenuTarget *t, float scale) {
     ImGui::End();
 }
 
-// The line save_pages.c leaves for a few seconds after a page switch or a refused one: at the top centre, over the
-// game and the menu.
-static void save_page_note_draw(const MenuTarget *t, float scale) {
+// The level selector's status line (levels.c): at the top centre, over the game and the menu.
+static void level_note_draw(const MenuTarget *t, float scale) {
     const char *s = level_pending() ? menu_text(UI_MENU_LEVELS_WAIT) :
-                    level_stopped() ? menu_text(UI_MENU_LEVELS_STOP) : save_pages_note();
+                    level_stopped() ? menu_text(UI_MENU_LEVELS_STOP) : NULL;
     if (!s) return;
     ImDrawList *dl = ImGui::GetForegroundDrawList();
     ImVec2 sz = ImGui::CalcTextSize(s);
@@ -1864,18 +1861,17 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (g_perf_save.exchange(0)) cfg_save();
     perf_tick(plat_now_ns(), t);
     amiibo_tick();
-    save_pages_tick();   // a page switch asked for by a key, the chord or the Game tab
     if (!g_keys.parsed) keys_parse();
     const char *key_shot = NULL;
     if (g_keys.held && !g_open.load(std::memory_order_relaxed) && frame >= g_keys.release) g_keys.held = ImGuiKey_None;
-    while (g_keys.next < g_keys.n && frame >= g_keys.step[g_keys.next].frame) {   // AC_MENU_TEST_KEYS
+    while (g_keys.next < g_keys.n && frame >= g_keys.step[g_keys.next].frame) {   // TB_MENU_TEST_KEYS
         int w = g_keys.step[g_keys.next++].what;
         if (w == -1) set_open(1);
         else if (w == -2) set_open(0);
         else if (w == -4) menu_levels();
         else if (w == -3) {
             static char path[512];
-            const char *dir = cfg_get("AC_MENU_TEST_DIR");
+            const char *dir = cfg_get("TB_MENU_TEST_DIR");
             snprintf(path, sizeof path, "%s/keys-%llu.png", dir ? dir : ".", (unsigned long long)frame);
             key_shot = path;
         } else if (w <= -100) {
@@ -1892,15 +1888,15 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     bool open = g_open.load(std::memory_order_relaxed);
     if (open && g_levels_asked.exchange(0)) g_tab_request = TAB_LEVELS;
     if (!open) {
-        if (g_save_pending) g_save_pending = opt_save_tick(1);   // closed: the last change goes to totk.ini now
+        if (g_save_pending) g_save_pending = opt_save_tick(1);   // closed: the last change goes to tacticbunnies.ini now
         if (g_test.at && !g_test.opened && frame >= g_test.at) {
             g_test.opened = frame;
             g_test.page = 0;
             g_tab_request = 0;
-            if (const char *f = cfg_get("AC_MENU_TEST_FOCUS")) opt_focus_key(f);
+            if (const char *f = cfg_get("TB_MENU_TEST_FOCUS")) opt_focus_key(f);
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !save_pages_note() && !level_pending() && !level_stopped()) {
+        } else if (!g_perf_mode && !level_pending() && !level_stopped()) {
             return 0;
         }
     }
@@ -1958,14 +1954,14 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     ImGui::NewFrame();
     if (open) layout_menu(t->width, t->height, scale);
     perf_draw(t, scale);
-    save_page_note_draw(t, scale);
+    level_note_draw(t, scale);
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0);
     g_cost_ns += plat_now_ns() - t0;
     if (key_shot) *shot = key_shot;
     if (g_test.page >= 0 && frame >= g_test.opened + g_test.per_page * (uint64_t)(g_test.page + 1)) {
         static char path[512];   // this frame's image goes to a file; then the next tab, or the menu closes
-        const char *dir = cfg_get("AC_MENU_TEST_DIR");
+        const char *dir = cfg_get("TB_MENU_TEST_DIR");
         snprintf(path, sizeof path, "%s/menu-test-%llu-%d.png", dir ? dir : ".", (unsigned long long)frame, g_test.page);
         *shot = path;
         if (++g_test.page == TAB_COUNT) {

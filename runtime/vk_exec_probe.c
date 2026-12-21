@@ -150,7 +150,7 @@ static int test_present(const GfxBackend *b, uint8_t *guest, int *w_out, int *h_
 
     uint64_t frames = gfx_stats().frames;
     // the exact colour check needs the bilinear blit: FSR's approximate reciprocals move a flat colour by 1/255
-    plat_setenv("AC_UPSCALER", "bilinear");
+    plat_setenv("TB_UPSCALER", "bilinear");
     vk_present_capture(1);
     const int crop[4] = {0, 0, TEX_W, TEX_H};
     b->present(&t, crop, 0);
@@ -696,7 +696,7 @@ static int test_c0(void) {
 }
 
 // A texture in a physical pool's memory that nothing wrote reads zero, as Switch pool memory starts zeroed
-// (AC_FIX_ZERO; the driver may return zeros without it, then this is a guard).
+// (TB_FIX_ZERO; the driver may return zeros without it, then this is a guard).
 static int test_zero(const GfxBackend *b, uint8_t *guest, int *bytes) {
     pool_t phys = {.magic = NVN_POOL_MAGIC, .flags = 0x189, .mem = (uint8_t *)(uintptr_t)RT_GPU_VA_BASE, .size = 0x100000,
                    .game_mem = guest + 0xA00000};
@@ -973,14 +973,14 @@ int probe_vkexec(void) {
            "Downsample 64x64 -> 32x32 within 1 of the 2x2 average, stencil view aspect of D24S8, %d bytes compared)\n",
            nvnx_bytes);
     printf("probe-vkexec: c0 and zero parts passed (c0 tables, dispatch size, point size and base instance at their offsets, "
-           "unbound slots zero; %d bytes of an unwritten physical-pool texture read zero, AC_FIX_ZERO=%s)\n",
-           zero_bytes, cfg_value("AC_FIX_ZERO"));
+           "unbound slots zero; %d bytes of an unwritten physical-pool texture read zero, TB_FIX_ZERO=%s)\n",
+           zero_bytes, cfg_value("TB_FIX_ZERO"));
     if (vk_mirror_on)
         printf("probe-vkexec: mirror part passed (B2B and fill in a VRAM mirror written back by the fence, a CPU write "
                "between submissions mirrored, CPU bytes beside a fill kept; %s; %d bytes compared)\n",
                vk_mem_lazy_on() ? "lazy write-back: whole pages of a 1.1 MiB fill held and read back at the CPU's first "
                                   "access, a CPU write after it mirrored, a held range read back at pool_fini"
-                                : "lazy write-back off (AC_MIRROR_LAZY=0): the same fills copied back by their fences",
+                                : "lazy write-back off (TB_MIRROR_LAZY=0): the same fills copied back by their fences",
                mirror_bytes);
     else
         printf("probe-vkexec: mirror part skipped (memory mode import)\n");

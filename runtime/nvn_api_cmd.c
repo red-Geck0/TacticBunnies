@@ -842,7 +842,7 @@ NVN_API(nvnCommandBufferBindVertexBuffer) {
 // records it (cmd_t has no room for it): a recording another thread took over, one that started again (BeginRecording)
 // or that copied another in (CallCommands, CopyCommands: inline_recording) starts with nothing known, as does one
 // recorded while the switch is off. The command memory the game is told it used counts every bind, as on hardware.
-// AC_UBO_DEDUPE=0 records every bind as before; =ab switches with the A/B blocks (AC_AB).
+// TB_UBO_DEDUPE=0 records every bind as before; =ab switches with the A/B blocks (TB_AB).
 #define UBO_STAGES 6
 #define UBO_SLOTS 18   // the replay keeps 18 uniform bindings a stage (vk_exec.h VkExec.ubo)
 typedef struct {

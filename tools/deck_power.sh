@@ -13,8 +13,8 @@ if [[ -n $MESA_DECK_ICD ]]; then
         export VK_DRIVER_FILES=$MESA_DECK_ICD; echo "Vulkan driver: $MESA_DECK_ICD" >&2
         # The game gives its colour targets a format list by default on RDNA 2 under RADV only, which it tells from the device name
         # (runtime/vk_caps.c). This driver still reports PHOENIX, so the run asks for the list as a Deck gets it;
-        # AC_TARGET_COMPRESSION=0 in the environment compares without.
-        export AC_TARGET_COMPRESSION=${AC_TARGET_COMPRESSION-1}
+        # TB_TARGET_COMPRESSION=0 in the environment compares without.
+        export TB_TARGET_COMPRESSION=${TB_TARGET_COMPRESSION-1}
     else echo "warning: $MESA_DECK_ICD not found, using the system driver" >&2; fi
 fi
 

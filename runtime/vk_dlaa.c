@@ -1,7 +1,7 @@
-// The scene's temporal upscaler, chosen by AC_UPSCALING (tacticbunnies.ini upscaling = off, auto, dlss, xess or fsr3;
-// cfg.c cfg_upscaling) in the mode AC_UPSCALING_QUALITY sized the scene for at start (native, or a smaller scene:
+// The scene's temporal upscaler, chosen by TB_UPSCALING (tacticbunnies.ini upscaling = off, auto, dlss, xess or fsr3;
+// cfg.c cfg_upscaling) in the mode TB_UPSCALING_QUALITY sized the scene for at start (native, or a smaller scene:
 // resolution.c): NVIDIA DLSS (DLAA at the scene's own size), Intel XeSS (vk_xess.c) or AMD FSR 3 (vk_fsr3.c); with none,
-// AC_ANTI_ALIASING leaves the game's own SMAA on or off. This file finds the scene in Astral Chain's frame, jitters its
+// TB_ANTI_ALIASING leaves the game's own SMAA on or off. This file finds the scene in Astral Chain's frame, jitters its
 // draws, makes the motion vectors (the camera's, then what moves on its own over them) and runs the backend: at the
 // scene's own size on its light target before the bloom, or from a smaller scene to the game resolution at the game's
 // scaling pass; the sections below say how. All of it is portable Vulkan except loading NGX (core_load: the driver's
@@ -22,7 +22,7 @@
 //
 // XeSS's context, kernels and initialisation, its work images and FSR 4's context are made for the run's sizes while
 // the game starts, not in the first frame with a 3D scene; DLSS's feature only with a test knob, until that has run on
-// NVIDIA hardware. See "the pre-warm" below (vk_dlaa_warm), with its measurements and AC_UPSCALER_PREWARM.
+// NVIDIA hardware. See "the pre-warm" below (vk_dlaa_warm), with its measurements and TB_UPSCALER_PREWARM.
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -134,9 +134,9 @@ int vk_dlaa_wanted(void) {
     static int wanted = -1;
     if (wanted < 0) {
         // frame generation by NVIDIA DLSS (frame_generation_method dlss or auto), not by AMD FSR 3 (vk_ffxfg.c)
-        const char *up = cfg_upscaling(), *fg = cfg_value("AC_FRAME_GENERATION");
+        const char *up = cfg_upscaling(), *fg = cfg_value("TB_FRAME_GENERATION");
         wanted = !strcmp(up, "dlss") || !strcmp(up, "auto") ||
-                 (fg && *fg && strcmp(fg, "off") && strcmp(cfg_value("AC_FRAME_GENERATION_METHOD"), "fsr3"));
+                 (fg && *fg && strcmp(fg, "off") && strcmp(cfg_value("TB_FRAME_GENERATION_METHOD"), "fsr3"));
     }
     return wanted;
 }
@@ -299,7 +299,7 @@ static const char *dlss_model_text(char *out, size_t n) {
     return out;
 }
 
-// AC_NGX_LOG=1 or 2 (test): NGX's own log lines (2: verbose) in the port's log, through the logging callback of
+// TB_NGX_LOG=1 or 2 (test): NGX's own log lines (2: verbose) in the port's log, through the logging callback of
 // NVSDK_NGX_FeatureCommonInfo. They name what a refused call lacks (a parameter, a resource), which its result code
 // does not.
 static void ngx_log(const char *msg, int level, int feature) {
@@ -319,7 +319,7 @@ void vk_dlaa_init(void) {
         void *internal;
         struct { void *callback; int min_level; _Bool disable_other_sinks; } logging;
     } common;
-    const char *lv = cfg_get("AC_NGX_LOG");
+    const char *lv = cfg_get("TB_NGX_LOG");
     if (lv && (lv[0] == '1' || lv[0] == '2') && !lv[1])
         common.logging.callback = (void *)ngx_log, common.logging.min_level = lv[0] - '0',
         common.logging.disable_other_sinks = 1;   // or NGX also writes nvngx*.log files beside the executable
@@ -378,7 +378,7 @@ void vk_dlaa_init(void) {
     // generation (its header and nvngx_dlssg.dll) from 310.4.0 on. Without that file beside the executable NGX falls
     // back on the model in the driver's folder, which reports the feature available whatever its age: the 310.2.1 of
     // driver 32.0.15.9xxx (RTX 5060 Ti, Windows 11) reads none of the creation parameters, keeps its cached sizes at
-    // zero and refuses every evaluation (bad00005; AC_NGX_LOG=1 shows its reasons).
+    // zero and refuses every evaluation (bad00005; TB_NGX_LOG=1 shows its reasons).
     char fg_model[96] = "";
     unsigned mv[3];
     int own = 0;
@@ -405,7 +405,7 @@ void vk_dlaa_init(void) {
 }
 
 // ---------------------------------------------------------------- where the upscaler runs in Astral Chain's frame
-// Measured (AC_DUMP in play at 2560x1440, frame 1400 of build/replay_ingame.txt; the same structure outside the police
+// Measured (TB_DUMP in play at 2560x1440, frame 1400 of build/replay_ingame.txt; the same structure outside the police
 // HQ and on the night highway). The game renders forward, with no G-buffer:
 //   a depth-only prepass writes the scene depth (D32F_S8, at the scene's size);
 //   the opaque draws go into an R11G11B10F light target with that depth; a full-screen copy of the light target and a
@@ -701,7 +701,7 @@ static NgxResourceVK res_image(VkImageView v, VkImage img, VkFormat f, uint32_t 
 // frame's, is made on the CPU in double precision and given to the pass as one matrix: a still camera gives the identity
 // and exactly zero motion, where a float inverse per pixel left a fraction of a pixel of noise on distant surfaces that
 // the AA followed into a shimmer. Characters and anything else that moves on its own are then drawn over those vectors
-// with their own (vk_rt.c vk_rt_motion, AC_DLAA_OBJMV=0 turns it off): with the camera's motion
+// with their own (vk_rt.c vk_rt_motion, TB_DLAA_OBJMV=0 turns it off): with the camera's motion
 // alone XeSS left a trail behind every moving enemy.
 // Snowdrop (Mario + Rabbids): the camera block is 0x370 bytes in the vertex stage's c3 or c4, its first 16 rows the same
 // four matrices written for row vectors (translation in the last row): vk_dlaa_draw transposes them. Depth is reversed.
@@ -943,7 +943,7 @@ void vk_dlaa_draw(VkExec *ex, const GfxShader *vs) {
     struct Cam *c = &D.cams[i];
     if (c->addr != b->addr) {
         float m[64];
-        if (!vk_usnap_copy(b->addr, CAM_BYTES, m))   // no snapshot (AC_UBO_SNAPSHOT=0): guest memory
+        if (!vk_usnap_copy(b->addr, CAM_BYTES, m))   // no snapshot (TB_UBO_SNAPSHOT=0): guest memory
             memcpy(m, (const void *)(uintptr_t)b->addr, CAM_BYTES);
         for (int k = 0; k < 64; k++) c->block[(k & 48) | (k & 3) << 2 | (k >> 2 & 3)] = m[k];
         c->addr = b->addr, c->n = 0;
@@ -965,7 +965,7 @@ static uint32_t jitter_phases(uint32_t w, uint32_t ow) {
 
 static void next_jitter(uint32_t w, uint32_t ow) {
     static int nj = -1;
-    if (nj < 0) nj = !rt_knob("DLAA_JITTER", "1");   // AC_DLAA_JITTER=0: no jitter (test)
+    if (nj < 0) nj = !rt_knob("DLAA_JITTER", "1");   // TB_DLAA_JITTER=0: no jitter (test)
     uint32_t i = D.jframe++ % jitter_phases(w, ow) + 1;
     D.jx = halton(i, 2) - 0.5f, D.jy = halton(i, 3) - 0.5f;
     D.jit_ok = !D.hold && !nj;
@@ -1211,7 +1211,7 @@ int vk_ngx_fg_evaluate(VkCommandBuffer cb, void *feat, const VkFgEval *e) {
     // the whole of each image: the vectors and the depth at the scene's size (the first two), the pictures at theirs.
     // BackbufferSubrect is the older name of InputBackbufferSubrect (deprecated in the SDK's header) and the only one
     // the model in NVIDIA's Windows driver reads (nvngx_dlssg.dll 310.2.1): without it that model took the extent for
-    // (0, 0) and refused every evaluation (bad00005, "BackbufferExtent should be constant", AC_NGX_LOG).
+    // (0, 0) and refused every evaluation (bad00005, "BackbufferExtent should be constant", TB_NGX_LOG).
     static const char *const rect[6][4] = {
         {"DLSSG.MVecsSubrectBaseX", "DLSSG.MVecsSubrectBaseY", "DLSSG.MVecsSubrectWidth", "DLSSG.MVecsSubrectHeight"},
         {"DLSSG.DepthSubrectBaseX", "DLSSG.DepthSubrectBaseY", "DLSSG.DepthSubrectWidth", "DLSSG.DepthSubrectHeight"},
@@ -1315,7 +1315,7 @@ static int motion(VkExec *ex, uint32_t ow, uint32_t oh) {
                                          z->base_layer, 1, 0);
     float jx = D.jit_used ? D.ux : 0.0f, jy = D.jit_used ? D.uy : 0.0f;
     static int no_mv = -1;
-    if (no_mv < 0) no_mv = !rt_knob("DLAA_MV", "1");   // AC_DLAA_MV=0: zero motion (test)
+    if (no_mv < 0) no_mv = !rt_knob("DLAA_MV", "1");   // TB_DLAA_MV=0: zero motion (test)
     int mv = no_mv ? 0 : mv_pass(ex, e, zv, jx, jy);
     if (mv <= 0) {
         VkClearColorValue zero = {{0, 0, 0, 0}};
@@ -1402,7 +1402,7 @@ static int resolve(VkExec *ex, const VkExecTarget *src) {
     D.reset = 0;
     D.last = e, e->used = D.evals + 1;
     full_barrier(cb);
-    // AC_DLAA_MVDEBUG=1 (test): the motion vectors in the picture's place, x in red and y in green, render pixels as
+    // TB_DLAA_MVDEBUG=1 (test): the motion vectors in the picture's place, x in red and y in green, render pixels as
     // scene light (the bloom, the composite and SMAA's blend still run over them in place): a character moving on its
     // own stands out from the scenery around it. The light target holds no negative values: motion left or up shows
     // black.
@@ -1453,14 +1453,14 @@ static void unresolved(VkExec *ex) {
 // gets first: the scene at its own size (in place on the light target, linear light) or the reduced scene to the game
 // resolution (the composite, linear only with HDR output). The sizes, the mode and HDR output are RESTART settings, so
 // the pair holds for the run.
-// - FSR 4 (chosen and able to run): its context (vk_fsr4_warm), with or without AC_UPSCALER_PREWARM.
+// - FSR 4 (chosen and able to run): its context (vk_fsr4_warm), with or without TB_UPSCALER_PREWARM.
 // - XeSS: the pair's work images (size_for), and the context, kernels and initialisation on a thread of their own
 //   (vk_xess_warm_async), which the first evaluation joins: a cold kernel build takes seconds (below).
-// - DLSS, only with AC_UPSCALER_PREWARM=2 or 3: the work images and the feature (dl_create), recorded into an upload
+// - DLSS, only with TB_UPSCALER_PREWARM=2 or 3: the work images and the feature (dl_create), recorded into an upload
 //   batch. Off by default: it was written from NGX's contract as resolve uses it and has never run, and a submission
 //   that fails or loses the device here ends the game before it starts (vk_upload_flush), where no fallback can help.
 // resolve then finds the entry made, and the first frame still starts a new history (D.last is left alone).
-// AC_UPSCALER_PREWARM (test knob): 1 (default) as above; 0 leaves XeSS to the first frame as before; 2 makes all of it
+// TB_UPSCALER_PREWARM (test knob): 1 (default) as above; 0 leaves XeSS to the first frame as before; 2 makes all of it
 // on this thread, DLSS's too; 3 adds one throw-away evaluation on cleared images of the scene's size, whose output the
 // first real evaluation overwrites with a reset history. A failed call is logged ("dlaa: pre-warm: ...", "xess:
 // pre-warm: ...") and leaves the creation to the first frame: neither D.failed nor XeSS's failed flag is set here.
@@ -1484,10 +1484,10 @@ void vk_dlaa_warm(void) {
     }
     int bk = pick();
     if (bk != BK_DLSS && bk != BK_XESS) return;
-    const char *k = cfg_get("AC_UPSCALER_PREWARM");
+    const char *k = cfg_get("TB_UPSCALER_PREWARM");
     int mode = k && *k ? atoi(k) : 1;
     if (mode <= 0) {
-        rt_log("dlaa: no pre-warm (AC_UPSCALER_PREWARM=0): %s is made at the first frame with a 3D scene",
+        rt_log("dlaa: no pre-warm (TB_UPSCALER_PREWARM=0): %s is made at the first frame with a 3D scene",
                backend_name(bk, up));
         return;
     }

@@ -1,4 +1,4 @@
-// Frame generation (AC_FRAME_GENERATION = off, auto, 2x, 3x, 4x; tacticbunnies.ini frame_generation, live once what it
+// Frame generation (TB_FRAME_GENERATION = off, auto, 2x, 3x, 4x; tacticbunnies.ini frame_generation, live once what it
 // needs was set up at start): NVIDIA DLSS Frame Generation (NGX's NVSDK_NGX_Feature_FrameGeneration, one to three
 // frames) or AMD FSR 3 frame generation (vk_ffxfg.c, one frame) makes frames between two of the game's, and the
 // present thread shows them between the game's presents (the two methods: below).
@@ -142,11 +142,11 @@ static int parse_method(const char *v) { return !strcmp(v, "dlss") ? M_DLSS : !s
 
 static int setting(void) {
     static uint64_t cache;
-    return cached(&cache, "AC_FRAME_GENERATION", parse_setting);
+    return cached(&cache, "TB_FRAME_GENERATION", parse_setting);
 }
 static int method_setting(void) {   // the method asked for, M_NONE: automatic
     static uint64_t cache;
-    return cached(&cache, "AC_FRAME_GENERATION_METHOD", parse_method);
+    return cached(&cache, "TB_FRAME_GENERATION_METHOD", parse_method);
 }
 
 static int method_ok(int m) {
@@ -185,7 +185,7 @@ void vk_dlssg_init(void) {
 #endif
     int dlss = max_of(M_DLSS), fsr = vk_ffxfg_supported(), m = method();
     rt_log("dlssg: frame generation %s, method %s; here NVIDIA DLSS Frame Generation %s%s%s, AMD FSR 3 frame generation "
-           "%s; %s%s", cfg_value("AC_FRAME_GENERATION"), cfg_value("AC_FRAME_GENERATION_METHOD"),
+           "%s; %s%s", cfg_value("TB_FRAME_GENERATION"), cfg_value("TB_FRAME_GENERATION_METHOD"),
            dlss ? "up to " : "not offered (an NVIDIA RTX 40 or newer GPU, a recent driver and ",
            dlss ? (dlss == 2 ? "2x" : dlss == 3 ? "3x" : dlss == 4 ? "4x" : dlss == 5 ? "5x" : "6x") : model,
            dlss ? "" : ")", fsr ? "2x" : "not offered (vk_ffxfg.c logged why)",
@@ -608,7 +608,7 @@ static VkImage record(VkCommandBuffer cb, VkImage src, unsigned slot, VkFormat *
                        .depth = f->depth_view, .mv = f->mv_view, .rw = f->rw, .rh = f->rh,
                        .jitter = {f->jitter[0], f->jitter[1]}, .near_z = f->near_z, .far_z = f->far_z,
                        .fov_y = f->fov_y, .dt_ms = (float)G.period_ns / 1e6f, .reset = reset, .frame_id = f->frame_id,
-                       .pq = G.hdr, .peak_nits = (float)cfg_double("AC_HDR_PEAK_NITS")};
+                       .pq = G.hdr, .peak_nits = (float)cfg_double("TB_HDR_PEAK_NITS")};
         if (!vk_ffxfg_evaluate(cb, &e)) {
             fail("AMD FSR 3 frame generation");
             return src;
@@ -632,7 +632,7 @@ static VkImage record(VkCommandBuffer cb, VkImage src, unsigned slot, VkFormat *
         if (!r || ((unsigned)r & 0xFFF00000u) == 0xBAD00000u) {   // NVSDK_NGX_Result: 1 success, 0xBAD0xxxx failures
             // The set is not shown and the next one starts a new history. The feature is kept for one more try, since
             // NGX sets a refused feature up again itself ("Re-initializing DLSS-FG from recoverable error state",
-            // AC_NGX_LOG=1); a second refusal in a row remakes it (feat_drop, at the next job, which waits for the
+            // TB_NGX_LOG=1); a second refusal in a row remakes it (feat_drop, at the next job, which waits for the
             // device), and only a run of refused sets turns frame generation off.
             static int logged;
             if (logged++ < 8)

@@ -1,6 +1,6 @@
 // Cheats of the mods' Atmosphere cheat files (cheats.h). Each enabled mod the port can use (mods.h) may hold
 // <build id>.txt in its cheats folder, the build id the first 8 bytes of main's NSO build id, as Atmosphere and the
-// emulators name it; the file name's case does not matter. Each cheat's switch is the setting AC_CHEAT_<hash>
+// emulators name it; the file name's case does not matter. Each cheat's switch is the setting TB_CHEAT_<hash>
 // (cheat_<hash> under [cheats] in tacticbunnies.ini), the hash FNV-1a 32 of "<mod folder name>/<cheat name>", so two mods'
 // cheats of one name keep their own switches.
 //
@@ -441,12 +441,12 @@ static void plain_name(char *s) {
 }
 
 // ---- rebuild: code cheats and ExeFS patches the build lacks
-// The setup writes build-cache\rebuild.txt (installer/steps.py write_rebuild_command), the command that starts its
+// An installer's setup writes build-cache\rebuild.txt (this repository has none), the command that starts its
 // window in rebuild mode on this install folder, one argument per line. When an enabled mod has code cheats this build
 // lacks (CHEAT_REBUILD) or ExeFS patch files it lacks (mods_exefs_pending), the game runs it and exits; the setup lifts
 // and compiles them in and starts the game again.
 // build-cache\rebuild.skip holds the key of the cheats a rebuild was started for: a rebuild that failed or was
-// cancelled leaves them unbuilt, and the same set does not start it again. AC_MODS_REBUILD=off never starts it.
+// cancelled leaves them unbuilt, and the same set does not start it again. TB_MODS_REBUILD=off never starts it.
 // Scripted runs (--seconds, --boot) never start it.
 static void rebuild_if_needed(const char *dir) {
     uint32_t key = 0x811C9DC5u;
@@ -467,7 +467,7 @@ static void rebuild_if_needed(const char *dir) {
     char *old = read_text(skip_path);
     if (old) snprintf(skip, sizeof skip, "%.8s", old);
     free(old);
-    const char *why = !strcmp(cfg_value("AC_MODS_REBUILD"), "off") ? "mods_rebuild = off"
+    const char *why = !strcmp(cfg_value("TB_MODS_REBUILD"), "off") ? "mods_rebuild = off"
                     : rt_config()->seconds || rt_config()->boot   ? "a scripted run"
                     : !strcmp(skip, want)                           ? "the last rebuild for them failed or was cancelled"
                                                                     : NULL;
@@ -554,7 +554,7 @@ void cheats_init(void) {
         c->content = fnv(t, tl);
         snprintf(content, sizeof content, "%08X", c->content);
         free(t);
-        snprintf(c->info.key, sizeof c->info.key, "AC_CHEAT_%s", key);
+        snprintf(c->info.key, sizeof c->info.key, "TB_CHEAT_%s", key);
         int master = c->info.kind == CHEAT_MASTER;
         char *f[5];
         CheatKind kind;

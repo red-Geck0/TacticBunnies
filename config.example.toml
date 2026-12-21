@@ -1,13 +1,11 @@
-# Copy to config.local.toml (ignored by git) and point it at your own files.
+# Copy to config.local.toml (ignored by git) and point it at your own files. Read by tools/extract_fonts.py.
 
 [input]
-# Base game 1.0.0, title id 01007300020FA000, as NSP.
-base = 'C:\Games\AstralChain\base.nsp'
-# Update 1.0.1, title id 01007300020FA800, as NSP.
-update = 'C:\Games\AstralChain\update-1.0.1.nsp'
 # Keys dumped from your own console. Never printed or copied by the tools.
-keys = 'C:\Switch\prod.keys'
+keys = 'path/to/prod.keys'
+# A firmware NCA directory (an unpacked firmware), for the system shared fonts.
+firmware = 'path/to/firmware'
 
 [work]
-# Extracted files, generated C and builds go here. Allow about 60 GB.
+# extracted/firmware/shared-fonts goes here.
 dir = 'build'

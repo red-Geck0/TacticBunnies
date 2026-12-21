@@ -1,11 +1,10 @@
 # tacticbunnies.ini: settings for tacticbunnies.exe. Copy this file to tacticbunnies.ini next to tacticbunnies.exe and remove
 # the '#' of a line to change it. Each line shows the default; on a Steam Deck the device profile ([display]) changes
-# a few of them. An AC_* environment variable of the same name (AC_FPS for fps) overrides the file. Keys are case-insensitive;
+# a few of them. An TB_* environment variable of the same name (TB_FPS for fps) overrides the file. Keys are case-insensitive;
 # '#' and ';' start a comment; [sections] only group lines.
 #
-# This file comes from the Astral Chain Recomp, the base of this port. These of its settings do nothing in Kingdom Battle
-# (yet): fov, draw_distance, aspect = wide, hud, contact_shadows, pcss, shadow_res, shadow_range, stick_sens,
-# save_pages, dlc, upscaling = fsr4, frame_generation_method = fsr3.
+# These settings come from the code base this port started from and do nothing in Kingdom Battle (yet): fov, draw_distance, aspect = wide, hud, contact_shadows, pcss, shadow_res, shadow_range,
+# upscaling = fsr4, frame_generation_method = fsr3.
 
 [frame rate]
 # Frame rate: the game runs at 30 on the Switch; 60 (the default) draws twice the frames at the same game speed. Changes
@@ -22,7 +21,7 @@
 
 [performance]
 # The keys of this section and of [diagnostics] are for testing and troubleshooting, and take effect at the next start.
-# The Advanced tab of the settings menu (F1) shows all of them except zstd_native, zstd_check, host_libc and hostfn_direct.
+# The Advanced tab of the settings menu (F1) shows all of them except host_libc and hostfn_direct.
 
 # Scheduling.
 # A thread waiting for a virtual core interrupts the owner when it runs game code: 1 = on, 2 = priority inheritance
@@ -31,8 +30,8 @@
 # Replay NVN submissions on their own thread, at most one frame behind the game (1 = on). Adds up to a frame of latency.
 # replay_async = 0
 # EXPERIMENTAL, THE GAME CRASHES WITH 1. 1 lifts the virtual core gate: guest threads run without the console's limit
-# of one thread per core, and the game keeps per-core data without locks. With 1, 1.2.1 and 1.4.3 crash or hang,
-# usually at start (#212). Keep 0 to play.
+# of one thread per core, and a game that keeps per-core data without locks crashes or hangs, usually at start.
+# Keep 0 to play.
 # free_cores = 0
 # Windows timer resolution of 1 ms for steadier frame pacing (0 = the Windows default).
 # timer_1ms = 1
@@ -91,10 +90,6 @@
 # memory = auto
 # A new texture created over a live texture's memory starts with that content instead of empty.
 # tex_alias = 1
-# Host zstd decoder in place of the game's (0 = the game's), and a check that decodes every call both ways and logs
-# the differences (1 = on; slow).
-# zstd_native = 1
-# zstd_check = 0
 
 # Render fixes.
 # Wait for the game to finish rewriting level-of-detail data before the GPU reads it: stops objects flashing in the
@@ -207,7 +202,7 @@
 # even in a stretched picture. inset uses 90% of that rectangle for extra margin.
 # hud_area = screen
 # Field of view, in percent of the game's own: 70 to 140, 100 (the default) leaves the camera as it is. Higher shows
-# more of the world around Link. Game version 1.4.3 only. Changes while the game runs take effect at once.
+# more of the world around the camera. Changes while the game runs take effect at once.
 # fov = 100
 # Draw distance, in percent: 100 (the default, the game's own) to 400. Higher keeps the detailed model of objects, and
 # small objects themselves, visible from further away, so fewer of them pop in, and draws more. It divides the game's
@@ -263,7 +258,7 @@
 
 # The 3D scene's temporal upscaler, in place of the game's anti-aliasing: off (the default), auto (DLSS where it can
 # run, FSR 3 elsewhere), dlss (NVIDIA DLSS: NVIDIA RTX GPUs, with nvngx_dlss.dll from NVIDIA's DLSS SDK next to
-# tacticbunnies.exe; on Linux the SDK's libnvidia-ngx-dlss.so.<version> next to astralchain, run through the NVIDIA
+# tacticbunnies.exe; on Linux the SDK's libnvidia-ngx-dlss.so.<version> next to tacticbunnies, run through the NVIDIA
 # driver's libnvidia-ngx.so.1), xess (Intel XeSS: most GPUs of the last years, with libxess.dll next to tacticbunnies.exe, which the
 # installer puts there, and the Microsoft Visual C++ runtime), fsr3 (AMD FSR 3: any GPU, built in) or fsr4 (AMD FSR 4,
 # the machine-learning upscaler: AMD Radeon RX 6000 series or newer, and Ryzen processors with RDNA 2 or newer
@@ -306,7 +301,7 @@
 # How the frames between are made: auto (the default: NVIDIA DLSS where it runs, else AMD FSR 3), dlss or fsr3.
 # - dlss: NVIDIA DLSS Frame Generation, up to 4x; needs an NVIDIA RTX 40 or newer GPU and nvngx_dlssg.dll 310.4.0 or
 #   newer from NVIDIA's DLSS SDK next to tacticbunnies.exe (the older copy some drivers carry is refused: the log says
-#   so; on Linux the SDK's libnvidia-ngx-dlssg.so.<version> next to astralchain).
+#   so; on Linux the SDK's libnvidia-ngx-dlssg.so.<version> next to tacticbunnies).
 # - fsr3: AMD FSR 3.1.4 frame generation, 2x, built in: most recent GPUs (AMD, NVIDIA, Intel). It costs the GPU more
 #   than DLSS's: about 9 ms per frame made at 2560x1440 on an Intel Arc 140T, so on a small GPU the game's own frame
 #   rate drops with it (57 to 50 fps there); a lower output_res makes it cheaper.
@@ -386,7 +381,7 @@
 # pad_layout = auto
 # The buttons the game's prompts show: auto (the controller in use: the Xbox or PlayStation mod when built, else
 # Nintendo), nintendo (the game's own), xbox or playstation (the controller button mods, drawn into the game's UI
-# archive by the setup or tools\make_prompts_folders.py: romfs-patches-xbox and romfs-patches-playstation next to the
+# archives by tools\make_prompts.py at build time: romfs-patches-xbox and romfs-patches-playstation next to the
 # exe). Each mod is drawn for one layout (a loaded mod forces it: Xbox for the Xbox mod, PlayStation for the
 # PlayStation mod). Both cover every game language. Read at start: changing it needs a restart, which the Controls
 # tab offers.
@@ -394,10 +389,6 @@
 # Gamepad stick dead zone in percent of full deflection (0 to 50). Raise it for a stick that drifts: inside the circle
 # the stick reads centred, and the rest of its travel is scaled to start there.
 # stick_deadzone = 8
-# Right-stick camera speed (0.1 to 3): multiplies the game's own camera turn rates, top speed included, at each of the
-# five camera sensitivities in the game's Options. Keys bound to the right stick follow it; the mouse keeps mouse_sens.
-# Read at start.
-# stick_sens = 1
 # The dead zone of one stick, in place of stick_deadzone for that stick (0 to 50; unset = stick_deadzone). The Controls
 # tab shows each stick's deflection now, so a drifting stick's resting value can be read off.
 # lstick_deadzone = 8
@@ -448,28 +439,13 @@
 # the setup's rebuild at start (a few minutes) and starts again after it. off: the game starts with the code it has.
 # A rebuild that failed or was cancelled is not started again for the same cheats. Default: auto.
 # mods_rebuild = auto
-# Load DLC (the Mods tab's "Load DLC"): 1 reads the DLC folders in dlc next to tacticbunnies.exe (dlc/<name>/dlc.xml,
-# docs/dlc.md and dlc/README.md): trainings, texts and tutorial windows written as XML, which the game builds at start
-# into its archives from your own game files and keeps in the profile's dlc folder. 0 reads none and runs the game as it
-# is. Takes effect at the next start. Default: 0.
-# dlc = 0
-
-[saves]
-# Save pages (the Game tab's "Save pages", docs/save-pages.md): above 1, the game's own LOAD DATA and SAVE screens show
-# one page of its save slots at a time, and each page keeps its own slots (DATA SLOT A and B; the settings, photos and
-# other data of GameData.dat stay shared, as the game shares them between its slots). Page Up / Page Down, Minus held
-# with L or R, or the Game tab's "Save page" row switch pages on the title screen, before a game is loaded or saved;
-# the LOAD DATA screen shows the new page the next time it opens. The other pages' slot files are kept in the profile's
-# save-pages folder. 1 keeps the game's slots as they are (the page in the save then stays the one last switched to).
-# Read live. Default: 1.
-# save_pages = 1
 
 [files]
 # Developer overlay: a folder with RomFS files and a manifest.tsv (tools/make_romfs_patches.py format). Players put
 # their mods into the mods folder instead ([mods]). Default: none.
 # romfs_mods =
 # Folder with the Switch shared fonts (BFTTF files, tools/extract_fonts.py output), for Chinese and Korean text.
-# Default: shared-fonts next to tacticbunnies.exe. AC_SHARED_FONTS overrides it.
+# Default: shared-fonts next to tacticbunnies.exe. TB_SHARED_FONTS overrides it.
 # shared_fonts =
 
 [cheats]

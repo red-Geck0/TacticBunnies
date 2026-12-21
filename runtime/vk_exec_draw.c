@@ -110,7 +110,7 @@ static struct {
     VkPipeState st;                      // the state vk_pipeline_set_dynamic last recorded
     int st_valid;
     int dyn_valid;                       // vk_pipeline_set_dynamic_delta's record of this command buffer's dynamic state
-                                         // holds (AC_DYN_DELTA); pipeline binds keep it, the memset clears it
+                                         // holds (TB_DYN_DELTA); pipeline binds keep it, the memset clears it
     VkBuffer vb[17];                     // vertex buffers last bound
     VkDeviceSize vo[17], vsz[17], vstr[17];
     int vcls[17];                        // their pool class and pool record, for the census
@@ -144,13 +144,13 @@ static struct {
 #define DS_SIG_BYTES (MAX_DESC * sizeof(VkDescSlot))
 static struct { uint32_t n[2], pn[2]; uint8_t sig[2][DS_SIG_BYTES], psig[2][DS_SIG_BYTES]; } DS;
 
-// AC_BIND_STATS counters (bind_stats).
+// TB_BIND_STATS counters (bind_stats).
 static struct {
     int on;
     uint64_t draws, bind[2], desc[2], push, push_skip, set_new, set_reuse, ac_miss, same_prog, same_all, bind_skip;
 } BS = {-1};
 
-// AC_DYN_DELTA (prepare_draw): the mode and, for the perf line, the set_dynamic calls, the commands they recorded
+// TB_DYN_DELTA (prepare_draw): the mode and, for the perf line, the set_dynamic calls, the commands they recorded
 // (a full set counts 1) and the calls that recorded none.
 static struct { int mode; uint64_t calls, cmds, empty; } DD = {-1};
 
@@ -160,7 +160,7 @@ static struct { int mode; uint64_t calls, cmds, empty; } DD = {-1};
 #define RS_BYTES (MAX_BINDINGS * sizeof(((VkExec *)0)->ssbo[0]) + MAX_DESC * sizeof(p_bind_buf))
 typedef struct { int cls, use; uint64_t bytes; } RsCount;
 static struct {
-    int on;                              // AC_BIND_SKIP: 1 skip (default), 2 check, 0 off
+    int on;                              // TB_BIND_SKIP: 1 skip (default), 2 check, 0 off
     uint32_t hn;                         // words of h the last signature filled; 0: none
     uint64_t h[32];                      // generations, programs, feedback images, support inputs, base instance
     const VkPipeInfo *info;              // the pipeline whose RsList ranges body holds, as of bind op generation gen
@@ -227,7 +227,7 @@ void vk_exec_draw_perf(uint64_t subs) {
     double k = 1.0 / (double)subs;
     rt_log("perf: dynamic state per submission: %.1f calls, %.1f commands (a full set counts 1), %.1f calls with nothing "
            "changed%s", DD.calls * k, DD.cmds * k, DD.empty * k,
-           DD.mode == 2 ? " (AC_DYN_DELTA=ab)" : DD.mode ? "" : " (AC_DYN_DELTA=0)");
+           DD.mode == 2 ? " (TB_DYN_DELTA=ab)" : DD.mode ? "" : " (TB_DYN_DELTA=0)");
     DD.calls = DD.cmds = DD.empty = 0;
 }
 
@@ -605,7 +605,7 @@ static VkImageView get_view(VkExec *ex, const VkTexImage *img, const view_t *v, 
     default: ok = img->type == VK_IMAGE_TYPE_2D; break;
     }
     if (!ok) return VK_NULL_HANDLE;
-    // The view's levels are the game's; an image AC_TEX_MIP_SKIP made without the game's first `skip` levels holds the
+    // The view's levels are the game's; an image TB_TEX_MIP_SKIP made without the game's first `skip` levels holds the
     // game's level skip + i at its level i (vk_tex_level). A view of the left-out levels alone takes the image's first.
     uint32_t sk = img->skip, gl = img->levels + sk;
     uint32_t l0 = hv && v->set_levels ? v->base_level : 0;
@@ -836,7 +836,7 @@ static void answers_for(VkExec *ex, int st, const uint8_t *ctl, uint32_t mask, G
         if ((tmiss || imiss || check) && !locked) vk_texture_lock(), locked = 1, BS.ac_miss++;
         if (tmiss) c->tt[slot] = type_of_handle(h), c->tex[slot] = h, c->ttok[slot] = tt, c->tgen[slot] = gen;
         if (imiss) c->it[slot] = type_of_handle(hi), c->img[slot] = hi, c->itok[slot] = it, c->igen[slot] = gen;
-        if (check && (type_of_handle(h) != c->tt[slot] || type_of_handle(hi) != c->it[slot]))   // AC_SHADER_MEMO=check
+        if (check && (type_of_handle(h) != c->tt[slot] || type_of_handle(hi) != c->it[slot]))   // TB_SHADER_MEMO=check
             rt_fatal("vk_exec: kept texture types of stage %d slot %d differ from a lookup", st, slot);
         a->tex_type[slot] = c->tt[slot], a->img_type[slot] = c->it[slot];
     }
@@ -851,7 +851,7 @@ static const prog_t *stage_prog(const VkExec *ex, int st) {
     return ex->prog_stage[st] ? ex->prog_stage[st] : ex->prog;
 }
 
-// A draw the replay drops: counted by reason for the flight recorder and AC_TRACE=gfx, and logged in a dump's
+// A draw the replay drops: counted by reason for the flight recorder and TB_TRACE=gfx, and logged in a dump's
 // passes.txt, so a pass whose draw count falls short of the game's shows where and why. Returns 0 for the callers.
 static int drop_draw(VkExec *ex, int why, const char *what) {
     vk_exec_frame.dropped[why]++;
@@ -990,10 +990,10 @@ void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16],
     memcpy(bank + 0x644, &base_instance, 4);
 }
 
-static int c0_on(void) {   // AC_FIX_C0=0: c0 reads zeros instead of the driver constants
+static int c0_on(void) {   // TB_FIX_C0=0: c0 reads zeros instead of the driver constants
     static int on = -1;
     if (on < 0) {
-        on = cfg_bool("AC_FIX_C0");
+        on = cfg_bool("TB_FIX_C0");
     }
     return on;
 }
@@ -1130,7 +1130,7 @@ static uint64_t ubo_ptr(const VkExec *ex, int st, const GfxShaderRes *r) {
 
 // ---- giant write-back attribution (perf work): an SSBO bind with an unknown size (ubo_ptr, size 0) binds to the
 // end of the backing pool, so one written bind marks tens of MiB for write-back every submission (vk_mem_gpu_wrote,
-// mirror_end's copies and barriers, usnap_drop's snapshot invalidation). With AC_TRACE=perf, written binds of 1 MiB
+// mirror_end's copies and barriers, usnap_drop's snapshot invalidation). With TB_TRACE=perf, written binds of 1 MiB
 // and up are attributed here per (shader, binding) and dumped with the mirror stats, to find which shaders and pools
 // pay it before narrowing any range. Replay thread only, like the write-back lists themselves.
 #define WROTE_THRESH (1ull << 20)
@@ -1311,7 +1311,7 @@ typedef struct { VkImage image; uint32_t l0, l1, a0, a1; } SubRange;
 
 static SubRange sub_of(const VkTexImage *img, const view_t *v, int hv) {
     SubRange r = {img->image, 0, img->levels, 0, img->layers};
-    // An image AC_TEX_MIP_SKIP shortened keeps its whole level range: its view's levels are the game's, not the image's.
+    // An image TB_TEX_MIP_SKIP shortened keeps its whole level range: its view's levels are the game's, not the image's.
     if (hv && v->set_levels && !img->skip)
         r.l0 = v->base_level, r.l1 = v->base_level + (v->nlevels ? v->nlevels : img->levels);
     if (hv && v->set_layers) r.a0 = v->min_layer, r.a1 = v->min_layer + (v->nlayers ? v->nlayers : img->layers);
@@ -1332,11 +1332,11 @@ static uint32_t attached_as(const VkExec *ex, const SubRange *r) {
     return m;
 }
 
-// AC_TEX_MEMO (tex_info, feedback_scan): 0 off, 1 on, 2 (=check) computes every hit again and stops on a difference.
+// TB_TEX_MEMO (tex_info, feedback_scan): 0 off, 1 on, 2 (=check) computes every hit again and stops on a difference.
 static int td_mode(void) {
     static int on = -1;
     if (on < 0) {
-        const char *e = cfg_value("AC_TEX_MEMO");
+        const char *e = cfg_value("TB_TEX_MEMO");
         on = !strcmp(e, "check") ? 2 : strcmp(e, "0") != 0;
     }
     return on;
@@ -1516,7 +1516,7 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
 // for its storage check; a re-upload writes the same image, so the descriptor stays. Draws bind the same textures
 // thousands of times a frame (15,000 lookups a frame in the monsters fight); a hit skips the slot lookup, the view key
 // with its hash probe and the sampler lookup. Storage images, which note their binding per submission, are
-// not kept. Direct-mapped; texture lock held. AC_TEX_MEMO=0 turns it off; =check computes every hit again and stops
+// not kept. Direct-mapped; texture lock held. TB_TEX_MEMO=0 turns it off; =check computes every hit again and stops
 // on a difference.
 #define TD_N 8192
 static struct {
@@ -1606,7 +1606,7 @@ static void tex_info_full(VkExec *ex, const GfxShaderRes *r, uint64_t h, int sto
 // size and bits (R32_SFLOAT -> D32_SFLOAT, R16_UNORM -> D16_UNORM), copied through a buffer right before each dispatch
 // that samples it (a dispatch is outside any render pass), and the dispatch samples the twin. Draws keep the colour
 // image: a copy cannot go inside their pass. Design: Savage Wind Recomp runtime/nvn/vulkan/exec.c depth_twin_update
-// (https://github.com/Revivedx/SavageWindRecomp, MIT); the code is ours. AC_DEPTH_TWIN=0: off.
+// (https://github.com/Revivedx/SavageWindRecomp, MIT); the code is ours. TB_DEPTH_TWIN=0: off.
 #define TWINS 8
 typedef struct { VkImage src, img; VmaAllocation mem; VkImageView view[2]; uint32_t w, h, layers; VkFormat fmt; } Twin;
 static Twin twins[TWINS];
@@ -1818,7 +1818,7 @@ static VkDescriptorSet alloc_set(VkExec *ex, VkDescriptorSetLayout layout) {
 }
 
 static void support_in(const VkExec *ex, float in[3]) {   // what support_fill reads: viewport size, point size
-    // A larger shadow map's pass (AC_SHADOW_SCALE) sees its own pixels: viewport_inverse maps pixel positions to clip
+    // A larger shadow map's pass (TB_SHADOW_SCALE) sees its own pixels: viewport_inverse maps pixel positions to clip
     // space and viewport_size flips gl_FragCoord.y in the enlarged pass.
     float k = ex->pass_scale > 1 ? (float)ex->pass_scale : 1.0f;
     in[0] = ex->in_pass && ex->has_vp ? ex->vp[0][2] * k : (float)ex->pass_w;
@@ -1826,17 +1826,17 @@ static void support_in(const VkExec *ex, float in[3]) {   // what support_fill r
     in[2] = ex->point_size > 0 ? ex->point_size : 1.0f;
 }
 
-// AC_PCSS (percent, 0 = off): the pcss field of the support buffer, which translator patch 0010 reads in every
+// TB_PCSS (percent, 0 = off): the pcss field of the support buffer, which translator patch 0010 reads in every
 // explicit-LOD compare on a 2D array texture (the sun cascades). x: penumbra width in UV per unit of light-space depth
 // between receiver and blocker (0 keeps the game's single compare), y and z: the narrowest and widest disc radius,
-// w: the blocker search radius, all in UV of the cascade map. Radii are in UV, so they hold at any AC_SHADOW_SCALE.
-// AC_PCSS_K overrides the depth-to-penumbra factor at 100 percent, for tuning.
+// w: the blocker search radius, all in UV of the cascade map. Radii are in UV, so they hold at any TB_SHADOW_SCALE.
+// TB_PCSS_K overrides the depth-to-penumbra factor at 100 percent, for tuning.
 static const float *pcss_params(void) {
     static float p[4] = {-1, 0, 0, 0};
     if (p[0] < 0) {
-        int pct = cfg_int("AC_PCSS");
+        int pct = cfg_int("TB_PCSS");
         pct = pct < 0 ? 0 : pct > 200 ? 200 : pct;
-        const char *k = cfg_get("AC_PCSS_K");
+        const char *k = cfg_get("TB_PCSS_K");
         float k100 = k && *k ? (float)atof(k) : 0.5f;
         p[0] = k100 * (float)pct / 100.0f;
         p[1] = 0.35f / 960.0f, p[2] = 5.0f / 960.0f, p[3] = 4.0f / 960.0f;
@@ -1846,15 +1846,15 @@ static const float *pcss_params(void) {
 }
 
 // The shadow_spread field of the support buffer: the factor translator patch 0011 applies to the lighting shaders' sun
-// shadow filter offset (element 56 .xy of their lighting block), 1 / AC_SHADOW_SCALE. The game spaces its four
-// compares for its own shadow map texels; with maps AC_SHADOW_SCALE times larger, the same offset in UV spans that
+// shadow filter offset (element 56 .xy of their lighting block), 1 / TB_SHADOW_SCALE. The game spaces its four
+// compares for its own shadow map texels; with maps TB_SHADOW_SCALE times larger, the same offset in UV spans that
 // many more texels and the near cascade shows four separate copies of each edge. Dividing by the scale keeps the game's
 // spacing in texels. The offset is in UV of the shadow map, so the output resolution plays no part. The scale is read
 // once, as vk_texture.c shadow_scale reads it: the maps keep the size they were made with.
 static const float *shadow_spread_params(void) {
     static float p[4] = {0, 0, 0, 0};
     if (p[0] == 0) {
-        int scale = cfg_int("AC_SHADOW_SCALE");
+        int scale = cfg_int("TB_SHADOW_SCALE");
         scale = scale < 1 ? 1 : scale > 4 ? 4 : scale;
         p[0] = 1.0f / (float)scale;
     }
@@ -1862,15 +1862,15 @@ static const float *shadow_spread_params(void) {
 }
 
 // The support buffer's frag_scale_count and render_scale array, which the translator reads (Ryujinx InstEmitAttribute,
-// TexturePass and HelperFunctionManager TexelFetchScale / TextureSizeUnscale), filled while AC_TEX_MIP_SKIP is on.
+// TexturePass and HelperFunctionManager TexelFetchScale / TextureSizeUnscale), filled while TB_TEX_MIP_SKIP is on.
 // Entry 0 is the render target's scale: fragment shaders divide gl_FragCoord.xy by it. Entry 1 + i is the scale of the
 // stage's texture or image i (GfxShaderRes.scale_idx): integer texel fetches and image loads multiply their coordinates
 // by it and size queries divide by it, so the game's shaders address a texture of another size (a shadow map
-// AC_SHADOW_SCALE made larger, a level 0 left out) as if it had the game's size. Fragment shaders take an enlarged
+// TB_SHADOW_SCALE made larger, a level 0 left out) as if it had the game's size. Fragment shaders take an enlarged
 // texture's entry negated, which adds gl_FragCoord's place inside the enlarged texel, as Ryujinx does for a texture
 // scaled like the render target. Vertex shaders read theirs after frag_scale_count entries.
 //
-// AC_TEX_MIP_SKIP: a texture made without its level 0 (VkTexImage.skip) is half the game's size, so its entry is 0.5
+// TB_TEX_MIP_SKIP: a texture made without its level 0 (VkTexImage.skip) is half the game's size, so its entry is 0.5
 // in every stage, vertex shaders included (their entries follow the fragment ones): fetches halve their coordinates and
 // size queries double, and the shader sees the game's size. Positive in fragment shaders too: the fragment bias above
 // is for targets enlarged like the pass, and this one is not.
@@ -1925,14 +1925,14 @@ static void support_fill(uint8_t *b, float w, float h, float point_size, const S
     for (int i = 0; i < SCALES; i++) memcpy(b + 192 + 16 * i, &sc->s[i], 4);   // render_scale (support_scales)
 }
 
-// AC_BIND_STATS=1: bindings and descriptors per draw of each stage (Task 2.2's choice of the pushed stage), and how
+// TB_BIND_STATS=1: bindings and descriptors per draw of each stage (Task 2.2's choice of the pushed stage), and how
 // often a draw repeats the previous one, logged every 20000 draws: pushes recorded and skipped, allocated sets written
 // and reused, stage texture-type recomputations (answers_for), draws with the previous draw's program, bound state
 // and textures (shaders and pipeline would be the same) and those that also have its buffers and viewport (all
 // descriptors would be the same). BS is declared beside DS.
 static int bind_stats_on(void) {
     if (BS.on < 0) {
-        const char *e = cfg_get("AC_BIND_STATS");
+        const char *e = cfg_get("TB_BIND_STATS");
         BS.on = e && *e && strcmp(e, "0");
     }
     return BS.on;
@@ -1956,7 +1956,7 @@ static void bind_stats(const VkPipeInfo *info) {
     }
 }
 
-// The bound state a draw reads, compared with the previous draw's (AC_BIND_STATS only).
+// The bound state a draw reads, compared with the previous draw's (TB_BIND_STATS only).
 static void repeat_stats(const VkExec *ex, const VkPipeInfo *info) {
     static struct {
         const prog_t *prog;
@@ -1983,17 +1983,17 @@ static void repeat_stats(const VkExec *ex, const VkPipeInfo *info) {
     last = cur;
 }
 
-static int push_skip_on(void) {   // AC_PUSH_SKIP=0: every graphics draw pushes its set again
+static int push_skip_on(void) {   // TB_PUSH_SKIP=0: every graphics draw pushes its set again
     static int on = -1;
     if (on < 0) {
-        on = cfg_bool("AC_PUSH_SKIP");
+        on = cfg_bool("TB_PUSH_SKIP");
     }
     return on;
 }
 
 // A graphics draw whose descriptor inputs equal the previous graphics draw's in this command buffer skips building its
 // sets: every write would be the same, the push would be skipped and the allocated set reused without a bind (about a
-// quarter of field and monsters2 draws, AC_BIND_STATS). The inputs, compared and stored in place, are what
+// quarter of field and monsters2 draws, TB_BIND_STATS). The inputs, compared and stored in place, are what
 // bind_resources and its helpers read beyond the pipeline info's fixed bindings and Z's stand-ins:
 // - the info (bindings, layouts), the program and its serial (the compiler-constant range of UBO slot 1);
 // - vk_texture_slots_gen, vk_texture_epoch (a slot's image, view and once-per-submit storage check), vk_sampler_gen;
@@ -2008,11 +2008,11 @@ static int push_skip_on(void) {   // AC_PUSH_SKIP=0: every graphics draw pushes 
 // the views cached per submission. The census counts are added again. A build that copied guest bytes into transient
 // memory (an unaligned host range) is never skipped after: the copy may differ. B.res_valid says the sets bound hold
 // the last build; vk_exec_draw_new_cb's memset clears it, and every build clears it until it ends.
-// AC_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other
+// TB_BIND_SKIP=0 builds every draw; =check builds every draw and stops when a draw with equal inputs gets other
 // writes, census counts or descriptor commands.
 static int bind_skip_on(void) {
     if (RS.on < 0) {
-        const char *e = cfg_value("AC_BIND_SKIP");
+        const char *e = cfg_value("TB_BIND_SKIP");
         RS.on = !strcmp(e, "check") ? 2 : strcmp(e, "0") != 0;
         if (RS.on != 1) rt_log("vk_exec: descriptor build skip %s", RS.on ? "check" : "off");
     }
@@ -2311,7 +2311,7 @@ static void bind_resources(VkExec *ex, const VkPipeInfo *info) {
     }
     if (skip) {
         RS.rec = 0;
-        // An equal next draw records nothing when every push set holds its push (AC_PUSH_SKIP on) and nothing made
+        // An equal next draw records nothing when every push set holds its push (TB_PUSH_SKIP on) and nothing made
         // the build unrepeatable; allocated sets are always bound to the one written last.
         int valid = !RS.volatile_ && !RS.cnt_over && RS.hn;
         for (uint32_t s = 0; s < n_sets; s++)
@@ -2506,7 +2506,7 @@ static void bind_vertex_buffers(VkExec *ex) {
     B.vb_valid = 1;
 }
 
-// AC_PIPE_SKIP: which draws are skipped, rather than waited for, while their shaders or pipeline build.
+// TB_PIPE_SKIP: which draws are skipped, rather than waited for, while their shaders or pipeline build.
 // strict (0): only draws whose pass targets were all rendered in the previous presented frame; a pass with a target
 //   that was not counts as one-shot and waits.
 // any (1): also draws in a pass with at least one target rendered in the previous frame (a per-frame depth
@@ -2519,11 +2519,11 @@ static void bind_vertex_buffers(VkExec *ex) {
 static int pipe_skip_mode(void) {
     static int mode = -1;
     if (mode < 0) {
-        const char *e = cfg_value("AC_PIPE_SKIP");
+        const char *e = cfg_value("TB_PIPE_SKIP");
         mode = !strcmp(e, "strict") || !strcmp(e, "0") ? 0 : !strcmp(e, "fullscreen") || !strcmp(e, "2") ? 2 : 1;
-        static const char *const what[3] = {"only draws into per-frame passes (AC_PIPE_SKIP=strict)",
+        static const char *const what[3] = {"only draws into per-frame passes (TB_PIPE_SKIP=strict)",
                                             "draws into passes with a target the previous frame rendered",
-                                            "those and full-screen draws (AC_PIPE_SKIP=fullscreen)"};
+                                            "those and full-screen draws (TB_PIPE_SKIP=fullscreen)"};
         rt_log("vk_exec: draws skipped while their pipeline builds: %s", what[mode]);
     }
     return mode;
@@ -2533,7 +2533,7 @@ static int pipe_skip_mode(void) {
 // texture and image handles and every slot's resolution (vk_texture_slots_gen, read unlocked: a registration racing
 // with it is ordered after this draw, as answers_for's own check would order it) stay the same: answers_for reads
 // nothing else, so shader_for would return the same shaders. About 65% of field draws repeat them
-// (AC_BIND_STATS). AC_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too, and every slot's
+// (TB_BIND_STATS). TB_SHADER_MEMO=0 turns it off; =check looks the shaders up on every hit too, and every slot's
 // texture type in answers_for, and stops on a difference.
 // tex_serial (bumped by every texture and image bind) equal to the key's means the handles were not rebound since
 // they were compared, so the 1 KiB compare is skipped; a rebind to the same handles still matches by the compare.
@@ -2570,7 +2570,7 @@ static int memo_match(const VkExec *ex, uint32_t gen, MemoKey *k) {
 
 static int shader_memo_on(void) {
     if (SM.on < 0) {
-        const char *e = cfg_value("AC_SHADER_MEMO");
+        const char *e = cfg_value("TB_SHADER_MEMO");
         SM.on = !strcmp(e, "check") ? 2 : strcmp(e, "0") != 0;
     }
     return SM.on;
@@ -2579,11 +2579,11 @@ static int shader_memo_on(void) {
 static struct { int on, valid; VkPipeState s; const VkPipeInfo *info; } PM = {-1};
 
 static int pipe_memo_on(void) {
-    if (PM.on < 0) PM.on = cfg_bool("AC_PIPE_MEMO");
+    if (PM.on < 0) PM.on = cfg_bool("TB_PIPE_MEMO");
     return PM.on;
 }
 
-// AC_SKIP_VS / AC_SKIP_FS: comma-separated shader hashes from a dump's passes.txt. Unlike AC_SKIP_PROG (a program
+// TB_SKIP_VS / TB_SKIP_FS: comma-separated shader hashes from a dump's passes.txt. Unlike TB_SKIP_PROG (a program
 // serial that can differ between runs), these name the actual shader the draw uses.
 static int skip_shader(const GfxShader *vs, const GfxShader *fs) {
     static uint64_t vsh[4], fsh[4];
@@ -2591,14 +2591,14 @@ static int skip_shader(const GfxShader *vs, const GfxShader *fs) {
     static int said_vs, said_fs;
     if (!init) {
         init = 1;
-        for (const char *p = cfg_get("AC_SKIP_VS"); p && *p && nv < 4;) {
+        for (const char *p = cfg_get("TB_SKIP_VS"); p && *p && nv < 4;) {
             char *q;
             uint64_t h = strtoull(p, &q, 16);
             if (q == p) break;
             vsh[nv++] = h;
             for (p = q; *p == ',' || *p == ' '; p++) {}
         }
-        for (const char *p = cfg_get("AC_SKIP_FS"); p && *p && nf < 4;) {
+        for (const char *p = cfg_get("TB_SKIP_FS"); p && *p && nf < 4;) {
             char *q;
             uint64_t h = strtoull(p, &q, 16);
             if (q == p) break;
@@ -2648,10 +2648,10 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     }
     static int skip_prog = -2;
     if (skip_prog == -2) {
-        const char *e = cfg_get("AC_SKIP_PROG");
+        const char *e = cfg_get("TB_SKIP_PROG");
         skip_prog = e && *e ? atoi(e) : 0;
     }
-    if (skip_prog > 0 && ex->prog->serial == (uint64_t)skip_prog) return drop_draw(ex, VK_DROP_OTHER, "AC_SKIP_PROG");
+    if (skip_prog > 0 && ex->prog->serial == (uint64_t)skip_prog) return drop_draw(ex, VK_DROP_OTHER, "TB_SKIP_PROG");
     int has_vs, has_fs, vs_wait = 0, fs_wait = 0, memo = shader_memo_on();
     const GfxShader *vs, *fs;
     uint32_t gen = memo ? vk_texture_slots_gen() : 0;   // before shader_for, whose lookups may bump it
@@ -2674,7 +2674,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         warn_once(W_NO_VS, "a draw with a program that has no vertex stage is skipped");
         return drop_draw(ex, VK_DROP_OTHER, "the program has no vertex stage");
     }
-    if (skip_shader(vs, fs)) return drop_draw(ex, VK_DROP_OTHER, "AC_SKIP_VS / AC_SKIP_FS");
+    if (skip_shader(vs, fs)) return drop_draw(ex, VK_DROP_OTHER, "TB_SKIP_VS / TB_SKIP_FS");
     // A draw into a target the previous frame did not render (or into none) waits for a pending shader or pipeline:
     // one-shot draws (volumes and LUTs generated once, later only sampled) would leave their target empty for the
     // session. A draw into per-frame targets is skipped until they are ready and comes back next frame.
@@ -2691,11 +2691,11 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     chain_draw(ex, vs, fs);   // may restart the pass behind a barrier: before the feedback state of the pass is read
     uint32_t fbl = feedback_prepare(ex, fs);
     VkPipeState s = ex->pipe;
-    // AC_FORCE_BLEND=<prog>: debug switch, the enemy-death effect (prog 268) is opaque at 1x and 2x; force
+    // TB_FORCE_BLEND=<prog>: debug switch, the enemy-death effect (prog 268) is opaque at 1x and 2x; force
     // SRC_ALPHA/ONE_MINUS_SRC_ALPHA to see whether its transparency is what is missing.
     static int force_blend = -2;
     if (force_blend == -2) {
-        const char *e = cfg_get("AC_FORCE_BLEND");
+        const char *e = cfg_get("TB_FORCE_BLEND");
         force_blend = e && *e ? atoi(e) : 0;
     }
     if (force_blend > 0 && ex->prog && ex->prog->serial == (uint64_t)force_blend) {
@@ -2718,7 +2718,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     int pending;
     // A draw of at most 6 vertices over half the render area or more (a full-screen triangle or quad, a tile) waits for
     // its pipeline: skipping it can leave a black tile. The waits share 50 ms per presented frame
-    // (AC_PIPE_SKIP=fullscreen skips them instead). A one-shot draw waits without that budget. Everything else is
+    // (TB_PIPE_SKIP=fullscreen skips them instead). A one-shot draw waits without that budget. Everything else is
     // skipped while its pipeline is built.
     static uint64_t wait_frame;
     static uint64_t wait_left_ns;
@@ -2732,7 +2732,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
         wait_ms = (uint32_t)(wait_left_ns / 1000000);
         if (wait_ms) t0 = kern_now_ns();
     }
-    // The previous draw's pipeline while its state repeats (PM, AC_PIPE_MEMO=0 turns it off): the cache key is made
+    // The previous draw's pipeline while its state repeats (PM, TB_PIPE_MEMO=0 turns it off): the cache key is made
     // from the state alone, and a pipeline once found only changes from its fast link to its optimised build, read
     // from the info the cache entry keeps.
     VkPipeline p;
@@ -2772,7 +2772,7 @@ static int prepare_draw(VkExec *ex, int prim, int32_t count, int restart) {
     if (!p || !info) return warn_once(W_PIPELINE, "a graphics pipeline could not be created: draws with it are skipped"), 0;
     bind_pipeline(ex, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
     if (!B.st_valid || memcmp(&B.st, &s, sizeof s)) {
-        // AC_DYN_DELTA (default 1; 0 the full set at every change, as before; ab alternates with the AC_AB blocks):
+        // TB_DYN_DELTA (default 1; 0 the full set at every change, as before; ab alternates with the TB_AB blocks):
         // only the dynamic states whose values changed since the last call in this command buffer. A pipeline bind
         // clears st_valid but not dyn_valid: every pipeline here declares the same dynamic states, which the bind
         // leaves as they were (the viewport, scissor and stencil values of record_fixed rely on that too).

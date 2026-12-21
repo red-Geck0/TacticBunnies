@@ -2,10 +2,9 @@
 
     .venv\\Scripts\\python tools\\xess_sdk.py
 
-Downloads the SDK release zip once into toolchain/release-dl/ (the cache tools/make_release.py uses), checks it against
+Downloads the SDK release zip once into toolchain/release-dl/ (a download cache), checks it against
 PIN and extracts bin/libxess.dll, LICENSE.txt and third-party-programs.txt into toolchain/xess/. tools/build_game.py
-then copies libxess.dll next to astralchain.exe; tools/make_release.py ships it in the release's bin/ with the licence
-texts in licenses/. Nothing of the SDK goes into the repository: its headers and binaries are under Intel's licence
+then copies libxess.dll next to tacticbunnies.exe. Nothing of the SDK goes into the repository: its headers and binaries are under Intel's licence
 (the Intel Simplified Software License lets the unmodified DLL be redistributed with its notice), and vk_xess.c declares
 the few types it uses itself.
 """
@@ -67,7 +66,7 @@ def fetch():
 
 def main():
     dest = extract(fetch())
-    print(f'{dest / "libxess.dll"}: XeSS SDK {VERSION}; tools/build_game.py copies it next to astralchain.exe')
+    print(f'{dest / "libxess.dll"}: XeSS SDK {VERSION}; tools/build_game.py copies it next to tacticbunnies.exe')
 
 
 if __name__ == '__main__':

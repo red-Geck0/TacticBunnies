@@ -49,7 +49,7 @@ const char *romfs_prompts(void);
 int romfs_prompts_ready(const char *folder);
 int romfs_prompts_off(const char *folder);
 const char *romfs_overlay(size_t k, const char **file, uint64_t *size, int *is_added);   // RomFS path of overlay k
-void fs_trace(const char *what, const char *path);         // AC_TRACE=fs: one line per open (and per .pkz read, romfs.c)
+void fs_trace(const char *what, const char *path);         // TB_TRACE=fs: one line per open (and per .pkz read, romfs.c)
 
 // ---- fs_host.c
 void fs_host_set_profile(const char *dir);                 // profile directory; before the first storage mount only
@@ -58,25 +58,3 @@ int fs_save_busy(void);                                    // a save is being wr
                                                            // or save data changed in the last 3 s and not committed
 void fs_save_flush(void);                                  // wait for a save Commit still running in the background;
                                                            // every exit path calls it before the process ends
-// Save pages (fs_host.c "save pages": the files; save_pages.c: the game's copy of them, the setting and the controls).
-int fs_save_page(void);                                    // the page whose slot files the save holds, from 1
-int fs_save_page_in_game(void);                            // a game is in progress: a slot was loaded or written
-enum { FS_PAGE_OK, FS_PAGE_BUSY, FS_PAGE_IN_GAME, FS_PAGE_REFUSED, FS_PAGE_FAILED };
-// Puts page's slot files in the save in place of the active page's while the save is idle and no game is in
-// progress. check runs before the swap and refresh after it, both with the save locked and given the save's folder;
-// check returns FS_PAGE_OK to go on, else the reason to refuse. Returns FS_PAGE_OK when page is in the save.
-int fs_save_page_switch(int page, int (*check)(const char *dir), void (*refresh)(const char *dir));
-// The same for a direct load (save_load.c), which may switch while a game is in progress: the load that follows makes
-// the new page's slot the one in play, and its saves go to that page.
-int fs_save_page_switch_for(int page, int load, int (*check)(const char *dir), void (*refresh)(const char *dir));
-// The path of page's SlotData_<k>.dat: in the save for the active page, else in the page's folder. 1 when it fits.
-int fs_save_page_file(int page, int k, char *out, size_t cap);
-// save_pages.c: a switch for a direct load (fs_save_page_switch_for, with the checks of a switch), and the line at the
-// top of the screen set to text for a few seconds.
-int save_pages_switch_for_load(int page);
-void save_pages_note_text(const char *text);
-int save_pages_count(void);                                // AC_SAVE_PAGES: pages of slots, 1 (off) to 99
-void save_pages_step(int delta);                           // ask for the page delta on (wrapping), from any thread
-int save_pages_chord_on(void);                             // pages on and no game in progress: Minus+L/R is the port's
-void save_pages_tick(void);                                // the presenting thread, every frame: takes the requests
-const char *save_pages_note(void);                         // the line to show at the top of the screen now, or NULL

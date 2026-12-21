@@ -1,5 +1,5 @@
-// The pause: the game stands still while the in-game menu is open (AC_MENU_PAUSE, on by default) and, with
-// AC_ASSUME_FOCUS=0, while its window is out of focus.
+// The pause: the game stands still while the in-game menu is open (TB_MENU_PAUSE, on by default) and, with
+// TB_ASSUME_FOCUS=0, while its window is out of focus.
 //
 // It is taken at a present (nvn_api_obj.c nvnQueuePresentTexture), so the picture that stays is a whole frame, and it
 // stops the whole guest rather than its frame loop:
@@ -54,10 +54,10 @@
 enum { WHY_MENU = 1, WHY_FOCUS = 2 };
 static const char *const why_text[] = {"", "menu", "out of focus", "menu and out of focus"};
 
-// AC_ASSUME_FOCUS is looked up only while out of focus, and at each call, so a change takes effect at once.
+// TB_ASSUME_FOCUS is looked up only while out of focus, and at each call, so a change takes effect at once.
 static int pause_reasons(void) {
-    int why = menu_is_open() && (cfg_bool("AC_MENU_PAUSE") || menu_levels_active()) ? WHY_MENU : 0;
-    if (!gfx_window_focused() && !cfg_bool("AC_ASSUME_FOCUS")) why |= WHY_FOCUS;
+    int why = menu_is_open() && (cfg_bool("TB_MENU_PAUSE") || menu_levels_active()) ? WHY_MENU : 0;
+    if (!gfx_window_focused() && !cfg_bool("TB_ASSUME_FOCUS")) why |= WHY_FOCUS;
     return why;
 }
 

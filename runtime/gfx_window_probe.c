@@ -2,7 +2,7 @@
 // and compares every pixel, measures the vsync rate, flips the focus state and drives the cursor release with synthetic
 // window events (the window back end's wsys_probe_*, gfx_wsys.h) and resizes the window. Then the present's scaler for a
 // picture larger than the window on an axis (vk_fsr.c, shaders/downscale.comp): a noise picture shown over the whole
-// window and every pixel compared with the same filter computed here (scaler_check). Run with AC_VK_VALIDATION=1
+// window and every pixel compared with the same filter computed here (scaler_check). Run with TB_VK_VALIDATION=1
 // to count validation errors.
 #include <math.h>
 #include <stdio.h>
@@ -229,10 +229,10 @@ static float scaler_case(VkImage img, const uint8_t *tex, int iw, int ih, const 
 
 static int scaler_check(Source *s, int w, int h) {
     VkCtx *c = vk_ctx();
-    cfg_set("AC_UPSCALER", "fsr");
-    cfg_set("AC_SHARPNESS", "0");
-    if (strcmp(cfg_value("AC_UPSCALER"), "fsr") || cfg_int("AC_SHARPNESS")) {
-        printf("probe-window: AC_UPSCALER or AC_SHARPNESS is set in the environment: the scaler check needs fsr and 0\n");
+    cfg_set("TB_UPSCALER", "fsr");
+    cfg_set("TB_SHARPNESS", "0");
+    if (strcmp(cfg_value("TB_UPSCALER"), "fsr") || cfg_int("TB_SHARPNESS")) {
+        printf("probe-window: TB_UPSCALER or TB_SHARPNESS is set in the environment: the scaler check needs fsr and 0\n");
         return 0;
     }
     int iw = w * 3 / 2 + 16, ih = h * 3 / 2 + 16;

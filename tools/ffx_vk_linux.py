@@ -13,9 +13,7 @@ probes and tests are not.
 build() compiles them into <out>/libffx_vk_linux.so the way the project's CMakeLists.txt does: the Vulkan thunks
 generated from the registry's vk.xml, C++20, hidden visibility, linked with libcrypto (the Authenticode check of the
 DLLs), SPIRV-Tools (fixes to the DLLs' shaders) and libdrm_amdgpu (the GPU family the DLLs ask for). tools/build_game.py
-calls it for a Linux developer build and puts the library next to astralchain with AMD's two DLLs (toolchain/fsr4);
-tools/make_release_linux.py calls it with the release's clang, sysroot and a static OpenSSL, and ships the library and
-the DLLs in bin/, from where the installer copies them: the player supplies nothing.
+calls it for a Linux developer build and puts the library next to tacticbunnies with AMD's two DLLs (toolchain/fsr4).
 
 Needs, beyond the game's toolchain: the development files of OpenSSL 3 or later, libdrm, SPIRV-Tools and the SPIR-V
 headers, and the Vulkan registry (Fedora: openssl-devel libdrm-devel spirv-tools-devel spirv-headers-devel

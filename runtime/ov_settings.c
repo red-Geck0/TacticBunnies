@@ -1,8 +1,8 @@
-// The settings service ("set", settings:u) for Astral Chain 1.0.1.
+// The settings service ("set", settings:u).
 //
 // At boot the game's language setup calls ISettingsServer::MakeLanguageCode through the SDK's hipc2 client, and the
-// SDK only reached "set" through sm:, so this service is the first thing the game needs that TotK never did (TotK's
-// SDK took nn::oe::GetDesiredLanguage instead). The commands served are the ones nn::settings uses; every other
+// SDK only reaches "set" through sm: (an SDK that takes nn::oe::GetDesiredLanguage instead never opens it). The
+// commands served are the ones nn::settings uses; every other
 // command is a named fatal so the next missing one reports its id instead of failing silently.
 //
 // A LanguageCode is not a nn::settings::Language index: it is the code as an 8-byte string ("ja", "en-US", "fr", ...),

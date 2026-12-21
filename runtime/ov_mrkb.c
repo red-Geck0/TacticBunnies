@@ -1,4 +1,4 @@
-// SDK entry points Mario + Rabbids Kingdom Battle imports and the Astral Chain runtime had no override for.
+// SDK entry points Mario + Rabbids Kingdom Battle imports and the base runtime had no override for.
 #include <stdint.h>
 #include <string.h>
 

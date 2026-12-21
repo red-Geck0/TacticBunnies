@@ -13,7 +13,7 @@
 // tone mapping, a white picture. A picture of the wide set (aspect = wide) is a wider camera squeezed into the 16:9
 // targets, which the album stored squeezed.
 //
-// What this does instead: the set photo of recomp/patches-v101.txt calls rt_photo_arm inside main+0x57b060 once it
+// What this does instead: the set photo of its original patch table calls rt_photo_arm inside main+0x57b060 once it
 // knows the photo goes ahead, and rt_photo_end once the function has recorded the photo's passes. The next
 // SetRenderTargets that thread records after the first (the chain's first pass) is preceded by a capture record
 // (nvn_api_cmd.c, OP_PHOTO) naming the last of the game's window textures set as a target before it, which is the
@@ -28,7 +28,7 @@
 //     here) gets it in place of the pixels the game read back, for the photo it is due for; the game's album stays
 //     16:9, as its layouts and slots are.
 //   - the screenshot: the output at its own size, stretched to the frame's shape on one axis (Catmull-Rom) the way
-//     the present shows it, as screenshots/AstralChain_<date>_<time>.png (png.c).
+//     the present shows it, as screenshots/TacticBunnies_<date>_<time>.png (png.c).
 // The game's thread waits for the album picture only when SetPixelData comes before it is made (at most WAIT_MS, with
 // its core given up); without it (no Vulkan back end, a format the copy does not take, the wait running out) the JPEG
 // keeps what the game read back. Checked on the Arc 140T with one recorded photo of Harmony Square replayed: at a
@@ -273,7 +273,7 @@ static void screenshot(const Shot *s) {
     plat_file_mkdir_p(dir);
     struct tm t;
     plat_local_time(&t);
-    int n = snprintf(path, sizeof path, "%s%cAstralChain_%04d-%02d-%02d_%02d-%02d-%02d", dir, sep, t.tm_year + 1900,
+    int n = snprintf(path, sizeof path, "%s%cTacticBunnies_%04d-%02d-%02d_%02d-%02d-%02d", dir, sep, t.tm_year + 1900,
                      t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
     snprintf(path + n, sizeof path - (size_t)n, ".png");
     for (int k = 2; plat_file_exists(path) && k < 100; k++) snprintf(path + n, sizeof path - (size_t)n, "_%d.png", k);

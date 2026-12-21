@@ -351,7 +351,7 @@ class Runner:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--exefs', type=Path, default=ROOT / 'build' / 'extracted' / 'v101' / 'exefs')
+    ap.add_argument('--exefs', type=Path, default=ROOT / 'targets' / 'exefs')
     ap.add_argument('--modules', help='comma-separated (default: every lifted module of the ExeFS)')
     ap.add_argument('--functions', type=int, default=400, help='per module')
     ap.add_argument('--cases', type=int, default=12, help='random states tried per function')

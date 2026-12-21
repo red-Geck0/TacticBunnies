@@ -4,7 +4,7 @@
 // weight grid and quantization the random modes reach), then plain random blocks (mostly error blocks, HDR endpoint
 // modes among them). Each case decodes two regions into two mip levels of an RGBA8 image with cropped edges, and
 // compares both the decoder's texels (readback) and what the image holds afterwards. The same regions also go through
-// the BC3 encoder (AC_ASTC_BC) into a BC3 image, whose blocks are decoded here and held to error bounds (bc_check).
+// the BC3 encoder (TB_ASTC_BC) into a BC3 image, whose blocks are decoded here and held to error bounds (bc_check).
 // Every block the alpha scan (astc_block_alpha_possible, the BC1 choice of vk_texture.c) calls opaque is decoded and
 // its alpha bytes checked, and the counts reported; a region of such blocks also goes through the BC1 encoder into a
 // BC1 image and is held to the same colour bounds with alpha exact (bc1_check, test_bc1). Also times one 2048x2048
@@ -158,7 +158,7 @@ static int gpu_decode(VkCtx *c, const uint8_t *blk, size_t n0, size_t n1, uint32
     return ok > 0;
 }
 
-// The same two regions decoded and encoded to BC3 (bc 1) or BC1 (bc 2) (AC_ASTC_BC) into an image of that
+// The same two regions decoded and encoded to BC3 (bc 1) or BC1 (bc 2) (TB_ASTC_BC) into an image of that
 // format; out: its blocks read back, level 0 then level 1, rows of 4x4 blocks. n1 = 0: one region, one level.
 // 0 on a Vulkan failure or when nothing was recorded.
 static int gpu_bc(VkCtx *c, const uint8_t *blk, size_t n0, size_t n1, uint32_t w0, uint32_t h0, uint32_t w1, uint32_t h1,
@@ -488,7 +488,7 @@ static int test_case(VkCtx *c, uint32_t bw, uint32_t bh, int srgb) {
 }
 
 // One 2048 x 2048 texture of valid blocks: the CPU worker-pool decode against the GPU time of the dispatches alone
-// (vk_astc.c timestamps, AC_ASTC_TIME) and the wall time of the upload batch.
+// (vk_astc.c timestamps, TB_ASTC_TIME) and the wall time of the upload batch.
 static void timing(VkCtx *c, uint32_t bw, uint32_t bh) {
     uint32_t w = 2048, h = 2048;
     size_t n = (size_t)((w + bw - 1) / bw) * ((h + bh - 1) / bh);
@@ -516,14 +516,14 @@ static void timing(VkCtx *c, uint32_t bw, uint32_t bh) {
 }
 
 int probe_astc(void) {
-    plat_setenv("AC_ASTC_BC", "bc1");   // builds both encoders; the RGBA8 cases pass bc 0 and use neither
+    plat_setenv("TB_ASTC_BC", "bc1");   // builds both encoders; the RGBA8 cases pass bc 0 and use neither
     if (!vk_init()) { printf("probe-astc: FAIL vk_init\n"); return 1; }
     VkCtx *c = vk_ctx();
     printf("probe-astc: GPU %s, textureCompressionASTC_LDR %d, mode %d\n", c->props.deviceName, c->has_astc_ldr,
            vk_astc_mode());
     int bad = 0;
     if (!vk_astc_gpu()) {
-        printf("probe-astc: FAIL the compute decoder is not available (AC_ASTC=cpu or pipeline creation failed)\n");
+        printf("probe-astc: FAIL the compute decoder is not available (TB_ASTC=cpu or pipeline creation failed)\n");
         bad = 1;
     }
     for (int i = 0; i < 14 && !bad; i++)

@@ -82,7 +82,7 @@ static unsigned out_w, out_h;    // the output, decided at the first use
 // as without one it costs the GPU a scene that many times larger.
 static void auto_pick(unsigned o[2]) {
     unsigned w = 0, h = 0;
-    int screen = !cfg_bool("AC_FULLSCREEN") && sscanf(cfg_value("AC_WINDOW_SIZE"), "%ux%u", &w, &h) == 2 ? (int)h
+    int screen = !cfg_bool("TB_FULLSCREEN") && sscanf(cfg_value("TB_WINDOW_SIZE"), "%ux%u", &w, &h) == 2 ? (int)h
                                                                                                         : gfx_display_height();
     o[0] = GAME_W, o[1] = GAME_H;
     for (int i = 1; i < 3 && upscaler_at_start(); i++)
@@ -91,7 +91,7 @@ static void auto_pick(unsigned o[2]) {
 
 void res_game_size(unsigned out[2]) {
     if (!out_w) {
-        const char *o = cfg_value("AC_OUTPUT_RES");
+        const char *o = cfg_value("TB_OUTPUT_RES");
         snprintf(asked, sizeof asked, "%s", o);
         unsigned s[2] = {GAME_W, GAME_H};
         if (!strcmp(o, "auto")) auto_pick(s);
@@ -139,7 +139,7 @@ void res_scene_size(unsigned out[2]) {
         res_scene_for(cfg_upscaling_quality(), out);
         return;
     }
-    int pct = atoi(cfg_value("AC_RENDER_SCALE"));   // "game": 0
+    int pct = atoi(cfg_value("TB_RENDER_SCALE"));   // "game": 0
     sized(pct > 0 ? pct / 100.0 : 5.0 / 6.0, out);
 }
 
@@ -178,7 +178,7 @@ void res_hud_tick(void) {
 uint64_t res_heap_extra_bytes(void) {
     unsigned g[2];
     res_game_size(g);
-    int pct = vk_dlaa_upscaler_name() ? 100 : atoi(cfg_value("AC_RENDER_SCALE"));
+    int pct = vk_dlaa_upscaler_name() ? 100 : atoi(cfg_value("TB_RENDER_SCALE"));
     double side = g[0] * (pct > 100 ? pct / 100.0 : 1.0) / 1600.0;
     return side <= 1.2 ? 0 : (uint64_t)((side * side - 1.0) * 180.0 / 2.0 + 1.0) << 21;   // 2 MiB steps
 }
@@ -207,7 +207,7 @@ void res_wide_window(unsigned w, unsigned h) {
 }
 
 float res_expand_ratio(void) {
-    if (strcmp(cfg_value("AC_ASPECT"), "expand")) return 1;
+    if (strcmp(cfg_value("TB_ASPECT"), "expand")) return 1;
     uint64_t extent = __atomic_load_n(&window_extent, __ATOMIC_RELAXED);
     unsigned w = (unsigned)(extent >> 32), h = (unsigned)extent;
     return w && h ? (float)w * GAME_H / ((float)h * GAME_W) : 1;
@@ -221,10 +221,10 @@ int res_hud_scale(float *sx, float *sy, int title) {
     static float inset;
     unsigned version = cfg_version();
     if (version != seen) {
-        const char *area = cfg_value("AC_HUD_AREA");
+        const char *area = cfg_value("TB_HUD_AREA");
         centered = !strcmp(area, "center") || !strcmp(area, "inset");
         inset = !strcmp(area, "inset") ? 0.9f : 1.0f;
-        const char *shape = cfg_value("AC_ASPECT");
+        const char *shape = cfg_value("TB_ASPECT");
         expand = !strcmp(shape, "expand");
         stretch = !strcmp(shape, "stretch") || expand;
         seen = version;

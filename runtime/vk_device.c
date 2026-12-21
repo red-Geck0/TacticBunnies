@@ -81,9 +81,9 @@ static int create_instance(void) {
     const char *ext[24];
     uint32_t n_ext = (uint32_t)gfx_window_vk_extensions(ext, 7);
     const char *layers[] = {"VK_LAYER_KHRONOS_validation"};
-    int validate = cfg_bool("AC_VK_VALIDATION");
+    int validate = cfg_bool("TB_VK_VALIDATION");
     if (validate && !layer_present(layers[0])) {
-        rt_log("vk: AC_VK_VALIDATION set but %s is not installed; continuing without", layers[0]);
+        rt_log("vk: TB_VK_VALIDATION set but %s is not installed; continuing without", layers[0]);
         validate = 0;
     }
     if (validate) ext[n_ext++] = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
@@ -150,17 +150,17 @@ static int name_has(const char *s, const char *sub) {
     return 0;
 }
 
-// First discrete GPU with Vulkan 1.3, the required extensions and a graphics+present queue; AC_GPU_INDEX (index) or
-// AC_GPU_NAME (case-insensitive part of the name) overrides.
+// First discrete GPU with Vulkan 1.3, the required extensions and a graphics+present queue; TB_GPU_INDEX (index) or
+// TB_GPU_NAME (case-insensitive part of the name) overrides.
 static int pick_device(void) {
     uint32_t n = 0;
     vkEnumeratePhysicalDevices(g_vk.instance, &n, NULL);
     if (!n) { rt_log("vk: no Vulkan device"); return 0; }
     VkPhysicalDevice *pd = calloc(n, sizeof *pd);
     vkEnumeratePhysicalDevices(g_vk.instance, &n, pd);
-    const char *e = cfg_get("AC_GPU_INDEX");   // no fixed default: the best device when unset
+    const char *e = cfg_get("TB_GPU_INDEX");   // no fixed default: the best device when unset
     int want = e && *e ? atoi(e) : -1;
-    const char *name = cfg_get("AC_GPU_NAME");
+    const char *name = cfg_get("TB_GPU_NAME");
     int best = -1, best_score = -1;
     for (uint32_t i = 0; i < n; i++) {
         VkPhysicalDeviceProperties p;
@@ -188,8 +188,8 @@ static int pick_device(void) {
         free(pd);
         return 0;
     }
-    if (best_score < 100 && want >= 0) rt_log("vk: AC_GPU_INDEX=%d is not usable: gpu %d instead", want, best);
-    else if (best_score < 100 && name && *name) rt_log("vk: no usable gpu matches AC_GPU_NAME=%s: gpu %d instead", name, best);
+    if (best_score < 100 && want >= 0) rt_log("vk: TB_GPU_INDEX=%d is not usable: gpu %d instead", want, best);
+    else if (best_score < 100 && name && *name) rt_log("vk: no usable gpu matches TB_GPU_NAME=%s: gpu %d instead", name, best);
     g_vk.phys = pd[best];
     g_vk.device_index = best;
     free(pd);
@@ -353,7 +353,7 @@ static int create_device(void) {
     }
     // GPU breadcrumbs for a lost device (vk_crumbs.c): AMD's drivers and RADV report it.
     if (has_ext(ep, ne, VK_AMD_BUFFER_MARKER_EXTENSION_NAME)) { g_vk.has_buffer_marker = 1; ext[n_ext++] = VK_AMD_BUFFER_MARKER_EXTENSION_NAME; }
-    // Low latency (vk_lowlat.c), only with AC_LOW_LATENCY on or, for Reflex, frame generation set (vk_dlssg.c): Reflex
+    // Low latency (vk_lowlat.c), only with TB_LOW_LATENCY on or, for Reflex, frame generation set (vk_dlssg.c): Reflex
     // where the driver has it, else Anti-Lag 2. Reflex
     // needs present IDs (VK_KHR_present_id) and timeline semaphores (required above); its extension has no feature.
     g_reflex_possible = has_ext(ep, ne, VK_NV_LOW_LATENCY_2_EXTENSION_NAME) && has_ext(ep, ne, VK_KHR_PRESENT_ID_EXTENSION_NAME);
@@ -420,13 +420,13 @@ static int create_device(void) {
                c->f12.runtimeDescriptorArray, has_coop && c->coop.cooperativeMatrix, has_f8);
     g_vk.has_astc_ldr = h->textureCompressionASTC_LDR;
     {
-        const char *e = cfg_get("AC_FEEDBACK");
+        const char *e = cfg_get("TB_FEEDBACK");
         int layout_ok = has_fbl && has_lr && c->fbl.attachmentFeedbackLoopLayout && c->lr.dynamicRenderingLocalRead;
         g_vk.feedback = e && !strcmp(e, "0") ? VK_FEEDBACK_OFF
                       : layout_ok && !(e && !strcmp(e, "restart")) ? VK_FEEDBACK_LAYOUT : VK_FEEDBACK_RESTART;
         rt_log("vk: feedback loops: %s (attachmentFeedbackLoopLayout %d, dynamicRenderingLocalRead %d)",
                g_vk.feedback == VK_FEEDBACK_LAYOUT ? "feedback layout + by-region barrier"
-               : g_vk.feedback == VK_FEEDBACK_RESTART ? "pass restart + full barrier" : "off (AC_FEEDBACK=0)",
+               : g_vk.feedback == VK_FEEDBACK_RESTART ? "pass restart + full barrier" : "off (TB_FEEDBACK=0)",
                has_fbl && c->fbl.attachmentFeedbackLoopLayout, has_lr && c->lr.dynamicRenderingLocalRead);
     }
 

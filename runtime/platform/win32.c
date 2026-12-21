@@ -20,7 +20,7 @@
 
 // Hybrid laptops: NVIDIA Optimus and AMD switchable graphics read these two exports of the executable when it starts
 // and run it on the dedicated GPU. Without them Optimus can put the game on the integrated GPU and hide the dedicated
-// one from its Vulkan device list, whatever the Windows graphics setting says. AC_GPU_INDEX / AC_GPU_NAME still pick
+// one from its Vulkan device list, whatever the Windows graphics setting says. TB_GPU_INDEX / TB_GPU_NAME still pick
 // another device among those listed.
 __declspec(dllexport) DWORD NvOptimusEnablement = 1;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
@@ -337,7 +337,7 @@ void plat_timer_1ms(void) { timeBeginPeriod(1); }
 
 // Windows 11 puts a process it deems in the background under EcoQoS (the E-cores of a hybrid Intel CPU, low clocks)
 // and stops honouring its timer resolution while its window is hidden or minimised. The game keeps running out of
-// focus (AC_ASSUME_FOCUS) and its frame pacing needs both, so it opts out of the two. Windows 10 before 1709 does not
+// focus (TB_ASSUME_FOCUS) and its frame pacing needs both, so it opts out of the two. Windows 10 before 1709 does not
 // know the information class and refuses: 0.
 int plat_power_full(void) {
     PROCESS_POWER_THROTTLING_STATE s = {
@@ -646,7 +646,7 @@ void plat_mem_will_write(uint64_t addr, uint64_t n) { (void)addr, (void)n; }   /
 void *plat_mem_stage(uint64_t n) { return VirtualAlloc(NULL, (SIZE_T)n, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); }
 
 // No atomic page replacement here: another thread may read the old bytes during the copy. Only shadow storage holds
-// ranges (vk_memory.c: on under Wine, and with AC_SHADOW=1), and only for storage-buffer writes the CPU rarely reads.
+// ranges (vk_memory.c: on under Wine, and with TB_SHADOW=1), and only for storage-buffer writes the CPU rarely reads.
 int plat_mem_replace(uint64_t addr, void *stage, uint64_t n) {
     int ok = plat_mem_protect(addr, n, PLAT_PROT_RW);
     if (ok) memcpy((void *)(uintptr_t)addr, stage, (size_t)n);
@@ -1689,10 +1689,10 @@ long plat_child_read(PlatChild *c, void *buf, size_t cap) {
 }
 
 // ---- restart
-// AC_RESTART_WAIT names the process that called plat_restart, as its id and creation time: a process that has only
+// TB_RESTART_WAIT names the process that called plat_restart, as its id and creation time: a process that has only
 // reused the id is not waited for. Waiting keeps the new process off the old one's files (the log it moves at start,
 // the saves) until the old one is gone; no handle is inherited, so none of them stays open in the new one either.
-#define RESTART_WAIT "AC_RESTART_WAIT"
+#define RESTART_WAIT "TB_RESTART_WAIT"
 
 static uint64_t process_created(HANDLE h) {
     FILETIME c, e, k, u;

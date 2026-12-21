@@ -1,10 +1,10 @@
 """Check the V-locals syncs of lifted chunks (recomp/vlocals.py) on the generator's real output.
 
-Usage: vlocals_check.py [--gen generated/v101] [--trust]
+Usage: vlocals_check.py [--gen generated/mrkb] [--trust]
 
 For every function of a chunk built with RT_VLOCALS whose VMASK is not 0:
 - every call that passes c and may reach c->v (a guest function, rt_dispatch, rt_svc/udf/brk/spin_gate, and the host
-  helpers of the code patches, `@fn` / `@fnz` in recomp/patches-v101.txt) is either inside a return block that stores
+  helpers of the code patches, `@fn` / `@fnz` in a patch table, recomp/patches.py) is either inside a return block that stores
   the written locals first, or wrapped as `{ <stores> <call> <reloads> vd_ = 0; }`: the stores are the function's
   written local registers, the reloads every local register (V8-V15 excepted with --trust);
 - the stores are the same set at every call, return and the end of the function, and hold every local register the
@@ -104,7 +104,7 @@ def check(body, trust):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--gen', type=Path, default=ROOT / 'generated' / 'v101')
+    ap.add_argument('--gen', type=Path, default=ROOT / 'generated' / 'mrkb')
     ap.add_argument('--trust', action='store_true', help='the output was lifted with gen.py --v-trust')
     args = ap.parse_args()
     counts, bad = Counter(), []

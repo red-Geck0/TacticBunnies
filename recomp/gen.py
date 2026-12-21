@@ -1,8 +1,8 @@
 # Adapted from LAS Recomp tools/gen.py @ da35b83 (MIT, Copyright (c) 2026 Peiikai).
 """Generate C for the ExeFS modules: function discovery, then parallel emission into chunked C files.
 
-Usage: gen.py --exefs build/extracted/v101/exefs --out generated/v101 [--modules main,sdk] [--jobs N]
-              [--version v0|v101] [--limit N] [--chunk-fns N] [--chunk-bytes B] [--big-fn B] [--patches FILE]
+Usage: gen.py --exefs targets/exefs --out generated/mrkb [--modules main,sdk] [--jobs N]
+              [--version mrkb] [--limit N] [--chunk-fns N] [--chunk-bytes B] [--big-fn B] [--patches FILE]
               [--v-locals K [--v-trust]]
 
 Output, under --out:

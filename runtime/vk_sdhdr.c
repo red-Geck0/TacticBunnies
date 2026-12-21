@@ -1,4 +1,4 @@
-// The HDR scene of a Snowdrop frame (AC_HDR=1 with an HDR10 swapchain; the present's side is vk_hdr.c).
+// The HDR scene of a Snowdrop frame (TB_HDR=1 with an HDR10 swapchain; the present's side is vk_hdr.c).
 //
 // The game's tonemap is one full-screen draw: the light target (R11G11B10F) mixed with its bloom, through Hable's curve
 // into an 8-bit sRGB target, where everything above white is gone. Every later pass (FXAA, outlines, the upscaler, the

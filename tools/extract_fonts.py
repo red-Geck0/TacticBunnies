@@ -1,8 +1,7 @@
 """Extract the Switch system shared fonts (nn::pl) from the user's firmware into build/extracted/firmware/shared-fonts.
 
-Astral Chain needs them only with Simplified Chinese, Korean or Traditional Chinese text: those font archives fall back to the
-Standard shared font (runtime/ov_system.c). The fonts come from the system data NCAs 0100000000000810..814 of a
-firmware NCA directory (an unpacked firmware, or an emulator's installed `registered` directory such as
+A game that draws text with them gets a substitute without them (runtime/ov_system.c). The fonts come from the system
+data NCAs 0100000000000810..814 of a firmware NCA directory (an unpacked firmware, or an emulator's installed `registered` directory such as
 %APPDATA%\\Ryujinx\\bis\\system\\Contents\\registered). The keys file named in config.local.toml decrypts them; key
 values are never printed. Every NCA FS header, all six IVFC levels and each BFTTF header are verified
 (tools/vendor/macnativegames/extract_shared_fonts.py).

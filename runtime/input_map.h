@@ -49,7 +49,7 @@ enum {
 // input_pad_kind (live) and input_detect_pad_kind (first-run scan), resolved by input_prompts_auto_for_kind.
 enum { PAD_KIND_NONE, PAD_KIND_XBOX, PAD_KIND_PLAYSTATION };
 
-// Gamepad layouts (AC_PAD_LAYOUT): which face button is Switch A. Nintendo: by position, east A, south B, west Y,
+// Gamepad layouts (TB_PAD_LAYOUT): which face button is Switch A. Nintendo: by position, east A, south B, west Y,
 // north X. Xbox: south A, east B, west X, north Y, as an Xbox pad labels them (cross A, circle B on a PlayStation pad).
 // PlayStation: south A, east B as labelled (cross A, circle B), west Y, north X as positioned (square, triangle): the
 // PlayStation button mod swaps A and B to cross and circle but draws X and Y at the Switch positions, so only this
@@ -84,23 +84,23 @@ const char *input_pad_name(int pad);
 // layout; pad:default keeps each layout's own button. Stick directions take keys only. Invalid entries are logged and
 // skipped; when none is valid the action keeps its bindings. 1 when applied.
 int input_map_bind(const char *button, const char *list);
-// Applies the AC_BIND_<action> settings (cfg_get) over the defaults: at start, and again when one of them changes.
+// Applies the TB_BIND_<action> settings (cfg_get) over the defaults: at start, and again when one of them changes.
 void input_map_configure(void);
 
-// The layout for a AC_PAD_LAYOUT value: "nintendo", "xbox" or "playstation" (any case); "xbox_prompts", 0.1.9's
+// The layout for a TB_PAD_LAYOUT value: "nintendo", "xbox" or "playstation" (any case); "xbox_prompts", 0.1.9's
 // name for the Nintendo layout with the Xbox prompts, maps the buttons as "nintendo". Anything else ("auto", NULL)
 // picks PlayStation for a PlayStation pad, Nintendo when the pad's east button is labelled A (a Switch Pro
 // Controller, a GuliKit) and Xbox otherwise.
 int input_pad_layout_pick(const char *setting, int east_labelled_a, int pad_kind);
 
-// Button prompts (AC_PROMPTS): the controller whose buttons the game's prompts show. Nintendo: the game's own. Xbox
-// and PlayStation: button mods shipped as romfs-patches folders (tools/make_prompts_folders.py). The Xbox mod draws
+// Button prompts (TB_PROMPTS): the controller whose buttons the game's prompts show. Nintendo: the game's own. Xbox
+// and PlayStation: button mods shipped as romfs-patches folders (tools/make_prompts.py). The Xbox mod draws
 // each Switch button as its Xbox label, so only the Xbox layout matches it; the PlayStation mod swaps A and B to
 // cross and circle (switch A/B in the emulator controls) but draws X and Y at the Switch positions, so only the
 // PlayStation layout matches it. A loaded mod forces its layout (input_prompts_layout, input.c pad_layout_get).
 // Automatic follows the controller in use (input_prompts_auto_for_kind): its mod when built, else Nintendo.
 enum { PROMPTS_NINTENDO, PROMPTS_XBOX, PROMPTS_PLAYSTATION, PROMPTS_AUTO };
-// The prompts for a AC_PROMPTS value ("auto", "nintendo", "xbox" or "playstation", any case). Unset or empty:
+// The prompts for a TB_PROMPTS value ("auto", "nintendo", "xbox" or "playstation", any case). Unset or empty:
 // Xbox while the pad layout setting is "xbox_prompts" (0.1.9's name for the Nintendo layout with the Xbox prompts),
 // else AUTO (the settings default, resolved by the caller).
 int input_prompts_pick(const char *prompts, const char *pad_layout);
@@ -136,9 +136,9 @@ void input_mouse_stick(int32_t dx, int32_t dy, double dt_s, float sens, int32_t 
 // drifting stick rests at 0 and full deflection still reaches full. The result stays inside the unit square.
 void input_pad_stick(int32_t x, int32_t y, float dead, int32_t out[2]);
 // The dead zone of gamepad stick 0 (left) or 1 (right) for input_pad_stick, as a fraction of full deflection:
-// AC_LSTICK_DEADZONE or AC_RSTICK_DEADZONE when set, else AC_STICK_DEADZONE (both sticks), percent clamped to 0..50.
+// TB_LSTICK_DEADZONE or TB_RSTICK_DEADZONE when set, else TB_STICK_DEADZONE (both sticks), percent clamped to 0..50.
 float input_pad_deadzone(int stick);
-// The raw value (0..32767) a gamepad trigger must exceed for ZL or ZR to read held: AC_TRIGGER_THRESHOLD, percent of
+// The raw value (0..32767) a gamepad trigger must exceed for ZL or ZR to read held: TB_TRIGGER_THRESHOLD, percent of
 // the trigger's travel clamped to 0..95 (0: any movement off the rest).
 int32_t input_pad_trigger_on(void);
 // How far a stick (x, y in -32768..32767) is from the centre, in percent of full deflection (100 at an axis's end; a

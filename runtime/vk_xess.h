@@ -1,5 +1,5 @@
 // XeSS (vk_xess.c): Intel XeSS Super Resolution as the scene's temporal upscaler, at its own size (Native AA) or from a
-// smaller scene, behind AC_UPSCALING=xess (tacticbunnies.ini upscaling = xess). vk_dlaa.c finds the scene, jitters it,
+// smaller scene, behind TB_UPSCALING=xess (tacticbunnies.ini upscaling = xess). vk_dlaa.c finds the scene, jitters it,
 // makes its motion vectors and calls vk_xess_evaluate where the upscaler runs; this file only talks to libxess.dll.
 #pragma once
 #include "vk.h"

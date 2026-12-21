@@ -5,13 +5,13 @@
 // host. Stub rule: queries and initialisation succeed with neutral values, data paths stop with a named fatal.
 //
 // Environment:
-//   AC_LANG=<Switch language code>   the game's language as given ("ja", "en-GB", "zh-Hant", ...)
-//   AC_LOCALE=<BCP 47 tag>           else the language for this locale ("pt-BR"), else the Windows user locale;
+//   TB_LANG=<Switch language code>   the game's language as given ("ja", "en-GB", "zh-Hant", ...)
+//   TB_LOCALE=<BCP 47 tag>           else the language for this locale ("pt-BR"), else the Windows user locale;
 //                                      a language the game does not ship becomes en-US
-//   AC_OPERATION_MODE=docked|handheld   operation and performance mode reported to the game (default docked)
-//   AC_ASSUME_FOCUS=1|0              1 (default, the Game tab's row): the game runs on out of focus; 0: it stands
+//   TB_OPERATION_MODE=docked|handheld   operation and performance mode reported to the game (default docked)
+//   TB_ASSUME_FOCUS=1|0              1 (default, the Game tab's row): the game runs on out of focus; 0: it stands
 //                                      still then (pause.c). GetCurrentFocusState reports in focus either way
-//   AC_SHARED_FONTS=<dir>            nn::pl shared fonts (tools/extract_fonts.py output), default
+//   TB_SHARED_FONTS=<dir>            nn::pl shared fonts (tools/extract_fonts.py output), default
 //                                      <romfs>/../../firmware/shared-fonts
 #include <ctype.h>
 #include <stdio.h>
@@ -39,15 +39,15 @@ static void need(int ok, const char *what) {
 static const char *caller(Cpu *c, char *buf, int n) { return ldr_describe(c->x[30] - 4, buf, n); }
 
 // ==== nn::oe (services.c)
-// AC_OPERATION_MODE, read once: 1 handheld (OperationMode 0, PerformanceMode Normal 0), 0 docked (1, Boost 1).
+// TB_OPERATION_MODE, read once: 1 handheld (OperationMode 0, PerformanceMode Normal 0), 0 docked (1, Boost 1).
 static volatile int32_t g_handheld = -1;
 int ov_handheld(void) {
     int32_t h = g_handheld;
     if (h < 0) {
-        const char *e = cfg_value("AC_OPERATION_MODE");
+        const char *e = cfg_value("TB_OPERATION_MODE");
         if (!strcmp(e, "docked")) h = 0;
         else if (!strcmp(e, "handheld")) h = 1;
-        else rt_fatal("AC_OPERATION_MODE must be docked or handheld, not '%s'", e);
+        else rt_fatal("TB_OPERATION_MODE must be docked or handheld, not '%s'", e);
         if (plat_cas32(&g_handheld, h, -1) == -1)
             rt_log("oe: operation mode reported to the game: %s", h ? "handheld (performance normal)"
                                                                   : "docked (performance boost)");
@@ -89,21 +89,20 @@ static const char *switch_language(const char *tag) {
     return "en-US";
 }
 
-// The game's language as a Switch language code (AC_LANG, else AC_LOCALE, else the Windows user locale). Astral Chain
-// accepts "zh-Hans" and "zh-Hant" for Chinese and falls back to Japanese for "zh-CN" and "zh-TW", so those two
-// spellings, which older tacticbunnies.ini files and menus wrote, are mapped to them.
+// The game's language as a Switch language code (TB_LANG, else TB_LOCALE, else the Windows user locale). Chinese is
+// "zh-Hans" or "zh-Hant"; the older spellings "zh-CN" and "zh-TW", which a game may not accept, are mapped to them.
 const char *ov_language(void) {
     static const char *const codes[] = {"ja", "en-US", "fr", "de", "it", "es", "ko", "nl", "pt", "ru",
                                         "en-GB", "fr-CA", "es-419", "zh-Hans", "zh-Hant", "pt-BR"};
-    const char *code = cfg_get("AC_LANG");   // no fixed default: AC_LOCALE or the Windows user locale decides when unset
+    const char *code = cfg_get("TB_LANG");   // no fixed default: TB_LOCALE or the Windows user locale decides when unset
     if (code && *code) {
         if (!strcmp(code, "zh-CN")) return "zh-Hans";
         if (!strcmp(code, "zh-TW")) return "zh-Hant";
         for (size_t i = 0; i < sizeof codes / sizeof *codes; i++)
             if (!strcmp(code, codes[i])) return codes[i];
-        rt_fatal("AC_LANG '%s' is not a Switch language code", code);
+        rt_fatal("TB_LANG '%s' is not a Switch language code", code);
     }
-    const char *tag = cfg_get("AC_LOCALE");
+    const char *tag = cfg_get("TB_LOCALE");
     char sys[85] = "en-US";
     if (!tag || !*tag) {
         if (*plat_user_locale()) snprintf(sys, sizeof sys, "%s", plat_user_locale());
@@ -153,7 +152,7 @@ static void ov_focus_mode(Cpu *c) {
 // the game sets focus handling mode 3 (main+0x9c2848), AlwaysSuspend, in which the system suspends the whole process
 // whenever it is out of focus, so it only ever runs in focus, and it counts on that: told 2 or 3 it sets flags 0x26
 // in its status word (main+0x9c2ca0), which a few subsystems read, while its frames, sound and clocks run on.
-// With AC_ASSUME_FOCUS=0 pause.c does the suspending. OE_MSG_FOCUS_STATE_CHANGED still goes out at each change
+// With TB_ASSUME_FOCUS=0 pause.c does the suspending. OE_MSG_FOCUS_STATE_CHANGED still goes out at each change
 // (gfx_window_focus_changed). Resume (0x10) is not sent: the game's clocks stood still, so it has nothing to catch
 // up with, and the game acts on that message by itself in play (main+0x495600).
 static void ov_focus_state(Cpu *c) { ret_x(c, 1); }
@@ -387,7 +386,7 @@ static void ov_show_error(Cpu *c) {
 // ==== SDK-internal initialisation (services.c)
 static void ov_diag_startup(Cpu *c) { (void)c; rt_log("diag: host diagnostics"); }
 static void ov_aoc_initialize(Cpu *c) { (void)c; rt_log("aoc: no add-on content"); }
-// 1.4.3's main lists add-on content (MNG services.c host_aoc_list): there is none.
+// Add-on content lists (MNG services.c host_aoc_list): there is none.
 // int ListAddOnContent(AddOnContentIndex *out, int offset, int count)
 static void ov_aoc_list(Cpu *c) {
     int offset = (int)arg_x(c, 1), count = (int)arg_x(c, 2);
@@ -782,11 +781,9 @@ static void ov_user_difference(Cpu *c) {
     ret_x(c, (uint64_t)((b->user.offset - a->user.offset) * 1000000000ll));
 }
 
-// ==== nn::pl shared fonts (shared_font.c). Astral Chain draws the player's name with them, in every language: its
-// character screen (main+0x56fdec) calls GetSharedFont, then for each type listed main+0x56ef40 calls
-// GetSharedFontSize/Address and hands the address to nn::fontll::ScalableFontEngine::LoadFont without checking the
-// result. With no font listed, or a font LoadFont cannot read, the name field stays empty (measured on the new-game
-// screen: the random name drew nothing until the font was there).
+// ==== nn::pl shared fonts (shared_font.c). A game that draws text with them calls GetSharedFont, then for each type
+// listed GetSharedFontSize/Address, and hands the address to nn::fontll::ScalableFontEngine::LoadFont without checking
+// the result. With no font listed, or a font LoadFont cannot read, that text stays empty.
 //
 // LoadFont takes a plain TrueType or OpenType font: the XOR-encoded payload of a BFTTF file, which the runtime used to
 // hand over as it was, failed the same way as no font. So a file (tools/extract_fonts.py writes them from the user's
@@ -796,7 +793,7 @@ static void ov_user_difference(Cpu *c) {
 // Players have no firmware, so type 0 without its file is a substitute (font_substitute): the host's font for
 // Japanese, Korean or Chinese when the game runs in that language, else Roboto Medium, the in-game menu's font (Latin,
 // Greek, Cyrillic). The other types stay a named fatal at Address/Size, and GetSharedFont lists only what it can give.
-// The load state is always Loaded: the game spins until it is. AC_SHARED_FONTS=<dir> overrides
+// The load state is always Loaded: the game spins until it is. TB_SHARED_FONTS=<dir> overrides
 // <romfs>/../../firmware/shared-fonts.
 #define SHARED_FONT_TYPES 6
 #define BFTTF_MAGIC 0x7f9a0218u
@@ -806,10 +803,10 @@ static const char *const font_files[SHARED_FONT_TYPES] = {
 static struct { PlatMutex lock; const uint8_t *file[SHARED_FONT_TYPES]; uint64_t size[SHARED_FONT_TYPES]; } fonts;
 
 const char *ov_shared_font_dir(char *buf, size_t n) {
-    const char *e = cfg_get("AC_SHARED_FONTS");
+    const char *e = cfg_get("TB_SHARED_FONTS");
     if (e && *e) snprintf(buf, n, "%s", e);
     else {
-        char exe[PLAT_PATH_MAX], probe[PLAT_PATH_MAX + 40];   // shared-fonts next to tacticbunnies.exe (tools/package_build.py), else the repo's
+        char exe[PLAT_PATH_MAX], probe[PLAT_PATH_MAX + 40];   // shared-fonts next to tacticbunnies.exe (a copied folder), else the repo's
         int len = plat_exe_path(exe, sizeof exe);
         char *cut = len && len < sizeof exe ? plat_last_sep(exe) : NULL;
         if (cut) *cut = 0;
@@ -945,7 +942,7 @@ static const uint8_t *font_data(Cpu *c, const char *fn, int64_t t) {
         } else {
             if (!f)
                 rt_fatal("nn::pl::%s(%lld) from %s: no shared font %s; run tools/extract_fonts.py --firmware "
-                         "<firmware NCA dir> or set AC_SHARED_FONTS", fn, (long long)t, caller(c, lr, sizeof lr), path);
+                         "<firmware NCA dir> or set TB_SHARED_FONTS", fn, (long long)t, caller(c, lr, sizeof lr), path);
             plat_fseek64(f, 0, SEEK_END);
             int64_t len = plat_ftell64(f);
             plat_fseek64(f, 0, SEEK_SET);

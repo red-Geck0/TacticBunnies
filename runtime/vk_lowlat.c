@@ -1,4 +1,4 @@
-// Low latency (AC_LOW_LATENCY = off|on|boost): the time from the game reading the pad to its frame reaching the
+// Low latency (TB_LOW_LATENCY = off|on|boost): the time from the game reading the pad to its frame reaching the
 // display gets shorter when the frame starts as late as it can and still makes its display slot. Three back ends, one
 // at most, picked at device creation:
 //   - NVIDIA Reflex, VK_NV_low_latency2 with VK_KHR_present_id: the driver sleeps the game before its frame and is told
@@ -11,16 +11,16 @@
 //     extension): a sleep before the frame of the slot's distance minus the work the last frames took (builtin_sleep).
 // Off does nothing: no extension is enabled and every call below returns at once.
 //
-// The frames (all back ends, and AC_TRACE=latency): a frame starts when the game acquires its window texture
+// The frames (all back ends, and TB_TRACE=latency): a frame starts when the game acquires its window texture
 // (nvn_api_obj.c nvnWindowAcquireTexture, after the pacer's wait), which hands it the next ID. The ID follows the
 // frame's window image to its present (lowlat_present), its submissions (the game's current frame, or the frame the
 // replay or present thread was given with its work: vk_lowlat_submit_frame) and the host present of its blit
 // (gfx_present.c flip_locked). Reflex's present IDs must grow on a swapchain: a present without a frame of its own
 // takes the next value.
 //
-// AC_LOW_LATENCY_BACKEND=auto|reflex|antilag|builtin (not in the menu) narrows the choice, for tests.
+// TB_LOW_LATENCY_BACKEND=auto|reflex|antilag|builtin (not in the menu) narrows the choice, for tests.
 //
-// Frame generation (vk_dlssg.c) set at start takes NVIDIA Reflex with it whatever AC_LOW_LATENCY says, as NVIDIA asks of
+// Frame generation (vk_dlssg.c) set at start takes NVIDIA Reflex with it whatever TB_LOW_LATENCY says, as NVIDIA asks of
 // DLSS Frame Generation: the game's frames are shown behind the generated ones, and Reflex takes back what it can of
 // that delay (16-18 ms from the pad read to the present with it at 4x, 46 ms without: docs/architecture.md). The
 // setting stays as the player left it and the menu's Low latency row says what runs; where frame generation turns out
@@ -41,21 +41,21 @@ enum { LL_NONE, LL_REFLEX, LL_ANTILAG, LL_BUILTIN };
 static const char *const ll_name[] = {"off", "NVIDIA Reflex", "AMD Anti-Lag 2", "built-in"};
 
 static int g_backend;                 // LL_*, set by vk_lowlat_init
-static int g_on;                      // a back end runs, or AC_TRACE=latency: the frames are followed
-static int g_for_fg;                  // Reflex runs for frame generation alone, AC_LOW_LATENCY being off
+static int g_on;                      // a back end runs, or TB_TRACE=latency: the frames are followed
+static int g_for_fg;                  // Reflex runs for frame generation alone, TB_LOW_LATENCY being off
 
 int vk_lowlat_mode(void) {
     static int mode = -1;
     if (mode < 0) {
-        const char *v = cfg_value("AC_LOW_LATENCY");
+        const char *v = cfg_value("TB_LOW_LATENCY");
         mode = !strcmp(v, "boost") ? 2 : !strcmp(v, "on") ? 1 : 0;
     }
     return mode;
 }
 
-// AC_LOW_LATENCY_BACKEND: may back end b (LL_*) run?
+// TB_LOW_LATENCY_BACKEND: may back end b (LL_*) run?
 static int backend_allowed(int b) {
-    const char *e = cfg_get("AC_LOW_LATENCY_BACKEND");
+    const char *e = cfg_get("TB_LOW_LATENCY_BACKEND");
     if (!e || !*e || !strcmp(e, "auto")) return 1;
     return (b == LL_REFLEX && !strcmp(e, "reflex")) || (b == LL_ANTILAG && !strcmp(e, "antilag")) ||
            (b == LL_BUILTIN && !strcmp(e, "builtin"));
@@ -117,7 +117,7 @@ static PFN_vkAntiLagUpdateAMD p_antilag;
 static int g_oob_ok;                  // Reflex knows the out-of-band present queue (vk_oob_present_queue)
 // Frame generation may run: Reflex is up with the queue its frames are presented from. Both are made at start when
 // frame generation is set then, so one switched on later waits for a restart where Reflex could run. Where it cannot
-// (no VK_NV_low_latency2: AMD, Intel, the Steam Deck; AC_LOW_LATENCY_BACKEND naming another back end) it runs at once.
+// (no VK_NV_low_latency2: AMD, Intel, the Steam Deck; TB_LOW_LATENCY_BACKEND naming another back end) it runs at once.
 int vk_lowlat_fg_ok(void) {
     if (g_backend == LL_REFLEX) return g_oob_ok;
     return vk_dlssg_set_at_start() || !vk_reflex_possible() || !backend_allowed(LL_REFLEX);
@@ -145,7 +145,7 @@ static void marker(VkLatencyMarkerNV m, uint64_t id) {
 }
 
 // Reflex's sleep mode, set again on every new swapchain (it starts with low latency off) and when the pacer's period
-// changes: the driver's frame limit is the pacer's (AC_FPS, a held cutscene at 30), so its sleep and the pacer agree.
+// changes: the driver's frame limit is the pacer's (TB_FPS, a held cutscene at 30), so its sleep and the pacer agree.
 static void reflex_mode_apply(void) {
     if (g_backend != LL_REFLEX) return;
     uint64_t period = __atomic_load_n(&g_period, __ATOMIC_RELAXED);
@@ -216,7 +216,7 @@ static uint64_t est_w[EST_N];
 static int est_n, est_head;
 static uint64_t g_margin;   // est_lock: the built-in sleep's margin now, 0 before the first frame
 static int g_clean;         // est_lock: frames in a row that made their slot
-static uint64_t g_missed;   // frames whose blit completed after their slot (AC_TRACE=latency)
+static uint64_t g_missed;   // frames whose blit completed after their slot (TB_TRACE=latency)
 
 static uint64_t margin_base(void) { return vk_lowlat_mode() == 2 ? 1000000 : 2000000; }
 
@@ -286,7 +286,7 @@ void vk_lowlat_frame_gpu(uint64_t id, uint64_t value) {
     if (g_on && id && value) vk_completion_add(value, gpu_done, (void *)(uintptr_t)id);
 }
 
-// ---- AC_TRACE=latency: every LOG_EVERY frames, where a frame's time went
+// ---- TB_TRACE=latency: every LOG_EVERY frames, where a frame's time went
 #define LOG_EVERY 600
 static struct {
     uint64_t n, n_input, inputs, input_ns, work_ns, gpu_ns, wait_ns, slept_ns, ahead;
@@ -516,10 +516,10 @@ void vk_lowlat_init(VkCtx *c) {
     if (mode && g_backend == LL_NONE && backend_allowed(LL_BUILTIN)) g_backend = LL_BUILTIN;
     g_on = g_backend != LL_NONE || (rt_trace & RT_TRACE_LATENCY);
     g_for_fg = !mode && g_backend == LL_REFLEX;
-    const char *forced = cfg_get("AC_LOW_LATENCY_BACKEND");
-    rt_log("lowlat: %s (AC_LOW_LATENCY=%s%s%s%s; VK_NV_low_latency2 %s, VK_AMD_anti_lag %s)", ll_name[g_backend],
-           cfg_value("AC_LOW_LATENCY"), g_for_fg ? ", on for frame generation" : "",
-           forced ? ", AC_LOW_LATENCY_BACKEND=" : "", forced ? forced : "",
+    const char *forced = cfg_get("TB_LOW_LATENCY_BACKEND");
+    rt_log("lowlat: %s (TB_LOW_LATENCY=%s%s%s%s; VK_NV_low_latency2 %s, VK_AMD_anti_lag %s)", ll_name[g_backend],
+           cfg_value("TB_LOW_LATENCY"), g_for_fg ? ", on for frame generation" : "",
+           forced ? ", TB_LOW_LATENCY_BACKEND=" : "", forced ? forced : "",
            c->has_nv_low_latency2 ? "on" : "off", c->has_amd_anti_lag ? "on" : "off");
 }
 
@@ -547,14 +547,14 @@ void vk_lowlat_release(VkCtx *c) {
     plat_mutex_unlock(&sc_lock);
 }
 
-// --probe-latency (host.h): the device with AC_LOW_LATENCY=on, then 120 frames of a synthetic game at 60 Hz through
+// --probe-latency (host.h): the device with TB_LOW_LATENCY=on, then 120 frames of a synthetic game at 60 Hz through
 // the front end's calls: the pacer's wait (the window image is free one period after its display), 4 ms of work, the
 // pacer's slot (nvn_api_obj.c pace) and an empty submission as the frame's GPU work. Without a window, so Reflex's
 // sleep and markers return at once (they need a swapchain) and the probe checks that its calls are harmless; the
 // built-in sleep is checked for what it is for: the frames start less than a period before their slot (without it,
-// two periods), and none misses it. AC_VK_VALIDATION=1 counts validation errors.
+// two periods), and none misses it. TB_VK_VALIDATION=1 counts validation errors.
 int probe_latency(void) {
-    cfg_set("AC_LOW_LATENCY", "on");
+    cfg_set("TB_LOW_LATENCY", "on");
     if (!vk_init()) {
         printf("probe-latency: FAILED (no Vulkan device)\n");
         return 1;

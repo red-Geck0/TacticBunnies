@@ -10,7 +10,7 @@ const Level *levels_at(int i);                 // NULL out of range
 int levels_find(const char *unit);             // the index, -1 unknown
 int levels_print(const char *text);            // --levels: the names holding text (NULL: all)
 
-// AC_LEVEL=<unit> in the environment (--level, the menu's Levels tab): this start plays a copy of the player's save that
+// TB_LEVEL=<unit> in the environment (--level, the menu's Levels tab): this start plays a copy of the player's save that
 // stands at the unit, under <profile>/levels (fs_host.c level_storage). The player's own save is only read.
 const Level *level_requested(void);            // NULL: a normal start
 void level_request(const char *unit);          // for the next start; NULL: the player's own save

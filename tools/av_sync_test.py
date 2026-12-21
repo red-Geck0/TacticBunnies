@@ -2,13 +2,13 @@
 
 The game's sound plays on the audio device's clock whatever the picture does, so a cutscene or a movie whose frames
 come late has to make up for them or its picture ends up behind its sound. This runs one scene once per
-scenario, each scenario switching on one of the runtime's test knobs (runtime/frame_rate.c AC_TEST_HITCH and
-AC_TEST_FREEZE, runtime/ov_audout.c AC_TEST_AUDIO_STALL), and prints what the log's `cutscene run`, `movie` and
+scenario, each scenario switching on one of the runtime's test knobs (runtime/frame_rate.c TB_TEST_HITCH and
+TB_TEST_FREEZE, runtime/ov_audout.c TB_TEST_AUDIO_STALL), and prints what the log's `cutscene run`, `movie` and
 `audout` lines measured: picture minus sound, in ms, at the end of the scene and its range while it played.
 
-    python tools/av_sync_test.py build/v101 movie
-    python tools/av_sync_test.py build/v101 cutscene --profile build/profile-cutscene
-    python tools/av_sync_test.py build/v101 movie --only slow,stutter-300
+    python tools/av_sync_test.py build/mrkb movie
+    python tools/av_sync_test.py build/mrkb cutscene --profile build/profile-cutscene
+    python tools/av_sync_test.py build/mrkb movie --only slow,stutter-300
 
 Scenes:
   movie     the opening movie (movie/ev0010.bk2, a cutscene held to 30 fps with speech) on a new empty profile;
@@ -35,26 +35,26 @@ INPUT = ROOT / 'tools' / 'input'
 # name, the scenes it applies to, the environment, what it stands for
 SCENARIOS = [
     ('baseline', 'movie cutscene', {}, 'nothing held up'),
-    ('slow', 'movie cutscene', {'AC_TEST_HITCH': '27'},
+    ('slow', 'movie cutscene', {'TB_TEST_HITCH': '27'},
      'every cutscene frame 27 ms longer: about 26 fps, a machine too slow for the scene'),
-    ('slow-jitter', 'movie cutscene', {'AC_TEST_HITCH': '5:0:45'}, 'every cutscene frame 5 to 50 ms longer'),
-    ('very-slow', 'movie cutscene', {'AC_TEST_HITCH': '70'},
+    ('slow-jitter', 'movie cutscene', {'TB_TEST_HITCH': '5:0:45'}, 'every cutscene frame 5 to 50 ms longer'),
+    ('very-slow', 'movie cutscene', {'TB_TEST_HITCH': '70'},
      'every cutscene frame 70 ms longer: about 12 fps, below the 15 fps a step of 2.0 covers'),
-    ('stutter-80', 'movie cutscene', {'AC_TEST_HITCH': '80:1000'}, 'an 80 ms hitch every second'),
-    ('stutter-300', 'movie cutscene', {'AC_TEST_HITCH': '300:3000'}, 'a 300 ms hitch every 3 s'),
-    ('stutter-900', 'movie cutscene', {'AC_TEST_HITCH': '900:6000'}, 'a 900 ms hitch every 6 s'),
-    ('stutter-2500', 'movie cutscene', {'AC_TEST_HITCH': '2500:12000'},
+    ('stutter-80', 'movie cutscene', {'TB_TEST_HITCH': '80:1000'}, 'an 80 ms hitch every second'),
+    ('stutter-300', 'movie cutscene', {'TB_TEST_HITCH': '300:3000'}, 'a 300 ms hitch every 3 s'),
+    ('stutter-900', 'movie cutscene', {'TB_TEST_HITCH': '900:6000'}, 'a 900 ms hitch every 6 s'),
+    ('stutter-2500', 'movie cutscene', {'TB_TEST_HITCH': '2500:12000'},
      'a 2.5 s hitch every 12 s: longer than the cutscene catches up'),
-    ('sound-starved', 'movie cutscene', {'AC_TEST_AUDIO_STALL': '200:3000'},
+    ('sound-starved', 'movie cutscene', {'TB_TEST_AUDIO_STALL': '200:3000'},
      "the game's sound thread held up 200 ms every 3 s: the output runs dry"),
-    ('freeze', 'movie cutscene', {'AC_TEST_FREEZE': '700:5000'},
+    ('freeze', 'movie cutscene', {'TB_TEST_FREEZE': '700:5000'},
      'picture and sound both stand still 700 ms every 5 s: a suspended process'),
-    ('fps30', 'movie cutscene', {'AC_FPS': '30'}, 'the 30 fps mode, nothing held up: the game as shipped'),
-    ('fps30-slow', 'movie cutscene', {'AC_FPS': '30', 'AC_TEST_HITCH': '27'},
+    ('fps30', 'movie cutscene', {'TB_FPS': '30'}, 'the 30 fps mode, nothing held up: the game as shipped'),
+    ('fps30-slow', 'movie cutscene', {'TB_FPS': '30', 'TB_TEST_HITCH': '27'},
      'the 30 fps mode, every cutscene frame 27 ms longer'),
-    ('fps30-stutter', 'movie cutscene', {'AC_FPS': '30', 'AC_TEST_HITCH': '300:3000'},
+    ('fps30-stutter', 'movie cutscene', {'TB_FPS': '30', 'TB_TEST_HITCH': '300:3000'},
      'the 30 fps mode, a 300 ms hitch every 3 s'),
-    ('fps30-starved', 'movie cutscene', {'AC_FPS': '30', 'AC_TEST_AUDIO_STALL': '200:3000'},
+    ('fps30-starved', 'movie cutscene', {'TB_FPS': '30', 'TB_TEST_AUDIO_STALL': '200:3000'},
      "the 30 fps mode, the game's sound thread held up 200 ms every 3 s"),
 ]
 
@@ -123,10 +123,10 @@ def one_run(a, scene, name, env_extra, log):
         shutil.copytree(a.profile, prof)
     else:
         prof.mkdir()
-    env = dict(os.environ, AC_ASSUME_FOCUS='1', AC_INPUT='none', AC_INPUT_SCRIPT=str(a.script), AC_FULLSCREEN='0',
-               AC_OUTPUT_RES=a.res, AC_TRACE='perf')
+    env = dict(os.environ, TB_ASSUME_FOCUS='1', TB_INPUT='none', TB_INPUT_SCRIPT=str(a.script), TB_FULLSCREEN='0',
+               TB_OUTPUT_RES=a.res, TB_TRACE='perf')
     if not a.show:
-        env['AC_BACKGROUND_WINDOW'] = '1'
+        env['TB_BACKGROUND_WINDOW'] = '1'
     env.update(env_extra)
     try:
         with open(log, 'w', encoding='utf-8', errors='replace') as f:
@@ -153,14 +153,14 @@ def one_run(a, scene, name, env_extra, log):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('exe_dir', type=Path, help='build directory holding astralchain.exe')
+    ap.add_argument('exe_dir', type=Path, help='build directory holding tacticbunnies.exe')
     ap.add_argument('scene', choices=('movie', 'cutscene'))
     ap.add_argument('--profile', type=Path, help='the profile to copy for each run; default for movie: a new empty one')
-    ap.add_argument('--script', type=Path, help='AC_INPUT_SCRIPT; default: opening_movie.txt or load_save.txt of tools/input')
+    ap.add_argument('--script', type=Path, help='TB_INPUT_SCRIPT; default: opening_movie.txt or load_save.txt of tools/input')
     ap.add_argument('--seconds', type=float, help='game time of each run; default 60 (movie) or 90 (cutscene)')
     ap.add_argument('--only', help='comma-separated scenario names; default: all that apply to the scene')
-    ap.add_argument('--res', default='1920x1080', help='AC_OUTPUT_RES of the runs')
-    ap.add_argument('--exe', default='astralchain.exe' if os.name == 'nt' else 'astralchain')
+    ap.add_argument('--res', default='1920x1080', help='TB_OUTPUT_RES of the runs')
+    ap.add_argument('--exe', default='tacticbunnies.exe' if os.name == 'nt' else 'tacticbunnies')
     ap.add_argument('--show', action='store_true', help='open the window on top')
     ap.add_argument('--parse', action='store_true', help='run nothing: print the table from the logs of an earlier run')
     a = ap.parse_args()

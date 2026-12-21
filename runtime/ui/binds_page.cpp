@@ -1,6 +1,6 @@
-// The remapping rows of the Controls tab (binds_page.h): edits a copy of the input tables (input_map.h), writes the TOTK_BIND_* lines that
-// give the copy, and input_win.c applies them at its next poll; totk.ini follows a moment later (opt_save_soon). The
-// gamepad cells show and change the table of the button layout in use (TOTK_PAD_LAYOUT).
+// The remapping rows of the Controls tab (binds_page.h): edits a copy of the input tables (input_map.h), writes the TB_BIND_* lines that
+// give the copy, and input_win.c applies them at its next poll; tacticbunnies.ini follows a moment later (opt_save_soon). The
+// gamepad cells show and change the table of the button layout in use (TB_PAD_LAYOUT).
 #include <stdio.h>
 #include <string.h>
 
@@ -62,7 +62,7 @@ static void utf8(uint32_t c, char *out, size_t n) {
 }
 
 // A key as the player sees it: its catalog name, the numpad format, the character on a punctuation key in the keyboard
-// layout in use, else its totk.ini name in capitals (letters, digits, F keys).
+// layout in use, else its tacticbunnies.ini name in capitals (letters, digits, F keys).
 static const char *key_label(int k, char *buf, size_t n) {
     if (k == KEY_NONE) return "";
     if (k >= KEY_SPACE && k <= KEY_PAGEDOWN) return menu_text((UiTextId)(UI_KEY_SPACE + (k - KEY_SPACE)));
@@ -106,36 +106,14 @@ static int shown_layout(void) {
     int l = input_pad_layout();
     if (l >= 0) return l;
     int forced = input_forced_layout();
-    return forced >= 0 ? forced : input_pad_layout_pick(cfg_value("AC_PAD_LAYOUT"), 0, PAD_KIND_NONE);
-}
-
-// ui_text.h: an action's inputs with the labels of these rows, for the game texts the port fills in (quest.c).
-extern "C" size_t ui_bind_label(int action, char *out, size_t n) {
-    if (!n) return 0;
-    out[0] = 0;
-    if (action < 0 || action >= ACTION_COUNT) return 0;
-    InputMap m;
-    input_map_snapshot(&m);
-    uint8_t keys[2], pad;
-    int nk = input_map_keys_of(&m, action, keys, 2);
-    size_t len = 0;
-    for (int i = 0; i < nk && len < n - 1; i++) {
-        char buf[32];
-        int w = snprintf(out + len, n - len, "%s%s", i ? " / " : "", key_label(keys[i], buf, sizeof buf));
-        len += w > 0 ? (size_t)w : 0;
-    }
-    if (!nk && input_map_pads_of(&m, action, shown_layout(), &pad, 1)) {
-        int w = snprintf(out, n, "%s", pad_label(pad));
-        len = w > 0 ? (size_t)w : 0;
-    }
-    return len < n ? len : n - 1;
+    return forced >= 0 ? forced : input_pad_layout_pick(cfg_value("TB_PAD_LAYOUT"), 0, PAD_KIND_NONE);
 }
 
 // Writes the bind_ line of every action whose line for m differs from the one set; a line at the defaults goes away.
 static void write_lines(const InputMap *m) {
     for (int a = 0; a < ACTION_COUNT; a++) {
         char var[40], line[256];
-        snprintf(var, sizeof var, "AC_BIND_%s", input_action_name(a));
+        snprintf(var, sizeof var, "TB_BIND_%s", input_action_name(a));
         input_map_line(m, a, line, sizeof line);
         const char *now = cfg_get(var);
         if (!strcmp(line, now ? now : "")) continue;

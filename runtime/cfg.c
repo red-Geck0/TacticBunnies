@@ -1,7 +1,8 @@
-// tacticbunnies.ini: file-backed defaults for the AC_* environment variables (docs/controls.md, tacticbunnies.ini.example).
+// tacticbunnies.ini: file-backed defaults for the TB_* environment variables (docs/controls.md, tacticbunnies.ini.example).
 // Format: "key = value" lines, '#' or ';' at the start of a line begins a comment, [sections] only group. A key is a
-// variable name without "AC_" (an optional AC_ prefix is accepted), case-insensitive. A value is the rest of the
-// line, trimmed, optionally in double quotes; an empty value counts as unset. The environment wins over the file.
+// variable name without "TB_" (an optional TB_ prefix, or the AC_ of older files, is accepted), case-insensitive. A
+// value is the rest of the line, trimmed, optionally in double quotes; an empty value counts as unset. The environment
+// wins over the file.
 //
 // Live settings: cfg_set changes a value in memory (readers see the new pointer; the old string is kept, so a pointer
 // cfg_get handed out stays valid) and cfg_save writes only the changed keys back, keeping the rest of the file.
@@ -15,7 +16,7 @@
 #include "host.h"
 #include "platform/platform.h"
 
-#define PREFIX "AC_"
+#define PREFIX "TB_"
 #define PREFIX_LEN 3
 #define CFG_MAX_KEYS 512
 
@@ -39,7 +40,7 @@ static const char *const known[] = {
     "BAR_ELIDE", "BAR_NARROW",
     "BIND_ZL", "BIND_ZR", "BLOCK_VIEWS_3D", "CLEAR_LOAD", "CLOTH_REALTIME", "COLOR_BRIGHTNESS", "COLOR_CONTRAST", "COLOR_GAMMA",
     "COLOR_PRESET", "COLOR_SATURATION", "CONTACT_DEBUG", "CONTACT_SHADOWS", "CORE_DIAG", "CPU_BOOST", "CPU_BOOST_SPIN_US", "CRIT", "CRIT_OUT",
-    "DECK_AA_MIGRATED", "DECK_RES_MIGRATED", "DESC_TEMPLATE", "DEVICE_PROFILE", "DISPATCH_CACHE", "DLAA", "DLAA_JITTER", "DLAA_MV", "DLAA_MVDEBUG", "DLAA_OBJMV", "DLAA_TIMES", "DLC", "DLC_PROBE_DIR", "DLSS", "DRAW_DISTANCE", "DRAW_DISTANCE_PATCH", "DUMP", "DUMP_AUTO", "DUMP_BUF", "DUMP_DIR", "DUMP_DRAWS",
+    "DECK_AA_MIGRATED", "DECK_RES_MIGRATED", "DESC_TEMPLATE", "DEVICE_PROFILE", "DISPATCH_CACHE", "DLAA", "DLAA_JITTER", "DLAA_MV", "DLAA_MVDEBUG", "DLAA_OBJMV", "DLAA_TIMES", "DLSS", "DRAW_DISTANCE", "DRAW_DISTANCE_PATCH", "DUMP", "DUMP_AUTO", "DUMP_BUF", "DUMP_DIR", "DUMP_DRAWS",
     "DUMP_KEY", "DUMP_LOG", "DUMP_N", "DUMP_SKIP_RUNS", "DUMP_TEX", "DUMP_UBO", "DYN_DELTA", "EXEFS", "FEEDBACK", "FIX_C0", "FIX_ZERO", "FLIGHT", "FLIGHT_AT", "FLIGHT_DIR", "FLIGHT_FRAMES",
     "FLIGHT_SPIKE_MS", "FLIGHT_THUMBS", "FLUSH_STAMP", "FOV", "FOV_PATCH", "FPS", "FPS_UNLOCK", "FRAME_GENERATION", "FRAME_GENERATION_METHOD", "FREEZE_IDLE", "FREE_CORES",
     "FSR4_ANY_VERSION", "FSR4_LIB", "FSR4_MODEL", "FULLSCREEN", "FXAA", "GPL", "GPL_DRAW_BUILD", "GPU", "GPU_INDEX", "GPU_NAME", "GPU_PASSES", "HDR", "HDR_GAME_NITS",
@@ -51,16 +52,15 @@ static const char *const known[] = {
     "PROFILE_MAIN", "PROFILE_RENDER", "PROMPTS", "PUSH_SKIP", "PUSH_STAGE", "RC_APPLY", "RC_DEBUG", "RC_DEBUG_CASCADE", "RC_LIGHT", "RC_TEMPORAL", "RDOC", "RDOC_DIR", "RDOC_DLL", "REALTIME", "REC_END", "REEXEC",
     "RENDER_SCALE", "REPLAY_ASYNC",
     "REPLAY_CHECK", "RES", "RES1062", "RESOLVE_CHECK", "RESTART_WAIT", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
-    "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RT", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SAVE_PAGES", "SHADER_CACHE",
+    "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RT", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SHADER_CACHE",
     "SHADER_MEMO", "SHADOW", "SHADOW_RANGE", "SHADOW_RES", "SHADOW_SCALE", "SHADOW_SNAP", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR",
-    "SHOTS_FULL", "SKIP_FS", "SKIP_VS", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPIN_SLEEP_US", "SPLIT_DRAWS", "SPLIT_US", "STICK_DEADZONE", "STICK_SENS",
+    "SHOTS_FULL", "SKIP_FS", "SKIP_VS", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPIN_SLEEP_US", "SPLIT_DRAWS", "SPLIT_US", "STICK_DEADZONE",
     "SWKBD_ANSWER",
     "SWKBD_TEST", "TARGET_COMPRESSION", "TEST_AUDIO_STALL", "TEST_FREEZE", "TEST_HITCH", "TEST_PAD", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_CACHE_MB", "TEX_MEMO", "TEX_MIP_SKIP", "TEX_PREFETCH", "TEX_VRAM_PRESSURE", "TIMER_1MS", "TRACE", "TRIGGER_THRESHOLD", "UBO_DEDUPE", "UBO_SNAPSHOT", "UPSCALER", "UPSCALER_PREWARM", "UPSCALING", "UPSCALING_FAIL",
     "UPSCALING_QUALITY", "VERIFY_MIB", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
     "VK_PRESENT", "VK_RECORDER", "VK_SSBO_ALIGN", "VK_SUBGROUP", "VK_SUBGROUP_PIN", "VK_VALIDATION", "VOLUME", "VRAM_HEADROOM", "VRAM_LIMIT_MIB", "VS_OUTS",
     "WALK_KEY", "WALK_SCALE", "WATCH_USED", "WB_EXACT", "WB_FENCE_LIMIT", "WIDE_PATCH", "WINDOW_SIZE", "XESS", "XESS_JITTER_SCALE", "XESS_MV_SCALE",
     "XLATE", "XLATE_ID", "XLATE_PROCS",
-    "ZSTD_CHECK", "ZSTD_NATIVE",
 };
 
 // The tacticbunnies.ini section a key cfg_set may write goes to when the file lacks it (tacticbunnies.ini.example's sections).
@@ -86,15 +86,13 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"CONTACT_SHADOWS", "display"}, {"AO", "display"}, {"RT", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"}, {"MODS_ORDER", "mods"}, {"MODS_DISABLED", "mods"}, {"MODS_REBUILD", "mods"},
-    {"DLC", "mods"},
-    {"SAVE_PAGES", "saves"},
     {"MENU_LANG", "language"}, {"LANG", "language"}, {"LANG_DIR", "language"}, {"OPERATION_MODE", "language"},
     {"VOLUME", "audio"}, {"AUDIO_OUTPUT", "audio"}, {"AUDIO_MIX_PRESET", "audio"}, {"AUDIO_FRONT_LEFT", "audio"},
     {"AUDIO_FRONT_RIGHT", "audio"}, {"AUDIO_CENTER", "audio"}, {"AUDIO_SURROUND_LEFT", "audio"},
     {"AUDIO_SURROUND_RIGHT", "audio"}, {"AUDIO_SUBWOOFER", "audio"}, {"AUDIO_BASS", "audio"},
     {"MOTION", "input"}, {"RUMBLE_STRENGTH", "input"}, {"RUMBLE_CURVE", "input"}, {"RUMBLE_TRIGGERS", "input"},
     {"PAD_LAYOUT", "input"}, {"PROMPTS", "input"}, {"STICK_DEADZONE", "input"}, {"LSTICK_DEADZONE", "input"}, {"RSTICK_DEADZONE", "input"},
-    {"TRIGGER_THRESHOLD", "input"}, {"STICK_SENS", "input"},
+    {"TRIGGER_THRESHOLD", "input"},
     {"MOUSE_SENS", "input"}, {"WALK_KEY", "input"}, {"WALK_SCALE", "input"}, {"INPUT_RECORD", "input"},
     {"BIND_A", "input"}, {"BIND_B", "input"}, {"BIND_X", "input"}, {"BIND_Y", "input"}, {"BIND_LCLICK", "input"},
     {"BIND_RCLICK", "input"}, {"BIND_L", "input"}, {"BIND_R", "input"}, {"BIND_ZL", "input"}, {"BIND_ZR", "input"},
@@ -163,12 +161,10 @@ static const CfgMeta metas[] = {
     {"RT", "off", "off|shadows|full", RESTART},
     // Game
     {"FPS", "60", "30|60", LIVE},
-    // frame_rate.c: experimental frame rates above 60 in gameplay, on the 60 fps patch (AC_FPS=60); off by default
+    // frame_rate.c: experimental frame rates above 60 in gameplay, on the 60 fps patch (TB_FPS=60); off by default
     {"FPS_UNLOCK", "off", "off|90|120|144|165|240|uncapped", LIVE},
     {"REALTIME", "1", "0|1", RESTART}, {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
-    {"DLC", "0", "0|1", RESTART},   // dlc.c: the DLC folders read and built into the archives at start
-    {"SAVE_PAGES", "1", "1..99", LIVE},   // save_pages.c: pages of save slots; 1 keeps the game's slots as they are
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
     {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
@@ -189,7 +185,7 @@ static const CfgMeta metas[] = {
     {"MOTION", "1", "0|1", LIVE}, {"RUMBLE_STRENGTH", "130", "0..300", LIVE}, {"RUMBLE_CURVE", "0.6", "0.2..1.5", LIVE},
     {"RUMBLE_TRIGGERS", "0", "0|1", LIVE}, {"PAD_LAYOUT", "auto", "auto|nintendo|xbox|playstation", LIVE},
     {"PROMPTS", "auto", "auto|nintendo|xbox|playstation", RESTART},
-    {"STICK_DEADZONE", "8", "0..50", LIVE}, {"STICK_SENS", "1", "0.1..3", RESTART},
+    {"STICK_DEADZONE", "8", "0..50", LIVE},
     {"LSTICK_DEADZONE", "", "0..50", LIVE}, {"RSTICK_DEADZONE", "", "0..50", LIVE},
     {"TRIGGER_THRESHOLD", "5", "0..95", LIVE},
     {"MOUSE_SENS", "1", "0..10", LIVE},
@@ -210,7 +206,7 @@ static const CfgMeta metas[] = {
     {"HOSTFN_DIRECT", "1", "0|1", RESTART},
     // textures and memory
     {"ASTC", "auto", "auto|gpu|native|cpu", RESTART}, {"MEMORY", "auto", "auto|import|mirror|verify", RESTART},
-    {"TEX_ALIAS", "1", "0|1", RESTART}, {"TEX_CACHE_MB", "", "", RESTART}, {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART}, {"ASTC_BC", "auto", "auto|bc1|1|0", RESTART}, {"TEX_MIP_SKIP", "0", "0|1024|2048", RESTART}, {"TEX_PREFETCH", "1", "0|1", RESTART}, {"ZSTD_NATIVE", "1", "0|1", RESTART}, {"ZSTD_CHECK", "0", "0|1", RESTART},
+    {"TEX_ALIAS", "1", "0|1", RESTART}, {"TEX_CACHE_MB", "", "", RESTART}, {"TEX_VRAM_PRESSURE", "90", "0..100", RESTART}, {"ASTC_BC", "auto", "auto|bc1|1|0", RESTART}, {"TEX_MIP_SKIP", "0", "0|1024|2048", RESTART}, {"TEX_PREFETCH", "1", "0|1", RESTART},
     // render fixes
     {"LOD_GUARD", "1", "0|1", RESTART}, {"FIX_C0", "1", "0|1", RESTART}, {"FIX_ZERO", "1", "0|1", RESTART},
     {"BIND_SKIP", "1", "0|1", RESTART}, {"SHADER_MEMO", "1", "0|1", RESTART}, {"PIPE_MEMO", "1", "0|1", RESTART}, {"TEX_MEMO", "1", "0|1", RESTART},
@@ -247,7 +243,7 @@ static char *trim(char *s) {
 // The upper-case key without the prefix, in place.
 static char *norm_key(char *key) {
     for (char *p = key; *p; p++) *p = (char)toupper((unsigned char)*p);
-    return strncmp(key, PREFIX, PREFIX_LEN) ? key : key + PREFIX_LEN;
+    return strncmp(key, PREFIX, PREFIX_LEN) && strncmp(key, "AC_", 3) ? key : key + PREFIX_LEN;
 }
 
 static void add(char *key, char *value, int line) {
@@ -418,7 +414,7 @@ int cfg_load(const char *path) {
 }
 
 // ---- device profiles: defaults for a known machine, below the environment and tacticbunnies.ini and above the table, so any
-// key the player sets wins and resetting a key in the menu returns to the profile's value. AC_DEVICE_PROFILE = auto
+// key the player sets wins and resetting a key in the menu returns to the profile's value. TB_DEVICE_PROFILE = auto
 // (default: the Steam Deck when the firmware says so), desktop (none) or deck.
 //
 // The Steam Deck (LCD Jupiter, OLED Galileo; 1280x800, 16:10, 4 Zen 2 cores, RDNA 2 with 8 CUs sharing 16 GB): the game
@@ -426,7 +422,7 @@ int cfg_load(const char *path) {
 // 40 rows above and below (gfx_present.c gfx_fit_rect). 1280x800 itself is no size the 1.0.1 res set takes
 // (resolution.c res_size: it lost the device and crashed in handheld), so asking for it made the game fall back to
 // 1920x1080 and spend GPU time on pixels the screen then scaled away. A player's output_res (the menu, tacticbunnies.ini,
-// AC_OUTPUT_RES) wins as for every key here, so a Deck docked to a 1080p display can pick 1920x1080;
+// TB_OUTPUT_RES) wins as for every key here, so a Deck docked to a 1080p display can pick 1920x1080;
 // fullscreen and vsync, as gamescope composes Game Mode; VRAM pack: ASTC recompressed to BC1 / BC3 by the alpha scan (a quarter to an eighth of RGBA8),
 // ASTC textures of 1024 texels or more without their level 0 (three quarters less each), 512 MiB texture cache, pressure
 // drops at 70%,
@@ -944,7 +940,7 @@ int res_output_grid(const char *o, unsigned *w, unsigned *h) {
 // resolution row showed and stored that. Once, on a Deck, tacticbunnies.ini's own output_res is removed when it makes the
 // game render 1920x1080 (1920x1080 itself, or a size off the res set's grid, as a hand-written 1280x800, which falls back
 // to it), so the profile's 1280x720 applies; other sizes (1600x900, 1440p, 2160p) are the player's and stay. The
-// environment's AC_OUTPUT_RES is a choice for one launch: it wins over the file as before and is not looked at. The
+// environment's TB_OUTPUT_RES is a choice for one launch: it wins over the file as before and is not looked at. The
 // marker deck_res_migrated = 1 goes into the file whether or not a line moved, so a fresh install is left alone later
 // too and a Deck docked to a 1080p display that picks 1920x1080 again keeps it. Off the Deck (deck = 0) nothing is read
 // or written. Returns 0 when nothing ran (not a Deck, or already done), 1 when only the marker was set, 2 when
@@ -1009,7 +1005,7 @@ static int migrate_once(const char *key, const char *done, const char *keep, con
 // ---- out of focus: one move to running on. Up to 1.21.0 assume_focus = 0 paused nothing; now it stops the
 // game at each Alt+Tab, which nobody who stored a 0 then has seen. So a stored value other than 1 is removed once and
 // the default, 1, applies. The marker assume_focus_migrated = 1 goes into the file whether or not a line moved, so a 0
-// picked afterwards stays. The environment's AC_ASSUME_FOCUS is a choice for one launch and is not looked at. Returns
+// picked afterwards stays. The environment's TB_ASSUME_FOCUS is a choice for one launch and is not looked at. Returns
 // as migrate_once; the caller saves.
 int cfg_migrate_focus(void) {
     const char *was;
@@ -1021,7 +1017,7 @@ int cfg_migrate_focus(void) {
     return r;
 }
 
-// The environment's anti_aliasing of 1.10.1 (AC_ANTI_ALIASING=dlaa, xess or fsr3: scripts, docs/building.md's checks),
+// The environment's anti_aliasing of 1.10.1 (TB_ANTI_ALIASING=dlaa, xess or fsr3: scripts, docs/building.md's checks),
 // which migrate_upscaling cannot rewrite: read as that upscaler in its native mode while upscaling is set nowhere, for
 // the run, not saved. NULL: none. The upscaler's name, "dlss", "xess" or "fsr3" (dlss and xess on Windows only).
 static const char *legacy_upscaler(void) {
@@ -1089,7 +1085,7 @@ void cfg_init(void) {
         rt_log("cfg: " PREFIX "ANTI_ALIASING=%s is read as " PREFIX "UPSCALING=%s with " PREFIX
                "UPSCALING_QUALITY=native for this run", getenv(PREFIX "ANTI_ALIASING"), legacy_upscaler());
     if (profile_of())
-        rt_log("cfg: device profile Steam Deck: defaults for the keys tacticbunnies.ini does not set (AC_DEVICE_PROFILE=desktop "
+        rt_log("cfg: device profile Steam Deck: defaults for the keys tacticbunnies.ini does not set (TB_DEVICE_PROFILE=desktop "
                "turns it off)");
     // Saved at once, but no file is made only for the marker: without tacticbunnies.ini it stays pending in memory and goes
     // in with the first save that makes the file (a menu change, F11), the only way a stored output_res can appear.

@@ -1,4 +1,4 @@
-// The audio output service ("audout:u"): the legacy nn::audio output path Astral Chain plays all of its sound through.
+// The audio output service ("audout:u"): the legacy nn::audio output path.
 //
 // nn::audio keeps a small set of AudioOut sessions, each fed with AudioOutBuffers of signed 16-bit little-endian
 // interleaved PCM at 48 kHz. The game appends a buffer, waits on the buffer event the SDK registered from
@@ -7,7 +7,7 @@
 // and the output thread (audio_out.h: WASAPI on Windows, SDL3 elsewhere) drains that ring without taking a guest lock. A
 // buffer counts as played once its samples have left the ring, which is what paces the game's audio thread.
 //
-// 5.1 (AC_AUDIO_OUTPUT=5.1, or auto on an output that takes it: audio_out.h). The game's sound engine is Wwise 2019.1; its Switch sink (main+0x83a110) opens the output
+// 5.1 (TB_AUDIO_OUTPUT=5.1, or auto on an output that takes it: audio_out.h). The game's sound engine is Wwise 2019.1; its Switch sink (main+0x83a110) opens the output
 // for stereo, then reads nn::audio::GetAudioOutChannelCount, which returns the count this service answered in
 // OpenAudioOut, and sets its master mix to it (a table of channel masks for 1 to 8 channels; 6 gives 0x60f, FL FR FC
 // LFE SL SR). So the service answers 6 and the game mixes 5.1 itself: the sound effects, voices and reverbs (the
@@ -18,7 +18,7 @@
 // stereo the fronts carry 0.069-0.082; in 5.1 the fronts 0.049-0.059, the centre 0.054-0.079 (the mono 2D sounds, the
 // voices and interface beeps, go there at full level instead of -3 dB per side), the surrounds 0.005-0.026, the LFE 0.
 // The voices came out about 3.4 dB louder than in stereo and a phone beep too loud on headphones, hence the centre
-// default of -2 dB (AC_AUDIO_CENTER). The player sets a gain per speaker, sends the bass to the subwoofer and tests the
+// default of -2 dB (TB_AUDIO_CENTER). The player sets a gain per speaker, sends the bass to the subwoofer and tests the
 // speakers from the menu (mix_frame). 8 channels (7.1) also ran without a fault in one test and are left out for now.
 // A device without a 5.1 path gets the mix folded down here (ITU-R BS.775: centre and surround at -3 dB, the fronts
 // at unity, the LFE dropped), so the setting never silences anything.
@@ -76,7 +76,7 @@ static struct {
     _Atomic uint64_t dry_frames, dry_gaps;
     _Atomic int fed;
     uint64_t dry_logged, dry_gaps_logged, dry_log_ns;   // what the last log line reported, and when (out_dry_report)
-    double level_sum[AUDOUT_MAX_CHANNELS], level_peak;   // per channel, the game's mix after the volume (AC_TRACE=audio)
+    double level_sum[AUDOUT_MAX_CHANNELS], level_peak;   // per channel, the game's mix after the volume (TB_TRACE=audio)
     uint64_t level_count;                                // frames in level_sum
 } out = {.push = PLAT_MUTEX_INIT, .played = 1, .queued = 1, .channels = AUDOUT_CHANNELS};
 
@@ -111,7 +111,7 @@ static void session_unref(AudoutOut *o) {
     free(o);
 }
 
-// AC_VOLUME: the player's volume in percent (0..100) on top of the game's own. Re-read when the configuration changes,
+// TB_VOLUME: the player's volume in percent (0..100) on top of the game's own. Re-read when the configuration changes,
 // so the menu's slider applies while the game runs. Guest threads only.
 static float host_volume(void) {
     static float v = 1.0f;
@@ -119,7 +119,7 @@ static float host_volume(void) {
     unsigned ver = cfg_version();
     if (ver == seen) return v;
     seen = ver;
-    double pct = cfg_double("AC_VOLUME");
+    double pct = cfg_double("TB_VOLUME");
     v = (float)((pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100);
     return v;
 }
@@ -179,8 +179,8 @@ static const int mix_test_51[] = {0, 2, 1, 5, 4, 3}, mix_test_20[] = {0, 1};
 static struct {
     unsigned seen;                              // cfg_version the gains were read at
     float gain[AUDOUT_MAX_CHANNELS];            // linear, per speaker
-    float volume;                               // AC_VOLUME, for the test noise (the game's sound has it already)
-    int bass;                                   // AC_AUDIO_BASS
+    float volume;                               // TB_VOLUME, for the test noise (the game's sound has it already)
+    int bass;                                   // TB_AUDIO_BASS
     MixBiquad bass_lp, test_lp;                 // 120 Hz low-pass (Butterworth, Q 0.707) of the bass and the LFE test
     _Atomic int test_req;                       // the menu: 1 start, -1 stop, 0 nothing new
     _Atomic int test_ch;                        // the speaker the test plays on now, -1 none (read by the menu)
@@ -202,14 +202,14 @@ static void mix_update(void) {
     unsigned ver = cfg_version();
     if (ver == mix.seen) return;
     mix.seen = ver;
-    mix.gain[0] = db_gain("AC_AUDIO_FRONT_LEFT");
-    mix.gain[1] = db_gain("AC_AUDIO_FRONT_RIGHT");
-    mix.gain[2] = db_gain("AC_AUDIO_CENTER");
-    mix.gain[3] = db_gain("AC_AUDIO_SUBWOOFER");
-    mix.gain[4] = db_gain("AC_AUDIO_SURROUND_LEFT");
-    mix.gain[5] = db_gain("AC_AUDIO_SURROUND_RIGHT");
-    mix.bass = cfg_bool("AC_AUDIO_BASS");
-    double pct = cfg_double("AC_VOLUME");
+    mix.gain[0] = db_gain("TB_AUDIO_FRONT_LEFT");
+    mix.gain[1] = db_gain("TB_AUDIO_FRONT_RIGHT");
+    mix.gain[2] = db_gain("TB_AUDIO_CENTER");
+    mix.gain[3] = db_gain("TB_AUDIO_SUBWOOFER");
+    mix.gain[4] = db_gain("TB_AUDIO_SURROUND_LEFT");
+    mix.gain[5] = db_gain("TB_AUDIO_SURROUND_RIGHT");
+    mix.bass = cfg_bool("TB_AUDIO_BASS");
+    double pct = cfg_double("TB_VOLUME");
     mix.volume = (float)((pct < 0 ? 0 : pct > 100 ? 100 : pct) / 100);
 }
 
@@ -297,7 +297,7 @@ static void mix_frame(const float *x, int nmix, float *d, int channels, float *p
 // dry clock on (audio_mixer.c audio_device_dry_ns), by which a cutscene's picture waits for its sound (frame_rate.c
 // cutscene_lost); every request moves the device clock on. Only the first AUDOUT_DRY_MAX frames of one dry stretch move
 // the dry clock: a longer one is not a late sound thread but a game that stopped feeding the output, and no picture has
-// to wait for that. AC_TEST_FREEZE (frame_rate.c frame_test_frozen): while a test freeze lasts the device gets silence,
+// to wait for that. TB_TEST_FREEZE (frame_rate.c frame_test_frozen): while a test freeze lasts the device gets silence,
 // the ring is left alone and neither clock moves, as if the process stood still. A paused game (kernel.c kern_paused)
 // is the same, except that the speaker test still plays (the menu is what paused the game) and that both ends are
 // ramped against clicks: the first request of the pause plays the next PAUSE_RAMP frames fading out without taking
@@ -358,20 +358,20 @@ static void out_fill(float *dst, int frames, int mixed, int channels) {
     notify_released();
 }
 
-// Opens the output once and chooses what the game mixes: 6 channels with AC_AUDIO_OUTPUT=5.1, 2 with stereo, and under
+// Opens the output once and chooses what the game mixes: 6 channels with TB_AUDIO_OUTPUT=5.1, 2 with stereo, and under
 // auto (the default) what the output's first device takes (audio_out.h audio_out_auto_channels). Without an output
-// (AC_AUDIO=none, or one that cannot start) the service still answers and every buffer is reported played at once, so
+// (TB_AUDIO=none, or one that cannot start) the service still answers and every buffer is reported played at once, so
 // the game's audio thread keeps recycling instead of stalling (the same choice audio_mixer.c makes). Runs on a guest
 // thread: opening a device takes tens of ms, so the virtual core is given back meanwhile.
 static void out_open(void) {
     if (out.opened) return;
     out.opened = 1;
-    const char *set = cfg_value("AC_AUDIO_OUTPUT");
+    const char *set = cfg_value("TB_AUDIO_OUTPUT");
     int want = !strcmp(set, "5.1") ? 6 : !strcmp(set, "stereo") ? AUDOUT_CHANNELS : AUDIO_OUT_AUTO;
     out.channels = want ? want : AUDOUT_CHANNELS;
-    const char *mode = cfg_get("AC_AUDIO");
-    if ((mode && !strcmp(mode, "none")) || cfg_get("AC_AUDIO_OFF")) {
-        rt_log("audout: AC_AUDIO=none: buffers are recycled without a device");
+    const char *mode = cfg_get("TB_AUDIO");
+    if ((mode && !strcmp(mode, "none")) || cfg_get("TB_AUDIO_OFF")) {
+        rt_log("audout: TB_AUDIO=none: buffers are recycled without a device");
         return;
     }
     int away = kern_core_away();
@@ -505,7 +505,7 @@ static void out_dry_report(void) {
     out.dry_logged = dry, out.dry_gaps_logged = gaps, out.dry_log_ns = now;
 }
 
-// AC_TEST_AUDIO_STALL=<ms>[:<every ms>] (testing): the game's sound thread sleeps <ms> before an append, once per
+// TB_TEST_AUDIO_STALL=<ms>[:<every ms>] (testing): the game's sound thread sleeps <ms> before an append, once per
 // <every ms> (5000 without it), so the output runs dry as it does when that thread gets no processor time.
 static void test_audio_stall(void) {
     static int parsed;
@@ -513,7 +513,7 @@ static void test_audio_stall(void) {
     static uint64_t last_ns;
     if (!parsed) {
         parsed = 1;
-        const char *e = cfg_get("AC_TEST_AUDIO_STALL");
+        const char *e = cfg_get("TB_TEST_AUDIO_STALL");
         if (e && sscanf(e, "%u:%u", &ms, &every) >= 1 && ms)
             rt_log("audout: test stall of the sound thread, %u ms every %u ms", ms, every);
     }

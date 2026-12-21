@@ -16,9 +16,9 @@
 // input (input_block). text_entry_run is the only front-end seam: an overlay (ImGui) can replace it.
 //
 // Environment:
-//   AC_SWKBD_ANSWER=<text>|<cancel>|<initial>   answer without a window (probes, scripted runs); <initial> keeps the
+//   TB_SWKBD_ANSWER=<text>|<cancel>|<initial>   answer without a window (probes, scripted runs); <initial> keeps the
 //                                                 starting text (the game's, else the default name)
-//   AC_SWKBD_TEST=ok|cancel                     open the window, then press OK / Cancel on the first timer tick
+//   TB_SWKBD_TEST=ok|cancel                     open the window, then press OK / Cancel on the first timer tick
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,9 +32,9 @@
 #include "platform/platform.h"
 
 // KeyboardConfig then the work buffer {pointer, size}: offsets read from the SDK setters (MNG) and checked against
-// the SDK by --probe-services. SDK 20.5 (1.4.3) put a text-check callback at +0x4c8 and grew KeyboardConfig from
-// 0x4d0 to 0x518 bytes (SetInitialText, SetUserWordList read the work buffer there); the fields below +0x3d8 stay.
-#define ARG_WORK (RT_V143 ? 0x518 : 0x4d0)
+// the SDK by --probe-services. SDK 20.5 put a text-check callback at +0x4c8 and grew KeyboardConfig from 0x4d0 to
+// 0x518 bytes (SetInitialText, SetUserWordList read the work buffer there); this game's older SDK has 0x4d0.
+#define ARG_WORK 0x4d0
 #define ARG_WORK_SIZE (ARG_WORK + 8)
 enum {
     KB_TYPE = 0x00, KB_OK_TEXT = 0x04, KB_DISABLED = 0x1c, KB_HEADER = 0x24, KB_SUB = 0xa6, KB_GUIDE = 0x1a8,
@@ -166,7 +166,7 @@ static void ov_show_keyboard(Cpu *c) {
     uint16_t u[KB_LIMIT * 2 + 1];
     size_t n = 0;
     int confirmed;
-    const char *forced = cfg_get("AC_SWKBD_ANSWER");
+    const char *forced = cfg_get("TB_SWKBD_ANSWER");
     int away = kern_core_away();
     plat_mutex_lock(&one);
     request_from(arg, &req);
@@ -199,7 +199,7 @@ static void ov_show_keyboard(Cpu *c) {
     if (req.password) snprintf(shown, sizeof shown, "(password, %zu units, not logged)", n);
     rt_log("swkbd: from %s: \"%s\" (%d-%d units, disabled keys %#x, %s out, %s start)%s -> %s%s%s",
            ldr_describe(c->x[30] - 4, lr, sizeof lr), prompt, req.min_len, req.max_len, req.disabled,
-           utf8 ? "UTF-8" : "UTF-16", req.game_initial ? "game" : "default", forced && *forced ? " [AC_SWKBD_ANSWER]" : "",
+           utf8 ? "UTF-8" : "UTF-16", req.game_initial ? "game" : "default", forced && *forced ? " [TB_SWKBD_ANSWER]" : "",
            confirmed ? "\"" : "cancelled", confirmed ? shown : "", confirmed ? "\"" : "");
     plat_mutex_unlock(&one);
     kern_core_back(&away);

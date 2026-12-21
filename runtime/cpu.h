@@ -103,7 +103,7 @@ void rt_fps_voiced_state_w8(Cpu *c);  // voiced talk command: w8 = its state, or
 void rt_fps_msg_state_w8(Cpu *c);  // second talk command: w8 = its state, or 2 (returns 0) on a skipped frame at 60
 void rt_fps_talk_wait_s1(Cpu *c);   // talk command countdowns: s1 = the step, or the whole ticks in a cutscene at 60
 void rt_fps_talk_state_w8(Cpu *c); // talk line state machine: w8 = its state, or 4 (idle) without a tick at 60
-void rt_cut_state(Cpu *c);         // diagnostics: the scene clock after its commit (AC_TRACE=perf)
+void rt_cut_state(Cpu *c);         // diagnostics: the scene clock after its commit (TB_TRACE=perf)
 void rt_cut_drift_s0(Cpu *c);      // cutscene voice sync: records s0 = track position - picture (seconds)
 void rt_movie_opened(Cpu *c);       // Bink player open: x0 = BinkOpen's handle (full-screen by its size)
 void rt_movie_close(Cpu *c);        // Bink player: x0 = the handle BinkClose takes
@@ -112,7 +112,7 @@ uint64_t rt_movie_late_w9(Cpu *c);  // BinkWait: w9 = how late the next frame is
 void rt_movie_skip_w0(Cpu *c);      // Bink player: w0 = 1 to skip a frame of a movie that is late on its clock
 void rt_fixed_step(Cpu *c);         // frame timer at 30 fps: a cutscene's fixed step (str s8,[x19,#0xd0])
 void rt_free_step(Cpu *c);          // frame timer at 30 fps: a frame without the cutscene flag ends a cutscene run
-void rt_fov_s0(Cpu *c);             // field of view: s0 (the scene's vertical angle) *= AC_FOV factor (resolution.c)
+void rt_fov_s0(Cpu *c);             // field of view: s0 (the scene's vertical angle) *= TB_FOV factor (resolution.c)
 void rt_fov_lens24_s0(Cpu *c);      // the same for a lens's projection (lens x24 / x8), then a taller frame's angle
 void rt_fov_lens8_s0(Cpu *c);
 void rt_drawdist_w9(Cpu *c);        // draw distance: w9 (a default level-of-detail rate, float bits) /= the factor
@@ -128,12 +128,7 @@ void rt_hud_off23_x8(Cpu *c);       // no HUD: x8 = 0 for an instance (x23 / x22
 void rt_hud_off22_x8(Cpu *c);       // which its draw then leaves out (resolution.c)
 void rt_photo_arm(Cpu *c);          // photo mode: the game records a photo's passes next; the output is captured (photo.c)
 void rt_photo_end(Cpu *c);          // photo mode: the photo's passes are recorded; the album texture gets the capture
-void rt_quest_if(Cpu *c);           // quest script: w20 = the answer of a condition the host evaluates (quest.c)
-void rt_quest_menu_index_w0(Cpu *c);   // training menu (quest.c): w0 = the row of value w0 (row 28 or an added row)
-void rt_quest_menu_count_w0(Cpu *c);   // w0 += the added rows when the main list is counted (w19 = 0)
-void rt_quest_menu_quest_w19(Cpu *c), rt_quest_menu_quest_w20(Cpu *c);   // the quest of the chosen value (w8 + 1)
-void rt_quest_window(Cpu *c);   // tutorial window lookup (quest.c): a window of the port is found (w21 = -1, w11 = 1)
-void rt_quest_text(Cpu *c);     // text lookup (quest.c): a text of the port with its {ACTION} fields filled
+
 // game resolution (resolution.c, set res): the output width or height from the patch page into a register, the
 // ladder's cmp w0 against the width (returns packed NZCV), and the render-target budget for that size into w8
 void rt_res_w8(Cpu *c), rt_res_h8(Cpu *c), rt_res_w9(Cpu *c), rt_res_h9(Cpu *c), rt_res_h22(Cpu *c);

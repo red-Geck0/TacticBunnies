@@ -261,7 +261,7 @@ NVN_API(nvnMemoryPoolBuilderSetStorage) {
 NVN_API(nvnMemoryPoolBuilderSetFlags) { ((pool_builder_t *)arg_p(c, 0))->flags = (uint32_t)arg_x(c, 1); }
 // NVNboolean nvnMemoryPoolInitialize(NVNmemoryPool *p, const NVNmemoryPoolBuilder *b)
 // Pool setup imports, mirrors and maps memory in the back end (the driver, VirtualAlloc): up to 20 ms on the game's
-// loader threads, which held a virtual core through it while job workers waited (AC_CORE_DIAG). The thread gives
+// loader threads, which held a virtual core through it while job workers waited (TB_CORE_DIAG). The thread gives
 // the core up, as for any blocking host call.
 NVN_API(nvnMemoryPoolInitialize) {
     NVN_BLOCKING();
@@ -306,7 +306,7 @@ NVN_API(nvnMemoryPoolFinalize) {
 }
 static uint64_t flush_stat[2][3][2];   // nvn_flush_stats
 
-// AC_TRACE=perf only. A thread adds its counts to the shared ones FLUSH_BATCH calls at a time, as nvn_called does:
+// TB_TRACE=perf only. A thread adds its counts to the shared ones FLUSH_BATCH calls at a time, as nvn_called does:
 // the threads that record draws flush about 1100 buffer ranges a frame between them, and two locked adds per call on
 // one cache line took 3.3 to 3.9% of the draw thread's cycles in every traced run (74% of nvnBufferFlushMappedRange
 // on those two instructions; 1.0% of the thread without the trace). The counts lag by under FLUSH_BATCH calls a thread.
@@ -604,12 +604,12 @@ NVN_API(nvnQueueFinish) {
 // the replay, and that frame draws other objects' matrices (phantom rocks, flat far field).
 // The guard makes the producer wait, at its commit point, until the newest submit has been replayed and completed.
 // lod_entered / lod_issued count submits that entered QueueSubmitCommands / reached the back end; lod_fence holds
-// the fence of the last LOD_RING. AC_LOD_GUARD=0 turns the wait off.
+// the fence of the last LOD_RING. TB_LOD_GUARD=0 turns the wait off.
 #define LOD_RING 64
 static uint64_t lod_entered, lod_issued, lod_fence[LOD_RING];
 
 // void nvnQueueSubmitCommands(NVNqueue *q, int n, const NVNcommandHandle *handles): replayed on this thread with its
-// core given up (section 2.2), or queued for the replay thread (AC_REPLAY_ASYNC, vk_backend.c); the newest fence
+// core given up (section 2.2), or queued for the replay thread (TB_REPLAY_ASYNC, vk_backend.c); the newest fence
 // value is what QueueFenceSync records. With the queue the fence covers replay and GPU, so the LOD guard below waits
 // for both.
 NVN_API(nvnQueueSubmitCommands) {
@@ -649,7 +649,7 @@ static void obs_release_read(Cpu *c) {
     if (lr != 0x70008c70c8ull) return;
     static int on = -1;
     if (on < 0) {
-        on = cfg_bool("AC_LOD_GUARD");
+        on = cfg_bool("TB_LOD_GUARD");
     }
     if (!on || *(volatile uint8_t *)(uintptr_t)(obj + 0x528) != *(volatile uint8_t *)(uintptr_t)(obj + 0x529)) return;
     uint64_t e = __atomic_load_n(&lod_entered, __ATOMIC_SEQ_CST);

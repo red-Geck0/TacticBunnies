@@ -43,8 +43,8 @@ Git Bash.
 3. Start `build/mrkb/TacticBunnies Launcher.exe`, or `tacticbunnies.exe` beside it.
 
 After a change, `sh tools/dev_build.sh` compiles only what is needed. More is in
-[docs/building.md](docs/building.md#launcher-and-first-start-kingdom-battle). The rest of `docs/`, the installer and the
-Linux scripts come from Astral Chain Recomp and were not adapted to this game.
+[docs/building.md](docs/building.md#launcher-and-first-start-kingdom-battle). `docs/architecture.md` and
+`docs/maxwell.md` were written for the code base this port started from and are only partly adapted to this game.
 
 ## Credits
 

@@ -1,5 +1,5 @@
 // Frame clock of Mario + Rabbids Kingdom Battle. The game presents with interval 2 (30 fps) and steps by the time that
-// passed, so the frame limit only replaces the present interval (AC_FPS 30 keeps the game's own; 60; AC_FPS_UNLOCK above)
+// passed, so the frame limit only replaces the present interval (TB_FPS 30 keeps the game's own; 60; TB_FPS_UNLOCK above)
 // and nothing here touches guest memory. What the rest of the runtime needs is the world clock (the wall
 // time from the first present, without pauses), on which scripted input and --seconds runs are timed.
 // The interface is the one of the Astral Chain Recomp's frame_rate.c (MIT), whose 60 fps patch, cutscene stepping and
@@ -29,8 +29,8 @@ void frame_step_init(void) {}
 #define SCENE_DRAWS 100
 static _Atomic int scene_now;
 static int limit_hz(void) {
-    if (cfg_int("AC_FPS") < 60) return 0;
-    const char *u = cfg_value("AC_FPS_UNLOCK");
+    if (cfg_int("TB_FPS") < 60) return 0;
+    const char *u = cfg_value("TB_FPS_UNLOCK");
     if (!u || !strcmp(u, "off") || !atomic_load_explicit(&scene_now, memory_order_relaxed)) return 60;
     return !strcmp(u, "uncapped") ? 1000 : atoi(u);
 }
@@ -49,7 +49,7 @@ void rt_movie_list(char *buf, size_t cap) { if (cap) buf[0] = 0; }
 int64_t frame_step_world_us(void) { return atomic_load_explicit(&world_us, memory_order_relaxed); }
 uint64_t frame_step_ticks(void) { return atomic_load_explicit(&game_us, memory_order_relaxed) * 60 / 1000000; }
 
-// AC_TRACE=perf: a line per 120 presents
+// TB_TRACE=perf: a line per 120 presents
 static void speed_report(uint64_t now, int interval) {
     static uint64_t t0, frames, hist[4];
     if (!t0) {

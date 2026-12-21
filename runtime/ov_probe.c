@@ -1,13 +1,13 @@
 // --probe-services: every override of ov_system.c, ov_input.c, ov_media.c, swkbd.c and
 // ov_gfx.c called the way guest code calls it: by its synthetic address through rt_call / rt_dispatch, with AAPCS64
 // arguments, on the guest main thread. Checks that each one matches a relocation of the loaded modules, except those
-// Astral Chain 1.0.1 does not import (not_imported below), which must match none, then the
+// the game does not import (not_imported below), which must match none, then the
 // values: language, operation mode, notification messages, account, time round trips, controllers, codec state,
 // graphics records, the system events behind nfp and vi, the software keyboard with arguments built by the guest SDK
-// (answers from AC_SWKBD_ANSWER, then the window pressed by AC_SWKBD_TEST) and shared font 0, decoded from the file
+// (answers from TB_SWKBD_ANSWER, then the window pressed by TB_SWKBD_TEST) and shared font 0, decoded from the file
 // tools/extract_fonts.py writes or the substitute without it. The named fatal stubs, and the account UID of a second
 // run, are checked in
-// child processes (this executable again, AC_PROBE_SERVICES_CHILD=<case>).
+// child processes (this executable again, TB_PROBE_SERVICES_CHILD=<case>).
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -25,7 +25,7 @@
 #include "utf16.h"
 #include "ui_text.h"
 
-#define CHILD_ENV "AC_PROBE_SERVICES_CHILD"
+#define CHILD_ENV "TB_PROBE_SERVICES_CHILD"
 #define TRY_WAIT_SYSTEM_EVENT "_ZN2nn2os18TryWaitSystemEventEPNS0_15SystemEventTypeE"
 
 typedef struct { const char *key, *name; int fatal; uint64_t addr; int bound, calls; } Ov;
@@ -190,7 +190,7 @@ static Ov ovs[] = {
 };
 #define NOV ((int)(sizeof ovs / sizeof *ovs))
 
-// Linked and tested, but matching no relocation of 1.0.1's main and sdk: main imports another overload or name, which
+// Linked and tested, but matching no relocation of the game's main and sdk: main imports another overload or name, which
 // has an override of its own above (GetNpadState for GetNpadStates, OpenPreselectedUser for TryOpenPreselectedUser,
 // GetMouseState for GetMouseStates), or nothing of the kind (nfp, the hardware Opus decoder's queries). Any other
 // override that matches none is misnamed, and one of these that comes to match one leaves the list.
@@ -218,7 +218,7 @@ static const char *const observers[] = {"_ZN2nn2os21AllocateAddressRegionEPmm", 
 // Fatal stubs, each in its own child process: the case name, the override, what its FATAL line must say and an
 // environment variable the child runs with (the shared fonts: a font directory that does not exist, so type 5, which
 // has no substitute, is missing).
-#define NO_FONTS "AC_SHARED_FONTS=:probe-services:no-such-dir"
+#define NO_FONTS "TB_SHARED_FONTS=:probe-services:no-such-dir"
 static const struct { const char *child, *key, *fatal, *env; } fatals[] = {
     {"opus", "codec.Decode", "FATAL: nn::codec::DecodeOpusInterleavedWithHardware"},
     {"font-address", "pl.GetSharedFontAddress", "FATAL: nn::pl::GetSharedFontAddress(5)", NO_FONTS},
@@ -285,8 +285,8 @@ static char *lang(void) {
 static void set_env(const char *name, const char *value) { plat_setenv(name, value); }   // NULL removes it
 
 static void probe_oe(void) {
-    char *keep_lang = cfg_get("AC_LANG") ? strdup(cfg_get("AC_LANG")) : NULL;
-    char *keep_locale = cfg_get("AC_LOCALE") ? strdup(cfg_get("AC_LOCALE")) : NULL;
+    char *keep_lang = cfg_get("TB_LANG") ? strdup(cfg_get("TB_LANG")) : NULL;
+    char *keep_locale = cfg_get("TB_LOCALE") ? strdup(cfg_get("TB_LOCALE")) : NULL;
     static const struct { const char *lang, *locale, *want; } cases[] = {
         {NULL, "en-US", "en-US"}, {NULL, "be-BY", "en-US"}, {NULL, "xx", "en-US"},     {NULL, "ja-JP", "ja"},
         {NULL, "fr-CA", "fr-CA"}, {NULL, "es-MX", "es-419"}, {NULL, "es_ES", "es"},     {NULL, "zh-Hant-TW", "zh-Hant"},
@@ -294,31 +294,31 @@ static void probe_oe(void) {
         {"en-US", NULL, "en-US"}, {"zh-CN", NULL, "zh-Hans"}, {"zh-TW", NULL, "zh-Hant"},
         {"zh-Hans", NULL, "zh-Hans"}, {"zh-Hant", NULL, "zh-Hant"}};
     int bad = 0;
-    printf("oe: configured language (AC_LANG=%s) is %s\n", keep_lang ? keep_lang : "", lang());
+    printf("oe: configured language (TB_LANG=%s) is %s\n", keep_lang ? keep_lang : "", lang());
     for (size_t i = 0; i < sizeof cases / sizeof *cases; i++) {
-        set_env("AC_LANG", cases[i].lang);
-        set_env("AC_LOCALE", cases[i].locale);
+        set_env("TB_LANG", cases[i].lang);
+        set_env("TB_LOCALE", cases[i].locale);
         const char *got = lang();
         if (strcmp(got, cases[i].want)) {
             bad++;
-            printf("  FAIL: language for AC_LANG=%s AC_LOCALE=%s is %s, not %s\n", cases[i].lang ? cases[i].lang : "",
+            printf("  FAIL: language for TB_LANG=%s TB_LOCALE=%s is %s, not %s\n", cases[i].lang ? cases[i].lang : "",
                    cases[i].locale ? cases[i].locale : "", got, cases[i].want);
         }
     }
-    set_env("AC_LANG", NULL);
-    set_env("AC_LOCALE", NULL);
+    set_env("TB_LANG", NULL);
+    set_env("TB_LOCALE", NULL);
     char sys[16];
     snprintf(sys, sizeof sys, "%s", lang());
-    set_env("AC_LOCALE", "en-US");
+    set_env("TB_LOCALE", "en-US");
     char def[16];
     snprintf(def, sizeof def, "%s", lang());
-    set_env("AC_LANG", keep_lang);
-    set_env("AC_LOCALE", keep_locale);
+    set_env("TB_LANG", keep_lang);
+    set_env("TB_LOCALE", keep_locale);
     free(keep_lang);
     free(keep_locale);
     checks++;
     failures += bad > 0;
-    printf("oe: language %s by default (en-US locale), %s for this user's locale; %d locale/AC_LANG cases %s\n",
+    printf("oe: language %s by default (en-US locale), %s for this user's locale; %d locale/TB_LANG cases %s\n",
            def, sys, (int)(sizeof cases / sizeof *cases), bad ? "FAILED" : "ok");
 
     // nn::settings::LanguageCode::Make(index): the code string the game compares with GetDesiredLanguage, ja outside
@@ -562,18 +562,18 @@ static void probe_feedback(uint32_t pid, uint32_t style) {
           "six-axis handle %#x", sh[0]);
     CHECK((int32_t)CALL("hid.GetVibrationDeviceHandles", U(dual), 2, U(&zero), 4) == 2 && dual[0] == 5 &&
           dual[1] == 0x10005, "Joy-Con pair vibration handles %#x %#x (SDK: 0x5 0x10005)", dual[0], dual[1]);
-    char *keep_r = cfg_get("AC_RUMBLE") ? strdup(cfg_get("AC_RUMBLE")) : NULL;
-    char *keep_m = cfg_get("AC_MOTION") ? strdup(cfg_get("AC_MOTION")) : NULL;
-    set_env("AC_RUMBLE", "0");
-    set_env("AC_MOTION", "0");
+    char *keep_r = cfg_get("TB_RUMBLE") ? strdup(cfg_get("TB_RUMBLE")) : NULL;
+    char *keep_m = cfg_get("TB_MOTION") ? strdup(cfg_get("TB_MOTION")) : NULL;
+    set_env("TB_RUMBLE", "0");
+    set_env("TB_MOTION", "0");
     uint32_t none[2] = {0xdead, 0xdead}, six_off[2] = {0};
     CHECK((int32_t)CALL("hid.GetVibrationDeviceHandles", U(none), 2, U(&pid), style) == 0 && none[0] == 0xdead,
-          "AC_RUMBLE=0 still reports vibration handles");
-    // AC_MOTION is live: the handle stays (the sensor reads at rest while it is 0)
+          "TB_RUMBLE=0 still reports vibration handles");
+    // TB_MOTION is live: the handle stays (the sensor reads at rest while it is 0)
     CHECK((int32_t)CALL("hid.GetSixAxisSensorHandles", U(six_off), 2, U(&pid), style) == 1 && six_off[0] == sh[0],
-          "AC_MOTION=0 drops the six-axis handle %#x", six_off[0]);
-    set_env("AC_RUMBLE", keep_r);
-    set_env("AC_MOTION", keep_m);
+          "TB_MOTION=0 drops the six-axis handle %#x", six_off[0]);
+    set_env("TB_RUMBLE", keep_r);
+    set_env("TB_MOTION", keep_m);
     free(keep_r);
     free(keep_m);
 
@@ -781,12 +781,12 @@ static void probe_media_gfx(void) {
            "vsync event %s\n", display, layer, window, vsync ? "bound (auto-clear)" : "FAILED");
 }
 
-// ---- software keyboard (swkbd.c): ShowKeyboardArg built by the SDK's own setters, as the horse naming does
+// ---- software keyboard (swkbd.c): ShowKeyboardArg built by the SDK's own setters, as a game's name entry does
 enum { KB_TYPE = 0x00, KB_DISABLED = 0x1c, KB_HEADER = 0x24, KB_GUIDE = 0x1a8, KB_MAX_LEN = 0x3ac, KB_MIN_LEN = 0x3b0,
        KB_UTF8 = 0x3bd, KB_INIT_LEN = 0x3c4, STRING_SIZE = 0x7d4, SWKBD_CANCELED = 0x29f };
-#define ARG_WORK (RT_V143 ? 0x518 : 0x4d0)   // SDK 20.5 grew KeyboardConfig (swkbd.c)
+#define ARG_WORK 0x4d0   // before SDK 20.5 grew KeyboardConfig (swkbd.c)
 #define ARG_WORK_SIZE (ARG_WORK + 8)
-#define ARG_SIZE (RT_V143 ? 0x548 : 0x500)
+#define ARG_SIZE 0x500
 
 static uint64_t sdk(const char *name) {
     uint64_t a = ldr_symbol(name);
@@ -837,7 +837,7 @@ static void probe_swkbd(void) {
     rt_call(gc, header, 2, U(arg), U(u16("Hdr")));
     rt_call(gc, guide, 2, U(arg), U(u16("Gd")));
     memcpy(arg + ARG_WORK, &w, 8), memcpy(arg + ARG_WORK_SIZE, &ws, 8);
-    rt_call(gc, initial, 2, U(arg), U(u16("Zelda")));
+    rt_call(gc, initial, 2, U(arg), U(u16("Alpha")));
     int32_t init_len;
     memcpy(&init_len, arg + KB_INIT_LEN, 4);
     CHECK(u16_is((uint16_t *)(arg + KB_HEADER), "Hdr") && u16_is((uint16_t *)(arg + KB_GUIDE), "Gd") && init_len == 5,
@@ -845,12 +845,12 @@ static void probe_swkbd(void) {
 
     const char *def = ui_text(UI_SWKBD_DEFAULT_NAME);
     const KbCase cases[] = {
-        {2, 8, 9, 0, 0x2c, 0, 0, NULL, "Epona", "Epona", 0},                  // Astral Chain's horse naming (main+0x1ecbf64)
+        {2, 8, 9, 0, 0x2c, 0, 0, NULL, "Bravo", "Bravo", 0},                  // a name entry of at most 9
         {2, 8, 9, 0, 0x2c, 0, 0, NULL, "ABCDEFGHIJKL", "ABCDEFGHI", 0},        // at most 9
         {2, 8, 9, 0, 0x2c, 0, 0, NULL, "a@b%c\\d e/f", "abcd e/f", 0},         // '@' '%' '\' disabled
         {2, 8, 9, 0, 0x2c, 0, 0, NULL, "<cancel>", "", SWKBD_CANCELED},
         {2, 8, 9, 0, 0x2c, 0, 0, NULL, "<initial>", def, 0},                   // no initial text: the default name
-        {0, 2, 0, 0, 0, 0, 0, "Zelda", "<initial>", "Zelda", 0},                // initial text from the work buffer
+        {0, 2, 0, 0, 0, 0, 0, "Alpha", "<initial>", "Alpha", 0},                // initial text from the work buffer
         {0, 2, 0, 0, 0, 1, 0, NULL, "\xe5\xb0\x8f\xe9\xa9\xac" "Ab", "\xe5\xb0\x8f\xe9\xa9\xac" "Ab", 0},   // UTF-8 out
         {0, 2, 3, 0, 0, 0, 0, NULL, "\xe5\xb0\x8f\xe9\xa9\xac\xf0\x9f\x90\xb4", "\xe5\xb0\x8f\xe9\xa9\xac", 0},   // no half pair
         {0, 1, 0, 0, 0, 0, 0, NULL, "a1b2c3", "123", 0},                       // number pad
@@ -868,9 +868,9 @@ static void probe_swkbd(void) {
         arg[KB_UTF8] = (uint8_t)k->utf8;
         memcpy(arg + ARG_WORK, &w, 8), memcpy(arg + ARG_WORK_SIZE, &ws, 8);
         if (k->initial) rt_call(gc, initial, 2, U(arg), U(u16(k->initial)));
-        set_env(k->window ? "AC_SWKBD_TEST" : "AC_SWKBD_ANSWER", k->answer);
+        set_env(k->window ? "TB_SWKBD_TEST" : "TB_SWKBD_ANSWER", k->answer);
         uint32_t r = (uint32_t)CALL("swkbd.ShowKeyboard", U(str), U(arg));
-        set_env("AC_SWKBD_TEST", NULL), set_env("AC_SWKBD_ANSWER", NULL);
+        set_env("TB_SWKBD_TEST", NULL), set_env("TB_SWKBD_ANSWER", NULL);
         int ok = r == k->result && (k->utf8 ? !strcmp((const char *)out, k->want) : u16_is(out, k->want));
         checks++;
         if (!ok) bad++, printf("  FAIL: swkbd case %d (%s%s): result %#x\n", i, k->window ? "window " : "", k->answer, r);
@@ -983,7 +983,7 @@ static size_t mo_build(uint8_t *out, size_t cap, const char *const *kv, int n) {
 }
 
 // The host catalogs (runtime/ui_text.c): English is built in, and the lang/*.mo files beside the executable (which
-// build_game.py, the release and the installer put there) hold four menu languages and eight keyboard ones. Their
+// build_game.py puts there) hold four menu languages and eight keyboard ones. Their
 // absence fails the probe: without them the menu is English only, which no other check would notice.
 static void probe_menu_text(void) {
     ui_text_init();
@@ -1031,14 +1031,14 @@ static void probe_menu_text(void) {
     // menu_text follows the setting live; a keyboard catalog or an unknown tag gives English
     static const char *const set[] = {"ru", "pt-BR", "it", "zh-Hans", "en"};
     for (size_t i = 0; i < sizeof set / sizeof *set; i++) {
-        cfg_set("AC_MENU_LANG", set[i]);
+        cfg_set("TB_MENU_LANG", set[i]);
         CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in(set[i], UI_MENU_CONTINUE), "menu_text ignores MENU_LANG=%s", set[i]);
     }
-    cfg_set("AC_MENU_LANG", "pt");
+    cfg_set("TB_MENU_LANG", "pt");
     CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in("pt-BR", UI_MENU_CONTINUE), "MENU_LANG=pt does not read pt-BR");
-    cfg_set("AC_MENU_LANG", "ja");
+    cfg_set("TB_MENU_LANG", "ja");
     CHECK(menu_text(UI_MENU_CONTINUE) == ui_text_in("en", UI_MENU_CONTINUE), "MENU_LANG=ja is not English");
-    cfg_set("AC_MENU_LANG", "");
+    cfg_set("TB_MENU_LANG", "");
     const char *sys = ui_text_lang(plat_ui_language());
     const char *auto_lang = ui_text_is_menu_lang(sys) ? sys : !strncmp(sys, "pt", 2) ? "pt-BR" : "en";
     if (!ui_text_is_menu_lang(sys) && strchr(sys, '-')) {   // the base language ("ru" for "ru-RU")
@@ -1053,7 +1053,7 @@ static void probe_menu_text(void) {
     char dir[512], path[640];
     CHECK(plat_temp_dir(dir, sizeof dir), "no temporary directory");
     snprintf(path, sizeof path, "%s/ac-probe-xx.mo", dir);
-    const char *const header = "Language: xx\nContent-Type: text/plain; charset=UTF-8\nX-Astral-Language-Name: Probe\n";
+    const char *const header = "Language: xx\nContent-Type: text/plain; charset=UTF-8\nX-Language-Name: Probe\n";
     char k_ok[160], k_pct[160], k_old[160];
     snprintf(k_ok, sizeof k_ok, "UI_MENU_CONTINUE\x04%s", ui_text_in("en", UI_MENU_CONTINUE));
     snprintf(k_pct, sizeof k_pct, "UI_MENU_OV_FMT_PCT\x04%s", ui_text_in("en", UI_MENU_OV_FMT_PCT));
@@ -1089,7 +1089,7 @@ static void probe_main(Cpu *c) {
 }
 
 // ---- child processes
-// Runs this executable again with the same command line and AC_PROBE_SERVICES_CHILD=<mode>; its stdout and stderr
+// Runs this executable again with the same command line and TB_PROBE_SERVICES_CHILD=<mode>; its stdout and stderr
 // into out. Returns the exit code.
 static uint32_t run_child(const char *mode, const char *env, char *out, size_t cap) {
     char name[64] = "";
@@ -1209,7 +1209,7 @@ int probe_services(void) {
         CHECK(mine || theirs, "override %s is linked but not probed", n);
     }
     printf("bound: %d of %d overrides and %d of %d observers match relocations of the loaded modules; %d overrides are "
-           "for imports 1.0.1 does not have\n", bound, NOV, obs_bound, NOBS, NABSENT);
+           "for imports the game does not have\n", bound, NOV, obs_bound, NOBS, NABSENT);
 
     bind_addresses();
     hostfn_seal();

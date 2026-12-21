@@ -148,7 +148,7 @@ typedef struct VkExec {
 // What asks for a barrier (vk_exec_barrier's src): a pass begin, a whole-target clear outside a pass, a dispatch,
 // a copy or fill (vk_exec_xfer.c), the game's own nvnCommandBufferBarrier, an inline uniform update, texture work at
 // the replay's position (vk_exec_inline_begin), a host pass (vk_ao.c, vk_dlaa.c), the end of the submission.
-// AC_TRACE=perf counts the barriers by source (vk_exec.c bar_log).
+// TB_TRACE=perf counts the barriers by source (vk_exec.c bar_log).
 enum { VK_BAR_PASS, VK_BAR_CLEAR, VK_BAR_DISPATCH, VK_BAR_COPY, VK_BAR_GAME, VK_BAR_UPDATE, VK_BAR_INLINE, VK_BAR_HOST,
        VK_BAR_END, VK_BAR_N };
 // What ends an open pass (vk_exec_pass_end_why): a barrier of source VK_BAR_*, or one of these.
@@ -163,8 +163,8 @@ enum { VK_PASS_FULL, VK_PASS_NARROW, VK_PASS_NONE };
 // what the pass chain (vk_exec.c) finds enough after passes that only wrote attachments. Call before a draw or an
 // attachment clear.
 void vk_exec_pass_begin(VkExec *ex);
-// The pass chain (vk_exec.c). vk_exec_chain_on: 0 off; bit 0: the storage writes of draws are tracked (AC_BAR_NARROW or
-// AC_BAR_ELIDE is not 0); bit 1: the images draws sample too (AC_BAR_ELIDE is not 0).
+// The pass chain (vk_exec.c). vk_exec_chain_on: 0 off; bit 0: the storage writes of draws are tracked (TB_BAR_NARROW or
+// TB_BAR_ELIDE is not 0); bit 1: the images draws sample too (TB_BAR_ELIDE is not 0).
 // vk_exec_chain_draw: a draw of the open pass, before anything of it is recorded. writes: its shaders write a storage
 // buffer or image; unsynced: it samples an image a pass wrote since the last barrier. Restarts the pass behind the
 // barrier the draw needs and returns 1 (the caller looks at the draw again), else 0.
@@ -178,13 +178,13 @@ int vk_exec_chain_sampled(VkExec *ex, const VkTexImage *img, uint32_t l0, uint32
 // a game image (vk_contact.c).
 void vk_exec_clears_flush(VkExec *ex);
 // Ends the open pass (no-op without one) and marks its targets GPU-written. Call before copies and dispatches.
-// why: VK_BAR_* or VK_END_*, counted under AC_TRACE=perf.
+// why: VK_BAR_* or VK_END_*, counted under TB_TRACE=perf.
 void vk_exec_pass_end_why(VkExec *ex, int why);
 static inline void vk_exec_pass_end(VkExec *ex) { vk_exec_pass_end_why(ex, VK_END_OTHER); }
 // Full memory barrier (all commands, all memory); ends the open pass first. Copies and dispatches order themselves with
 // it. Skipped when nothing was recorded since the last one. src: VK_BAR_*.
 void vk_exec_barrier(VkExec *ex, int src);
-// vk_texture.c (AC_TEX_ALIAS): commands that must run at the replay's current position. vk_exec_inline_begin returns
+// vk_texture.c (TB_TEX_ALIAS): commands that must run at the replay's current position. vk_exec_inline_begin returns
 // the command buffer being recorded after a full barrier (an open pass is ended; *reopen says so), or VK_NULL_HANDLE
 // when this thread is not recording a replay. vk_exec_inline_end begins the pass again when it was open.
 // vk_exec_inline_buffer: a device buffer for transfers, destroyed when the submission completes.
@@ -193,13 +193,13 @@ void vk_exec_inline_end(int reopen);
 // vk_exec_draw.c: forget what the command buffer being recorded has bound (pipeline, sets, dynamic state, vertex
 // buffers): the replay continues in a new one (vk_sync_split).
 void vk_exec_draw_new_cb(void);
-// vk_exec_draw.c, AC_TRACE=perf: logs the dynamic state calls and commands per submission over the last subs
-// submissions (AC_DYN_DELTA), and starts the counts again.
+// vk_exec_draw.c, TB_TRACE=perf: logs the dynamic state calls and commands per submission over the last subs
+// submissions (TB_DYN_DELTA), and starts the counts again.
 void vk_exec_draw_perf(uint64_t subs);
 VkBuffer vk_exec_inline_buffer(VkDeviceSize size);
 // vk_exec.c: the stand-in a 3D BC render target is drawn through goes with its image (vk_exec_image_gone).
 void vk_exec_bc_gone(VkImage image);
-// vk_hdr.c: with AC_HDR=1, notes a draw into a presented window texture (vk_hdr_track: set by the first present).
+// vk_hdr.c: with TB_HDR=1, notes a draw into a presented window texture (vk_hdr_track: set by the first present).
 extern int vk_hdr_track;
 void vk_hdr_draw(VkExec *ex, const VkPipeInfo *info);
 // vk_sdhdr.c: with the HDR10 swapchain, the tonemap draw (before it is recorded), the size of its target this frame, the
@@ -226,7 +226,7 @@ int vk_exec_targets_recent(VkExec *ex, int any);
 // The current pass's targets with their formats, extents and the frames they were last rendered in (diagnostics).
 void vk_exec_targets_describe(VkExec *ex, char *buf, size_t cap);
 
-// AC_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
+// TB_TRACE=gfx: replay counters of the current frame, logged and reset at each present (vk_exec_frame_log).
 // Draws the replay drops (vk_exec_draw.c prepare_draw and the draw ops), by reason; the difference between draws_seen
 // and draws is their sum plus the draws skipped for a pending pipeline or shader (PERF_CNT_PIPE_SKIP, _SHADER_SKIP).
 enum { VK_DROP_NOPROG, VK_DROP_DISABLED, VK_DROP_SCISSOR, VK_DROP_EMPTY, VK_DROP_OTHER, VK_DROP_N };
@@ -236,15 +236,15 @@ typedef struct {
                                                                // their pass, in-pass barriers, pass restarts, layout
                                                                // transitions
     uint64_t dropped[VK_DROP_N];         // VK_DROP_*: no program bound, render disabled, empty scissor, zero count,
-                                         // other (no vertex stage, untranslatable shader, AC_SKIP_*, SMAA set aside)
+                                         // other (no vertex stage, untranslatable shader, TB_SKIP_*, SMAA set aside)
 } VkExecFrame;
 extern VkExecFrame vk_exec_frame;
 void vk_exec_frame_written(const tex_t *t);                    // vk_texture_gpu_written: t rendered or copied into
 uint64_t vk_exec_recording_fence(void);                        // fence of the submission this thread records, else 0
 void vk_exec_frame_log(const tex_t *presented, uint64_t frame);
 
-// AC_DUMP=<frame> (vk_dump.c): between presents frame-1 and frame, every pass's targets and every dispatch's storage
-// images are copied out and written as PNGs to AC_DUMP_DIR (default "dump"), with passes.txt (targets, pipelines,
+// TB_DUMP=<frame> (vk_dump.c): between presents frame-1 and frame, every pass's targets and every dispatch's storage
+// images are copied out and written as PNGs to TB_DUMP_DIR (default "dump"), with passes.txt (targets, pipelines,
 // textures, samplers) and images.txt (per image value statistics). The hooks run only when vk_dump_armed is set.
 extern int vk_dump_armed;
 void vk_dump_init(void);                 // reads the environment; vk_exec_record's first call
@@ -257,7 +257,7 @@ void vk_dump_dispatch(VkExec *ex, const GfxShader *cs, VkPipeline p, const VkPip
 void vk_dump_copy(VkExec *ex, uint32_t op, const void *payload);   // before a copy or texture clear is replayed
 void vk_dump_present(uint64_t frame);    // vk_be_present: waits for the dump frame's copies and closes the logs
 
-// c0, the NVN driver constant bank of one stage (vk_exec_draw.c; AC_FIX_C0=0 binds zeros instead): bank is
+// c0, the NVN driver constant bank of one stage (vk_exec_draw.c; TB_FIX_C0=0 binds zeros instead): bank is
 // VK_C0_BYTES, stage an NVN stage (0 vertex, 1 fragment, 5 compute), ssbo and ubo the 16 bound slots of that stage.
 #define VK_C0_BYTES 0x800u
 void vk_c0_fill(uint8_t bank[VK_C0_BYTES], int stage, const p_bind_buf ssbo[16], const p_bind_buf ubo[16],
@@ -304,7 +304,7 @@ extern VkImageView vk_ao_swap_view;
 void vk_exec_oq_resets(VkExec *ex);
 void vk_exec_oq_draw(VkExec *ex);
 void vk_exec_oq_pass_end(VkExec *ex);
-// vk_gpuprof.c, AC_GPU_PASSES: GPU time per pass. kind: 0 start of a command buffer, 1 before a pass begins, 2 after
+// vk_gpuprof.c, TB_GPU_PASSES: GPU time per pass. kind: 0 start of a command buffer, 1 before a pass begins, 2 after
 // it ends, 3 after a dispatch (arg: program serial), 4 after a copy (arg: op), 5 end of a command buffer, 6 after the
 // ambient occlusion (vk_ao.c). Outside render passes only.
 int vk_gpuprof_on(void);

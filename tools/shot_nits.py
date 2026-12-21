@@ -1,4 +1,4 @@
-"""How bright an HDR10 present shot is (AC_PRESENT_SHOT with AC_HDR=1: sRGB bytes, 255 = AC_HDR_UI_NITS), and where it
+"""How bright an HDR10 present shot is (TB_PRESENT_SHOT with TB_HDR=1: sRGB bytes, 255 = TB_HDR_UI_NITS), and where it
 passes the game's white: a grey picture with those pixels red (203..400 nits) and white (above).
     python tools/shot_nits.py <ui nits> <in.png> <out.png>"""
 import sys
