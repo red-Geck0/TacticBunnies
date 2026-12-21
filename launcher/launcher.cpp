@@ -2,8 +2,11 @@
 // upscaler DLLs. SDL3 for the window and the controller, Dear ImGui's draw lists for the picture. Built by
 // tools/dev_build.py into build/mrkb/; the build jobs need the project folder two levels up, the rest only the game.
 //
-// Everything is reached with up/down (left/right in a question), A/Enter, B/Esc; the right stick scrolls the log.
-// KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,SHOT=x.bmp,QUIT" presses keys by itself, one every ten frames (docs/building.md).
+// Up/down choose (left/right too in a question), A/Enter acts, B/Esc goes one step back. On the settings page LB/RB (Q/E)
+// switch the tabs, which the d-pad never reaches, and left/right change the value; the right stick scrolls the log. The
+// mouse hovers and clicks all of it, the button prompts included. The look is the game's own menus, in its own fonts when
+// tools/dev_build.py could take them from the dump. KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,CLICK:x:y,SHOT=x.bmp,QUIT" acts by
+// itself, one step every ten frames (docs/building.md).
 #include <SDL3/SDL.h>
 #include <windows.h>
 
@@ -11,6 +14,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -52,14 +56,16 @@ static const unsigned char roboto[] = {
 };
 
 static constexpr float W = 1280, H = 720;   // the layout's own units; scaled to the window
-static constexpr ImU32 NAVY = IM_COL32(16, 30, 74, 255), WHITE = IM_COL32(255, 255, 255, 255),
-                       YELLOW = IM_COL32(255, 205, 40, 255), RED = IM_COL32(200, 30, 45, 255),
-                       GREY = IM_COL32(74, 86, 122, 255), PAPER = IM_COL32(255, 252, 240, 255);
+// The colours of the game's own menus: its main menu bands, option rows, question box and button prompts.
+static constexpr ImU32 BLUE = IM_COL32(0, 81, 181, 255), CYAN = IM_COL32(0, 182, 255, 255), SKY = IM_COL32(200, 239, 255, 255),
+                       INK = IM_COL32(0, 98, 196, 255), NAVY = IM_COL32(26, 38, 92, 255), WHITE = IM_COL32(255, 255, 255, 255),
+                       YELLOW = IM_COL32(255, 210, 0, 255), RED = IM_COL32(206, 28, 48, 255), GREY = IM_COL32(150, 176, 222, 255),
+                       GREEN = IM_COL32(48, 184, 72, 255);
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *font_tex;
-static ImFont *f_title, *f_head, *f_body;
+static ImFont *f_title, *f_menu, *f_head, *f_body, *f_small;
 static float S = 1, OX, OY;                 // layout units to pixels
 static float made_for;                      // the scale the fonts were made for
 static ImDrawList *dl;
@@ -192,17 +198,39 @@ static void check_folder(fs::path cache) {
     cache_status = cfg_shader_cache(path, sizeof path);
 }
 
-// ---- drawing
+// ---- drawing, in the look of the game's own menus: blue bands that break into squares, white pills, light blue boxes
+
+static float LX, RX;                        // the window's left and right edge in layout units (wider than 16:9)
+static ImVec2 mouse_at = {-1, -1};          // pixels
 
 static ImVec2 P(float x, float y) { return {OX + x * S, OY + y * S}; }
-static void box(float x, float y, float w, float h, ImU32 c, float r = 14) { dl->AddRectFilled(P(x, y), P(x + w, y + h), c, r * S); }
-static void frame(float x, float y, float w, float h, ImU32 c, float t, float r = 14) {
+static void box(float x, float y, float w, float h, ImU32 c, float r = 0) { dl->AddRectFilled(P(x, y), P(x + w, y + h), c, r * S); }
+static void frame(float x, float y, float w, float h, ImU32 c, float t, float r = 0) {
     dl->AddRect(P(x, y), P(x + w, y + h), c, r * S, 0, t * S);
 }
 static void text(ImFont *f, float x, float y, ImU32 c, const std::string &s, float wrap = 0) {
     dl->AddText(f, f->FontSize, P(x, y), c, s.data(), s.data() + s.size(), wrap * S);
 }
 static float width(ImFont *f, const std::string &s) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, 0, s.c_str()).x / S; }
+static float height(ImFont *f, const std::string &s, float wrap) {
+    return f->CalcTextSizeA(f->FontSize, FLT_MAX, wrap * S, s.c_str()).y / S;
+}
+static float mid(ImFont *f, float cy) { return cy - f->FontSize / S / 2; }   // the top of a line centred on cy
+static std::string up(std::string s) {
+    for (char &c : s) c = (char)toupper((unsigned char)c);
+    return s;
+}
+static bool over(float x, float y, float w, float h) {
+    const ImVec2 a = P(x, y), b = P(x + w, y + h);
+    return mouse_at.x >= a.x && mouse_at.y >= a.y && mouse_at.x < b.x && mouse_at.y < b.y;
+}
+
+// What the mouse reaches this frame: hovering moves the focus to `focus` (-1: none), a click runs `click`.
+struct Hit { float x, y, w, h; int focus; std::function<void()> click; };
+static std::vector<Hit> hits;
+static void hit(float x, float y, float w, float h, int focus, std::function<void()> click) {
+    hits.push_back({x, y, w, h, focus, std::move(click)});
+}
 
 static void fonts() {
     if (made_for == S) return;
@@ -211,16 +239,20 @@ static void fonts() {
     a->Clear();
     wchar_t wd[MAX_PATH];
     GetWindowsDirectoryW(wd, MAX_PATH);
-    auto load = [&](const char *name, float size) {
-        const std::string p = (fs::path(wd) / "Fonts" / name).string();
+    // The game's own menu fonts, which tools/dev_build.py takes from the player's dump; else Windows' fonts, else Roboto.
+    auto load = [&](const char *game, const char *windows, float size) {
         std::error_code ec;
-        if (fs::exists(p, ec))
-            if (ImFont *f = a->AddFontFromFileTTF(p.c_str(), size * S)) return f;
+        for (const fs::path &p : {dir / "fonts" / game, fs::path(wd) / "Fonts" / windows})
+            if (fs::exists(p, ec))
+                if (ImFont *f = a->AddFontFromFileTTF((const char *)p.u8string().c_str(), size * S)) return f;
         ImFontConfig c;
         c.FontDataOwnedByAtlas = false;
         return a->AddFontFromMemoryTTF((void *)roboto, sizeof roboto, size * S, &c);
     };
-    f_title = load("seguibl.ttf", 58), f_head = load("seguibl.ttf", 29), f_body = load("seguisb.ttf", 24);
+    const char *bold = "ubigametexttmp3-bold.otf";   // "Ubi Game Text", the game's menu font
+    f_title = load("mario font v3 solid.otf", "seguibl.ttf", 64);
+    f_menu = load(bold, "seguibl.ttf", 31), f_head = load(bold, "seguisb.ttf", 25);
+    f_body = load("ubigametexttmp3.otf", "segoeui.ttf", 21), f_small = load(bold, "seguisb.ttf", 18);
     unsigned char *px;
     int w, h;
     a->GetTexDataAsRGBA32(&px, &w, &h);
@@ -250,17 +282,133 @@ static void render(ImDrawData *d) {
     SDL_SetRenderClipRect(ren, nullptr);
 }
 
-static void background(float ww, float wh) {
-    const ImU32 hi = IM_COL32(40, 140, 225, 255), lo = IM_COL32(190, 238, 255, 255);
-    dl->AddRectFilledMultiColor({0, 0}, {ww, wh}, hi, hi, lo, lo);
-    const ImVec2 c = P(1010, 640);
-    for (int i = 0; i < 24; i += 2) {       // sun rays
-        const float a = (float)i * SDL_PI_F / 12, b = (float)(i + 1) * SDL_PI_F / 12, r = ww + wh;
-        dl->AddTriangleFilled(c, {c.x + r * cosf(a), c.y + r * sinf(a)}, {c.x + r * cosf(b), c.y + r * sinf(b)}, IM_COL32(255, 255, 255, 26));
+static void tilt(int from, float deg, ImVec2 c) {   // turns what was drawn since vertex `from` around c
+    const float a = deg * SDL_PI_F / 180, s = sinf(a), k = cosf(a);
+    for (int i = from; i < dl->VtxBuffer.Size; i++) {
+        ImVec2 &p = dl->VtxBuffer[i].pos;
+        const float x = p.x - c.x, y = p.y - c.y;
+        p = {c.x + x * k - y * s, c.y + x * s + y * k};
     }
-    dl->AddCircleFilled(P(1080, 1010), 420 * S, IM_COL32(60, 178, 74, 255), 96);
-    dl->AddCircleFilled(P(150, 1130), 520 * S, IM_COL32(38, 150, 66, 255), 96);
-    dl->AddRectFilled({0, OY + 690 * S}, {ww, wh}, IM_COL32(38, 150, 66, 255));
+}
+
+// A page title as the game's pause menu has it: big white letters on a hard dark shadow, a yellow line under them, tilted.
+static void title(const std::string &big, const std::string &small) {
+    const int from = dl->VtxBuffer.Size;
+    const std::string t = up(big);
+    text(f_title, 36, 30, IM_COL32(8, 16, 48, 255), t);
+    text(f_title, 40, 24, WHITE, t);
+    text(f_head, 44, 100, YELLOW, small);
+    tilt(from, -2.5f, P(40, 80));
+}
+
+// The squares a band of the game's menus breaks into at its open end: x is that end, dir the way it goes (-1 left).
+static void dissolve(float x, float y, float h, int dir) {
+    const int rows = std::max(1, (int)lroundf(h / 12));
+    const float q = h / (float)rows;
+    for (int col = 0; col < 4; col++)
+        for (int row = 0; row < rows; row++)
+            if ((row * 7 + col * 5 + (int)y) % 9 < 7 - col * 2)
+                box(dir > 0 ? x + (float)col * q : x - (float)(col + 1) * q, y + (float)row * q, q, q,
+                    IM_COL32(0, 81, 181, 210 - col * 45));
+}
+
+static void band(float x0, float x1, float y, float h, int open) {   // open: the end that breaks up, -1 left, 1 right, 0 none
+    box(x0, y, x1 - x0, h, BLUE);
+    box(x0, y, x1 - x0, 3, CYAN), box(x0, y + h - 4, x1 - x0, 4, CYAN);
+    if (open) dissolve(open < 0 ? x0 : x1, y, h, open);
+}
+
+static void sky_box(float x, float y, float w, float h) {   // the game's question box: a wide bright edge, a dark line, light blue
+    box(x, y, w, h, CYAN, 18), box(x + 6, y + 6, w - 12, h - 12, BLUE, 13), box(x + 9, y + 9, w - 18, h - 18, SKY, 11);
+}
+
+// The yellow triangle beside a value that can change; smaller ones in the key prompts.
+static void arrow(float x, float cy, int dir, ImU32 col = YELLOW, float k = 1) {
+    const float d = (float)dir * k;
+    const ImVec2 a = P(x - 9 * d, cy - 13 * k), b = P(x + 11 * d, cy), c = P(x - 9 * d, cy + 13 * k);
+    if (dir > 0) dl->AddTriangleFilled(a, b, c, col);
+    else dl->AddTriangleFilled(c, b, a, col);   // clockwise either way, for the anti-aliased edge
+}
+
+// ---- button prompts: the pad's own buttons, or the keys, after what was used last
+
+enum Pad { XBOX, PLAYSTATION, NINTENDO, KEYS };
+static Pad pad = KEYS;
+enum class Btn { NONE, A, B, LB, RB, BUMPERS, UPDOWN, LEFTRIGHT, RSTICK };
+
+// One prompt icon, its left edge at x and centred on cy; returns its width. draw = false only measures.
+static float glyph(float x, float cy, Btn b, bool draw = true) {
+    if (b == Btn::NONE) return 0;
+    if (pad == KEYS && (b == Btn::UPDOWN || b == Btn::LEFTRIGHT || b == Btn::RSTICK)) {   // a key cap with two arrows
+        if (draw) {
+            box(x, cy - 14, 44, 28, CYAN, 7);
+            const float d = 6;
+            for (int i = 0; i < 2; i++) {
+                const float c = x + 22 + (i ? 8.f : -8.f);
+                if (b == Btn::LEFTRIGHT) arrow(c - 2, cy, i ? 1 : -1, WHITE, 0.45f);
+                else if (!i) dl->AddTriangleFilled(P(c - d, cy + 3), P(c, cy - 4), P(c + d, cy + 3), WHITE);
+                else dl->AddTriangleFilled(P(c + d, cy - 3), P(c, cy + 4), P(c - d, cy - 3), WHITE);
+            }
+        }
+        return 44;
+    }
+    if (pad == KEYS) {
+        static const char *const keys[] = {"", "Enter", "Esc", "Q", "E", "Q  E"};
+        const std::string s = keys[(int)b];
+        const float w = width(f_small, s) + 18;
+        if (draw) box(x, cy - 14, w, 28, CYAN, 7), text(f_small, x + 9, mid(f_small, cy), WHITE, s);
+        return w;
+    }
+    if (b == Btn::UPDOWN || b == Btn::LEFTRIGHT) {   // a d-pad, the arms that act in full colour
+        const ImU32 dim = IM_COL32(170, 222, 248, 255);
+        if (draw) {
+            box(x + 10, cy - 15, 10, 30, b == Btn::UPDOWN ? CYAN : dim, 2);
+            box(x, cy - 5, 30, 10, b == Btn::LEFTRIGHT ? CYAN : dim, 2);
+        }
+        return 30;
+    }
+    if (b == Btn::LB || b == Btn::RB || b == Btn::BUMPERS) {
+        const char *l = pad == PLAYSTATION ? "L1" : pad == NINTENDO ? "L" : "LB", *r = pad == PLAYSTATION ? "R1" : pad == NINTENDO ? "R" : "RB";
+        int i = 0;
+        for (const char *s : {l, r}) {
+            if ((b == Btn::LB && s == r) || (b == Btn::RB && s == l)) continue;
+            if (draw) box(x + (float)i * 48, cy - 13, 42, 26, CYAN, 9),
+                      text(f_small, x + (float)i * 48 + 21 - width(f_small, s) / 2, mid(f_small, cy), WHITE, s);
+            i++;
+        }
+        return (float)i * 48 - 6;
+    }
+    if (draw) {
+        const ImVec2 c = P(x + 15, cy);
+        const float k = 6 * S;
+        dl->AddCircleFilled(c, 15 * S, CYAN);
+        if (pad == PLAYSTATION && b == Btn::A) {
+            dl->AddLine({c.x - k, c.y - k}, {c.x + k, c.y + k}, WHITE, 3 * S);
+            dl->AddLine({c.x - k, c.y + k}, {c.x + k, c.y - k}, WHITE, 3 * S);
+        } else if (pad == PLAYSTATION && b == Btn::B) {
+            dl->AddCircle(c, 7 * S, WHITE, 0, 3 * S);
+        } else {
+            const char *s = b == Btn::A ? "A" : b == Btn::B ? "B" : "R";
+            text(f_small, x + 15 - width(f_small, s) / 2, mid(f_small, cy), WHITE, s);
+        }
+    }
+    return 30;
+}
+
+// A prompt as the game draws them: a white pill with a blue edge, its button and what it does. With `click` it is a
+// button for the mouse too (its edge turns yellow under the pointer); `on` fills it yellow: the focused answer of a question.
+static void pill(float x, float y, float w, Btn b, const std::string &label, bool icon_right, std::function<void()> click,
+                 bool on = false, int focus = -1) {
+    const bool hot = click && over(x, y, w, 42);
+    box(x, y, w, 42, on ? YELLOW : WHITE, 21);
+    frame(x, y, w, 42, on ? INK : hot ? YELLOW : CYAN, 3, 21);
+    const std::string s = up(label);
+    const float gw = glyph(0, 0, b, false), tw = width(f_small, s), ty = mid(f_small, y + 21);
+    const ImU32 ink = on ? NAVY : INK;
+    if (gw == 0) text(f_small, x + (w - tw) / 2, ty, ink, s);
+    else if (icon_right) glyph(x + w - 8 - gw, y + 21, b), text(f_small, x + w - 20 - gw - tw, ty, ink, s);
+    else glyph(x + 8, y + 21, b), text(f_small, x + 20 + gw, ty, ink, s);
+    if (click || focus >= 0) hit(x, y, w, 42, focus, std::move(click));
 }
 
 // ---- screens
@@ -270,6 +418,30 @@ enum Screen { HOME, FILES, JOB, SETTINGS, SCREEN_COUNT };
 static Screen screen = HOME;
 static int focus[SCREEN_COUNT];
 static float log_scroll;                    // lines up from the end
+
+static void cloud(float x, float y, float s) {
+    static const float puffs[][3] = {{-52, 8, 28}, {-16, -12, 40}, {26, -4, 34}, {58, 10, 22}};
+    for (int shade = 1; shade >= 0; shade--)    // a lilac underside, as the clouds behind the game's castle have
+        for (const auto &p : puffs)
+            dl->AddCircleFilled(P(x + p[0] * s, y + (p[1] + (float)shade * 7) * s), p[2] * s * S,
+                                shade ? IM_COL32(205, 214, 246, 235) : IM_COL32(255, 255, 255, 240), 40);
+}
+
+static void background(float ww, float wh) {
+    const ImU32 hi = IM_COL32(26, 100, 210, 255), lo = IM_COL32(150, 210, 252, 255);
+    dl->AddRectFilledMultiColor({0, 0}, {ww, wh}, hi, hi, lo, lo);
+    const ImVec2 c = P(1100, -120);
+    for (int i = 0; i < 24; i += 2) {       // sun rays
+        const float a = (float)i * SDL_PI_F / 12, b = (float)(i + 1) * SDL_PI_F / 12, r = ww + wh;
+        dl->AddTriangleFilled(c, {c.x + r * cosf(a), c.y + r * sinf(a)}, {c.x + r * cosf(b), c.y + r * sinf(b)}, IM_COL32(255, 255, 255, 20));
+    }
+    // only where no band lies over them: a sharp cloud between two bands looks like a stripe
+    cloud(960, 62, 0.8f), cloud(1205, 85, 1.1f), cloud(610, 628, 0.75f);
+    if (screen == HOME) cloud(250, 500, 1.3f);
+    dl->AddCircleFilled(P(1080, 1010), 420 * S, IM_COL32(60, 178, 74, 255), 96);
+    dl->AddCircleFilled(P(150, 1130), 520 * S, IM_COL32(38, 150, 66, 255), 96);
+    dl->AddRectFilled({0, OY + 690 * S}, {ww, wh}, IM_COL32(38, 150, 66, 255));
+}
 
 static struct {                             // a question; keeps the input until it is answered
     bool open = false;
@@ -437,32 +609,22 @@ static void change_setting(const Setting &row, int direction) {
     }
 }
 
+// What up/down move through on each page. The settings tabs are not in it: LB/RB (Q/E, the mouse) switch them.
 static std::vector<Item> items() {
     if (screen == SETTINGS) {
-        std::vector<Item> result;
-        for (int i = 0; i < group_count; i++)
-            result.push_back({groups[i].name, [i] { group_index = i; focus[SETTINGS] = group_count; }});
-        for (const Setting &row : groups[group_index].rows)
-            result.push_back({row.name, [&row] { change_setting(row, 1); }});
-        result.push_back({"Back", [] { screen = HOME; }});
-        return result;
+        std::vector<Item> r;
+        for (const Setting &row : groups[group_index].rows) r.push_back({row.name, [&row] { change_setting(row, 1); }});
+        return r;
     }
     if (screen == FILES) {
         std::vector<Item> r;
         for (const Vendor &v : vendors) r.push_back({v.name, [&v] { ask_vendor(v); }});
-        r.push_back({"Back", [] { screen = HOME; }});
         return r;
     }
-    if (screen == JOB) {
-        if (!J.running) return {{"Back", [] { look(), screen = HOME; }}};
-        return {{"Stop", [] {
-            ask("Stop this work?", "What is finished so far is kept: starting it again continues from there.",
-                {{"Keep going", close_question}, {"Stop", stop_job}});
-        }}};
-    }
+    if (screen == JOB) return {};
     return {
         {"Play", [] { start_game(L""); }},
-        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = group_count; screen = SETTINGS; }},
+        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }},
         {"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }},
         {"Compile build", [] {
             if (no_project()) return;
@@ -477,6 +639,16 @@ static std::vector<Item> items() {
         {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }},
         {"Quit", ask_quit},
     };
+}
+
+static void tab(int d) { group_index = (group_index + d + group_count) % group_count, focus[SETTINGS] = 0; }
+
+static void back() {                        // B, Esc and the left prompt: one step back, on every page
+    if (screen == HOME) ask_quit();
+    else if (screen != JOB) screen = HOME;
+    else if (!J.running) look(), screen = HOME;
+    else ask("Stop this work?", "What is finished so far is kept: starting it again continues from there.",
+             {{"Keep going", close_question}, {"Stop", stop_job}});
 }
 
 static std::string info(int i) {
@@ -503,198 +675,146 @@ static std::string info(int i) {
     }
 }
 
-struct Hit { float x, y, w, h; int i; bool previous = false; };
-static std::vector<Hit> hits;               // what the mouse can reach this frame
-
-static void button(float x, float y, float w, float h, const std::string &s, int i, bool on) {
-    box(x + 5, y + 6, w, h, NAVY);          // a hard shadow
-    box(x, y, w, h, on ? YELLOW : WHITE);
-    frame(x, y, w, h, NAVY, on ? 5 : 3);
-    if (on) dl->AddTriangleFilled(P(x + 16, y + h / 2 - 9), P(x + 30, y + h / 2), P(x + 16, y + h / 2 + 9), NAVY);
-    text(f_head, x + 42, y + h / 2 - 18, NAVY, s);
-    hits.push_back({x, y, w, h, i});
-}
-
-static void shoulder_icon(float x, float y, bool right) {
-    // Mirrored silhouettes distinguish the two shoulder buttons at small sizes.
-    const float edge = right ? x + 45 : x;
-    const float sign = right ? -1 : 1;
-    ImVec2 outline[] = {P(edge, y + 10), P(edge + sign * 9, y + 3), P(edge + sign * 21, y),
-                        P(edge + sign * 45, y), P(edge + sign * 45, y + 25), P(edge, y + 25)};
-    if (right) std::reverse(std::begin(outline), std::end(outline));
-    dl->AddConvexPolyFilled(outline, 6, WHITE);
-    const char *label = right ? "RB" : "LB";
-    text(f_body, x + (45 - width(f_body, label)) / 2, y - 1, NAVY, label);
-}
-
-static void dpad_icon(float x, float y, bool horizontal) {
-    const ImU32 dim = IM_COL32(114, 131, 166, 255);
-    box(x + 11, y, 12, 34, horizontal ? dim : WHITE, 2);
-    box(x, y + 11, 34, 12, horizontal ? WHITE : dim, 2);
-    box(x + 11, y + 11, 12, 12, dim, 0);
-}
-
-enum class Glyph { Bumpers, UpDown, LeftRight, A, B, Scroll, BothButtons };
-struct Prompt { Glyph glyph; const char *action; int item = -1; };
-
-static void round_icon(float x, const char *label, ImU32 fill) {
-    dl->AddCircleFilled(P(x + 17, 668), 17 * S, fill);
-    dl->AddCircle(P(x + 17, 668), 17 * S, WHITE, 0, 2 * S);
-    text(f_body, x + 17 - width(f_body, label) / 2, 655, WHITE, label);
-}
-
-static void legend(std::initializer_list<Prompt> prompts, int focused = -1) {
-    constexpr ImU32 green = IM_COL32(33, 119, 71, 255), red = IM_COL32(194, 49, 64, 255);
-    box(40, 640, 1200, 56, NAVY, 16);
-    const float cell = 1200.f / (float)prompts.size();
-    float center = 40 + cell / 2;
-    for (const Prompt &p : prompts) {
-        float icons = 34;
-        if (p.glyph == Glyph::Bumpers) icons = 95;
-        if (p.glyph == Glyph::Scroll || p.glyph == Glyph::BothButtons) icons = 76;
-        const float w = icons + 14 + width(f_body, p.action), x = center - w / 2;
-        switch (p.glyph) {
-        case Glyph::Bumpers: shoulder_icon(x, 655, false); shoulder_icon(x + 50, 655, true); break;
-        case Glyph::UpDown: dpad_icon(x, 651, false); break;
-        case Glyph::LeftRight: dpad_icon(x, 651, true); break;
-        case Glyph::A: round_icon(x, "A", green); break;
-        case Glyph::B: round_icon(x, "B", red); break;
-        case Glyph::Scroll: dpad_icon(x, 651, false); round_icon(x + 42, "R", GREY); break;
-        case Glyph::BothButtons: round_icon(x, "A", green); round_icon(x + 42, "B", red); break;
-        }
-        text(f_body, x + icons + 14, 654, WHITE, p.action);
-        if (p.item >= 0) {
-            if (focused == p.item) frame(x - 12, 646, w + 24, 44, YELLOW, 3, 12);
-            hits.push_back({x - 12, 646, w + 24, 44, p.item});
-        }
-        center += cell;
-    }
-}
-
-static void card(float x, float y, float w, float h) {
-    box(x + 7, y + 8, w, h, NAVY, 20);
-    box(x, y, w, h, PAPER, 20);
-    frame(x, y, w, h, NAVY, 4, 20);
-}
-
 static void draw() {
     hits.clear();
     const std::vector<Item> it = items();
     int &f = focus[screen];
-    f = std::clamp(f, 0, (int)it.size() - 1);
+    f = it.empty() ? 0 : std::clamp(f, 0, (int)it.size() - 1);
     const bool top = !Q.open;
-    const char *title = screen == SETTINGS ? "SETTINGS" : "TACTICBUNNIES";
-    text(f_title, 44, 20, NAVY, title);
-    text(f_title, 40, 16, WHITE, title);
     if (screen == HOME) {
-        for (int i = 0; i < (int)it.size(); i++) button(40, 116 + (float)i * 76, 380, 60, it[(size_t)i].label, i, top && i == f);
-        card(470, 116, 770, 320);
-        text(f_head, 500, 138, NAVY, it[(size_t)f].label);
-        text(f_body, 500, 186, NAVY, info(f), 710);
-        if (cache_status == CACHE_FALLBACK) {
-            card(470, 448, 770, 178);
-            text(f_head, 500, 460, NAVY, "Using a backup shader cache");
-            text(f_body, 500, 500, NAVY, "The original folder failed a read/write check. Shaders will be stored in "
-                 "%LOCALAPPDATA%\\TacticBunnies\\shader-cache and may compile again on first use.", 710);
-        } else if (cache_status == CACHE_UNAVAILABLE) {
-            card(470, 448, 770, 178);
-            text(f_head, 500, 460, RED, "Shader cache unavailable");
-            text(f_body, 500, 500, NAVY, "Both shader cache folders failed a read/write check. Check free space and folder permissions. "
-                 "Some shaders may fail to compile.", 710);
+        title("TacticBunnies", "Mario + Rabbids Kingdom Battle, on PC");
+        for (int i = 0; i < (int)it.size(); i++) {   // the game's main menu: bands from the right, the chosen one longer
+            const bool on = top && i == f;
+            const float x = on ? 700 : 790, y = 150 + (float)i * 64;
+            band(x, RX, y, 50, -1);
+            text(f_menu, x + 42, mid(f_menu, y + 25), on ? YELLOW : WHITE, up(it[(size_t)i].label));
+            hit(x - 40, y, RX - x + 40, 50, i, it[(size_t)i].act);
+        }
+        const std::string body = info(f);
+        const float h = 92 + height(f_body, body, 520);
+        sky_box(40, 150, 600, h);
+        text(f_head, 70, 174, NAVY, it[(size_t)f].label);
+        text(f_body, 70, 216, NAVY, body, 520);
+        if (cache_status != CACHE_PRIMARY) {
+            const bool backup = cache_status == CACHE_FALLBACK;
+            const std::string s = backup ? "The original folder failed a read/write check. Shaders are stored in "
+                                           "%LOCALAPPDATA%\\TacticBunnies\\shader-cache and may compile again on first use."
+                                         : "Both shader cache folders failed a read/write check. Check free space and folder "
+                                           "permissions. Some shaders may fail to compile.";
+            const float y = 166 + h;
+            sky_box(40, y, 600, 92 + height(f_body, s, 520));
+            text(f_head, 70, y + 24, backup ? NAVY : RED, backup ? "Using a backup shader cache" : "Shader cache unavailable");
+            text(f_body, 70, y + 66, NAVY, s, 520);
+        }
+        if (top) {
+            pill(24, 664, 230, Btn::B, "Quit", true, back);
+            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
+            pill(1000, 664, 256, Btn::A, "Select", false, it[(size_t)f].act);
         }
     } else if (screen == SETTINGS) {
-        const float gap = 12, tab_width = (1200 - gap * (group_count - 1)) / group_count;
+        title("Settings", "Changes are saved at once. F1 in the game has every setting.");
+        band(LX, RX, 140, 50, 0);           // the tabs: LB/RB, or a click; never the d-pad
+        const float lw = glyph(0, 0, Btn::LB, false), rw = glyph(0, 0, Btn::RB, false), tw = 1040.f / (float)group_count;
+        glyph(52, 165, Btn::LB), hit(44, 140, lw + 16, 50, -1, [] { tab(-1); });
+        glyph(1228 - rw, 165, Btn::RB), hit(1220 - rw, 140, rw + 16, 50, -1, [] { tab(1); });
         for (int i = 0; i < group_count; i++) {
-            const float x = 40 + i * (tab_width + gap);
-            box(x + 4, 103, tab_width, 54, NAVY, 12);
-            box(x, 98, tab_width, 54, i == group_index ? YELLOW : WHITE, 12);
-            frame(x, 98, tab_width, 54, NAVY, 3, 12);
-            if (top && f == i) frame(x + 6, 104, tab_width - 12, 42, NAVY, 2, 8);
-            text(f_head, x + (tab_width - width(f_head, groups[i].name)) / 2, 106, NAVY, groups[i].name);
-            hits.push_back({x, 98, tab_width, 54, i});
+            const float x = 120 + (float)i * tw;
+            const bool on = i == group_index, hot = top && over(x, 140, tw, 50);
+            const std::string s = up(groups[i].name);
+            text(f_head, x + (tw - width(f_head, s)) / 2, mid(f_head, 164), on ? YELLOW : hot ? WHITE : IM_COL32(178, 212, 255, 255), s);
+            if (on) box(x + 22, 178, tw - 44, 4, YELLOW, 2);
+            hit(x, 140, tw, 50, -1, [i] { group_index = i, focus[SETTINGS] = 0; });
         }
-        card(40, 178, 1200, 435);
-        const SettingsGroup &group = groups[group_index];
-        for (int i = 0; i < (int)group.rows.size(); i++) {
-            const Setting &row = group.rows[i];
-            const int index = group_count + i;
-            const float y = 195 + i * 57.f;
-            const bool locked = cfg_from_env(row.key);
-            if (top && f == index) box(60, y, 1160, 51, YELLOW, 10);
-            const ImU32 ink = locked ? GREY : NAVY;
-            text(f_body, 85, y + 10, ink, row.name);
-            const std::string value = setting_label(row);
-            text(f_body, 1018 - width(f_body, value) / 2, y + 10, ink, value);
-            if (locked) {
-                text(f_body, 1160, y + 10, GREY, "Env");
-            } else {
-                text(f_head, 842, y + 5, NAVY, "<");
-                text(f_head, 1170, y + 5, NAVY, ">");
-                hits.push_back({818, y, 74, 51, index, true});
+        const SettingsGroup &g = groups[group_index];
+        for (int i = 0; i < (int)g.rows.size(); i++) {   // the game's options: the chosen row yellow, its value between arrows
+            const Setting &row = g.rows[(size_t)i];
+            const bool on = top && i == f, locked = cfg_from_env(row.key);
+            const float y = 206 + (float)i * 56, x1 = on ? 1110 : 1050, cy = y + 23;
+            band(LX, x1, y, 46, 1);
+            text(f_head, 60, mid(f_head, cy), locked ? GREY : on ? YELLOW : WHITE, up(row.name));
+            std::string v = setting_label(row);
+            v = (isdigit((unsigned char)v[0]) ? v : up(v)) + (locked ? "  (SET BY ENVIRONMENT)" : "");   // 1920x1200 stays as it is
+            text(f_head, 850 - width(f_head, v) / 2, mid(f_head, cy), locked ? GREY : WHITE, v);
+            if (!locked) {
+                if (on) arrow(672, cy, -1), arrow(1028, cy, 1);
+                hit(640, y, 70, 46, i, [&row] { change_setting(row, -1); });
+                hit(990, y, 70, 46, i, [&row] { change_setting(row, 1); });
             }
-            hits.push_back({60, y, 1160, 51, index});
+            hit(LX, y, x1 - LX, 46, i, [&row] { change_setting(row, 1); });
+        }
+        if (top) {
+            pill(24, 664, 200, Btn::B, "Back", true, back);
+            pill(240, 664, 260, Btn::BUMPERS, "Switch tab", false, [] { tab(1); });
+            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
+            pill(1000, 664, 256, Btn::LEFTRIGHT, "Change", false, nullptr);
         }
     } else if (screen == FILES) {
+        title("Upscaler files", "Downloaded from their makers when you ask for them");
         for (int i = 0; i < 3; i++) {
-            const float y = 116 + (float)i * 142;
-            card(40, y, 1200, 118);
-            if (top && i == f) box(40, y, 1200, 118, YELLOW, 20), frame(40, y, 1200, 118, NAVY, 5, 20);
-            text(f_head, 70, y + 14, NAVY, vendors[i].name);
-            text(f_body, 70, y + 52, NAVY, vendors[i].note, 840);
-            const std::string s = there(vendors[i]) ? "Installed" : std::string("Get it, ") + vendors[i].size;
-            text(f_head, 1210 - width(f_head, s), y + 40, NAVY, s);
-            hits.push_back({40, y, 1200, 118, i});
+            const Vendor &v = vendors[i];
+            const bool on = top && i == f, got = there(v);
+            const float y = 160 + (float)i * 128, x1 = on ? 1180 : 1120;
+            band(LX, x1, y, 110, 1);
+            text(f_menu, 60, y + 14, on ? YELLOW : WHITE, up(v.name));
+            text(f_body, 60, y + 56, WHITE, v.note, 820);
+            const std::string s = got ? "INSTALLED" : up(std::string("Get it, ") + v.size);
+            text(f_head, x1 - 50 - width(f_head, s), y + 18, got ? IM_COL32(150, 240, 160, 255) : on ? YELLOW : WHITE, s);
+            hit(LX, y, x1 - LX, 110, i, [&v] { ask_vendor(v); });
         }
-        button(40, 556, 380, 60, it[3].label, 3, top && f == 3);
+        if (top) {
+            pill(24, 664, 200, Btn::B, "Back", true, back);
+            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
+            pill(1000, 664, 256, Btn::A, "Select", false, it[(size_t)f].act);
+        }
     } else {
         std::lock_guard l(J.m);
-        const bool run = J.running;
-        card(40, 116, 1200, 450);
-        text(f_head, 70, 134, NAVY, J.title);
+        const bool run = J.running, ok = !run && !J.code;
+        title(run ? "Working" : ok ? "Finished" : J.stopped ? "Stopped" : "Did not finish", J.title);
+        sky_box(40, 150, 1200, 490);
         const Uint64 sec = ((run ? SDL_GetTicks() : J.t1) - J.t0) / 1000;
         char b[96];
         snprintf(b, sizeof b, "%d:%02d", (int)(sec / 60), (int)(sec % 60));
-        text(f_head, 1210 - width(f_head, b), 134, NAVY, b);
-        const bool ok = !run && !J.code;
-        const float part = ok ? 1 : J.total ? (float)J.done / (float)J.total : 0;
+        text(f_head, 1210 - width(f_head, b), 172, NAVY, b);
         std::string s = run ? J.phase : ok ? "Finished." : J.stopped ? "Stopped. Start it again to continue." : "It did not finish. The last lines say why.";
         if (run && J.total) snprintf(b, sizeof b, ": %d of %d", J.done, J.total), s += b;
-        text(f_body, 70, 176, run || ok || J.stopped ? NAVY : RED, s, 1140);
-        box(70, 212, 1140, 26, IM_COL32(214, 222, 240, 255), 13);
-        if (part > 0) box(70, 212, std::max(26.f, 1140 * part), 26, ok ? IM_COL32(38, 150, 66, 255) : IM_COL32(40, 120, 215, 255), 13);
-        frame(70, 212, 1140, 26, NAVY, 3, 13);
-        const int rows = 10, n = (int)J.lines.size();
+        text(f_head, 70, 172, run || ok || J.stopped ? NAVY : RED, s, 1040);
+        const float part = ok ? 1 : J.total ? (float)J.done / (float)J.total : 0;
+        box(70, 214, 1140, 24, BLUE, 12);
+        if (part > 0) box(70, 214, std::max(24.f, 1140 * part), 24, ok ? GREEN : YELLOW, 12);
+        frame(70, 214, 1140, 24, CYAN, 2, 12);
+        const int rows = 12, n = (int)J.lines.size();
         log_scroll = std::clamp(log_scroll, 0.f, (float)std::max(0, n - rows));
         const int first = std::max(0, n - rows - (int)log_scroll);
-        dl->PushClipRect(P(70, 250), P(1210, 558), true);
-        for (int i = first; i < std::min(n, first + rows); i++) text(f_body, 70, 250 + (float)(i - first) * 30, GREY, J.lines[(size_t)i]);
+        dl->PushClipRect(P(70, 250), P(1210, 610), true);
+        for (int i = first; i < std::min(n, first + rows); i++) text(f_small, 70, 254 + (float)(i - first) * 29, NAVY, J.lines[(size_t)i]);
         dl->PopClipRect();
-        button(40, 572, 380, 60, it[0].label, 0, top);
-    }
-    if (Q.open) {
-        hits.clear();                       // nothing behind the question takes the mouse
-        dl->AddRectFilled({0, 0}, {OX * 2 + W * S, OY * 2 + H * S}, IM_COL32(10, 18, 50, 170));
-        card(240, 170, 800, 370);
-        text(f_head, 274, 194, NAVY, Q.title);
-        text(f_body, 274, 244, NAVY, Q.body, 732);
-        const float bw = (732 - 16 * (float)(Q.items.size() - 1)) / (float)std::max<size_t>(Q.items.size(), 2);
-        for (int i = 0; i < (int)Q.items.size(); i++) {
-            const float x = 274 + (float)i * (bw + 16);
-            const bool on = i == Q.focus;
-            box(x + 5, 446, bw, 60, NAVY), box(x, 440, bw, 60, on ? YELLOW : WHITE), frame(x, 440, bw, 60, NAVY, on ? 5 : 3);
-            const std::string &s = Q.items[(size_t)i].label;
-            text(f_body, x + (bw - width(f_body, s)) / 2, 454, NAVY, s);
-            hits.push_back({x, 440, bw, 60, i});
+        if (top) {
+            pill(24, 664, 230, Btn::B, run ? "Stop" : "Back", true, back);
+            pill(1000, 664, 256, Btn::RSTICK, "Scroll the log", false, nullptr);
         }
-        if (Q.items.size() == 1) legend({{Glyph::BothButtons, "Close"}});
-        else legend({{Glyph::LeftRight, "Choose"}, {Glyph::A, "Select"}, {Glyph::B, "Cancel"}});
-    } else if (screen == SETTINGS) {
-        legend({{Glyph::Bumpers, "Switch tab"}, {Glyph::UpDown, "Select setting"},
-                {Glyph::LeftRight, "Change value"}, {Glyph::B, "Back", (int)it.size() - 1}}, f);
-    } else if (screen == JOB) {
-        legend({{Glyph::Scroll, "Scroll log"}, {Glyph::BothButtons, it[0].label.c_str()}});
-    } else {
-        legend({{Glyph::UpDown, "Choose"}, {Glyph::A, "Select"}, {Glyph::B, screen == HOME ? "Quit" : "Back"}});
+    }
+    if (Q.open) {                           // the game's question box; its answers are the only thing left to reach
+        hits.clear();
+        dl->AddRectFilled({0, 0}, {OX * 2 + W * S, OY * 2 + H * S}, IM_COL32(4, 10, 40, 165));
+        const int n = (int)Q.items.size();
+        std::vector<float> need;
+        float sum = 16 * (float)(n - 1);
+        const float icon = std::max(glyph(0, 0, Btn::A, false), glyph(0, 0, Btn::B, false));   // Enter is wider than A
+        for (const Item &a : Q.items) need.push_back(width(f_small, up(a.label)) + icon + 46), sum += need.back();
+        const bool stack = sum > 800;       // answers too long for one row go under each other
+        const float bh = 112 + height(f_body, Q.body, 680), y = 330 - (bh + 18 + (stack ? (float)n * 54 : 42)) / 2;
+        sky_box(240, y, 800, bh);
+        text(f_head, 276, y + 30, NAVY, Q.title);
+        text(f_body, 276, y + 74, NAVY, Q.body, 680);
+        float x = 240;
+        for (int i = 0; i < n; i++) {
+            const bool on = i == Q.focus;
+            const Btn b = on ? Btn::A : i == n - 1 && n > 1 ? Btn::B : Btn::NONE;
+            const float w = stack ? 800 : need[(size_t)i] + (800 - sum) / (float)n;
+            pill(x, y + bh + 18 + (stack ? (float)i * 54 : 0), w, b, Q.items[(size_t)i].label, false, Q.items[(size_t)i].act, on, i);
+            if (!stack) x += w + 16;
+        }
+        if (n > 1) pill(1000, 664, 256, stack ? Btn::UPDOWN : Btn::LEFTRIGHT, "Choose", false, nullptr);
     }
 }
 
@@ -703,78 +823,91 @@ static void draw() {
 enum Key { K_UP, K_DOWN, K_LEFT, K_RIGHT, K_A, K_B, K_PREV, K_NEXT, K_N };
 
 static void key(Key k) {
-    if (k == K_PREV || k == K_NEXT) {
-        if (screen == SETTINGS && !Q.open) {
-            group_index = (group_index + (k == K_NEXT ? 1 : group_count - 1)) % group_count;
-            focus[SETTINGS] = group_count;
-            hits.clear();
-        }
-        return;
-    }
-    if (Q.open) {
+    if (Q.open) {                           // focus stays in the question until it is answered
         const int n = (int)Q.items.size();
         if (k == K_LEFT || k == K_UP) Q.focus = (Q.focus + n - 1) % n;
         else if (k == K_RIGHT || k == K_DOWN) Q.focus = (Q.focus + 1) % n;
         else if (k == K_B) close_question();
-        else { const auto act = Q.items[(size_t)Q.focus].act; act(); }   // a copy: the action may ask something else
+        else if (k == K_A) { const auto act = Q.items[(size_t)Q.focus].act; act(); }   // a copy: the action may ask something else
+        return;
+    }
+    if (k == K_B) return back();
+    if (k == K_PREV || k == K_NEXT) {
+        if (screen == SETTINGS) tab(k == K_NEXT ? 1 : -1);
+        return;
+    }
+    if (screen == JOB) {
+        if (k == K_UP || k == K_DOWN) log_scroll += k == K_UP ? 3 : -3;
+        else if (k == K_A && !J.running) back();
         return;
     }
     const std::vector<Item> it = items();
     const int n = (int)it.size();
     int &f = focus[screen];
-    if (screen == SETTINGS && f < group_count && k >= K_UP && k <= K_RIGHT) {
-        if (k == K_UP) f = n - 1;
-        else if (k == K_DOWN) { group_index = f; f = group_count; }
-        else { f = (f + (k == K_LEFT ? group_count - 1 : 1)) % group_count; group_index = f; }
-        hits.clear();
-    }
-    else if (screen == SETTINGS && k == K_UP && f == group_count) f = group_index;
-    else if (screen == SETTINGS && k == K_DOWN && f == n - 1) f = group_index;
-    else if (k == K_B) it.back().act();          // the last one is Back, Stop or Quit
-    else if (k == K_A) it[(size_t)std::clamp(f, 0, n - 1)].act();
-    else if (screen == SETTINGS && (k == K_LEFT || k == K_RIGHT) && f >= group_count && f < n - 1)
-        change_setting(groups[group_index].rows[f - group_count], k == K_LEFT ? -1 : 1);
-    else if (screen == JOB) log_scroll += k == K_UP ? 3 : k == K_DOWN ? -3 : 0;
-    else if (k == K_UP) f = (f + n - 1) % n;
+    f = std::clamp(f, 0, n - 1);
+    if (k == K_UP) f = (f + n - 1) % n;
     else if (k == K_DOWN) f = (f + 1) % n;
+    else if (k == K_A) it[(size_t)f].act();
+    else if (screen == SETTINGS) change_setting(groups[group_index].rows[(size_t)f], k == K_LEFT ? -1 : 1);
 }
 
 static void mouse(float x, float y, bool click) {
+    mouse_at = {x, y};
     for (const Hit &h : hits) {
         const ImVec2 a = P(h.x, h.y), b = P(h.x + h.w, h.y + h.h);
         if (x < a.x || y < a.y || x >= b.x || y >= b.y) continue;
-        (Q.open ? Q.focus : focus[screen]) = h.i;
-        if (click) {
-            key(h.previous ? K_LEFT : K_A);
-            hits.clear(); // the action can replace the page before the next mouse event
+        if (h.focus >= 0) (Q.open ? Q.focus : focus[screen]) = h.focus;
+        if (click && h.click) {
+            const auto c = h.click;
+            hits.clear();                   // the action can replace the page before the next mouse event
+            c();
         }
         return;
     }
 }
 
-// The D-pad and the left stick, with repeat; the right stick scrolls the log.
+static Pad style(SDL_Gamepad *g) {          // the prompts setting of the game, else the pad's own kind
+    const std::string p = cfg_value("AC_PROMPTS");
+    if (p == "xbox") return XBOX;
+    if (p == "playstation") return PLAYSTATION;
+    if (p == "nintendo") return NINTENDO;
+    switch (SDL_GetGamepadType(g)) {
+    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: case SDL_GAMEPAD_TYPE_PS5: return PLAYSTATION;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return NINTENDO;
+    default: return XBOX;
+    }
+}
+
+// The D-pad and the left stick, with repeat; the right stick scrolls the log. A is the button labelled A (or the cross).
 static void pads() {
     static Uint64 next[K_N];
-    static bool held[K_N];
+    static bool held[K_N], seen;
     bool now[K_N] = {};
     int n = 0;
     float scroll = 0;
+    SDL_Gamepad *used = nullptr, *first = nullptr;
     SDL_JoystickID *ids = SDL_GetGamepads(&n);
     for (int i = 0; i < n; i++) {
         SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i]);
         if (!g) continue;
+        first = first ? first : g;
         auto ax = [&](SDL_GamepadAxis a) { return (float)SDL_GetGamepadAxis(g, a) / 32768; };
+        auto bt = [&](SDL_GamepadButton b) { return SDL_GetGamepadButton(g, b); };
         const float x = ax(SDL_GAMEPAD_AXIS_LEFTX), y = ax(SDL_GAMEPAD_AXIS_LEFTY), r = ax(SDL_GAMEPAD_AXIS_RIGHTY);
-        now[K_UP] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -0.6f;
-        now[K_DOWN] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > 0.6f;
-        now[K_LEFT] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -0.6f;
-        now[K_RIGHT] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 0.6f;
-        now[K_A] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_SOUTH);
-        now[K_B] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_EAST);
-        now[K_PREV] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER);
-        now[K_NEXT] |= SDL_GetGamepadButton(g, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER);
-        if (fabsf(r) > 0.2f) scroll = r;
+        const bool swap = SDL_GetGamepadButtonLabel(g, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_B;   // Nintendo: A on the right
+        const bool mine[K_N] = {bt(SDL_GAMEPAD_BUTTON_DPAD_UP) || y < -0.6f, bt(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || y > 0.6f,
+                                bt(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || x < -0.6f, bt(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || x > 0.6f,
+                                bt(swap ? SDL_GAMEPAD_BUTTON_EAST : SDL_GAMEPAD_BUTTON_SOUTH),
+                                bt(swap ? SDL_GAMEPAD_BUTTON_SOUTH : SDL_GAMEPAD_BUTTON_EAST),
+                                bt(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER), bt(SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)};
+        for (int k = 0; k < K_N; k++)
+            if (mine[k]) now[k] = true, used = g;
+        if (fabsf(r) > 0.2f) scroll = r, used = g;
     }
+    if (used) pad = style(used);
+    else if (!seen && first) pad = style(first);   // a pad already there at the start shows its buttons from the first frame
+    seen |= first != nullptr;
     SDL_free(ids);
     log_scroll -= scroll * 0.6f;
     const Uint64 t = SDL_GetTicks();
@@ -796,6 +929,10 @@ static void test_step() {
     static const char *const names[] = {"UP", "DOWN", "LEFT", "RIGHT", "A", "B", "PREV", "NEXT"};
     for (int i = 0; i < K_N; i++)
         if (s == names[i]) key((Key)i);
+    float x, y;                             // CLICK:x:y and HOVER:x:y, in layout units
+    if (sscanf(s.c_str(), "CLICK:%f:%f", &x, &y) == 2) mouse(P(x, y).x, P(x, y).y, true);
+    if (sscanf(s.c_str(), "HOVER:%f:%f", &x, &y) == 2) mouse(P(x, y).x, P(x, y).y, false);
+    if (s == "KEYS" || s == "XBOX" || s == "PS") pad = s == "KEYS" ? KEYS : s == "XBOX" ? XBOX : PLAYSTATION;
     if (s.rfind("WAIT", 0) == 0) wait = atoi(s.c_str() + 4);
     if (s == "QUIT") quit = true;
     if (s.rfind("SHOT=", 0) == 0)
@@ -851,19 +988,22 @@ int main(int, char **) {
             else if (e.type == SDL_EVENT_GAMEPAD_ADDED) SDL_OpenGamepad(e.gdevice.which);
             else if (e.type == SDL_EVENT_GAMEPAD_REMOVED) SDL_CloseGamepad(SDL_GetGamepadFromID(e.gdevice.which));
             else if (e.type == SDL_EVENT_MOUSE_MOTION) mouse(e.motion.x * den, e.motion.y * den, false);
-            else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT) mouse(e.button.x * den, e.button.y * den, true);
-            else if (e.type == SDL_EVENT_MOUSE_WHEEL) log_scroll += e.wheel.y * 3;
+            else if (e.type == SDL_EVENT_WINDOW_MOUSE_LEAVE) mouse_at = {-1, -1};
+            else if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT)
+                pad = KEYS, mouse(e.button.x * den, e.button.y * den, true);
+            else if (e.type == SDL_EVENT_MOUSE_WHEEL) pad = KEYS, log_scroll += e.wheel.y * 3;
             else if (e.type == SDL_EVENT_KEY_DOWN) {
                 const SDL_Keycode k = e.key.key;
+                pad = KEYS;
                 if (k == SDLK_UP) key(K_UP);
                 else if (k == SDLK_DOWN) key(K_DOWN);
                 else if (k == SDLK_LEFT) key(K_LEFT);
                 else if (k == SDLK_RIGHT) key(K_RIGHT);
-                else if (k == SDLK_Q && !e.key.repeat) key(K_PREV);
-                else if (k == SDLK_E && !e.key.repeat) key(K_NEXT);
+                else if ((k == SDLK_Q || k == SDLK_PAGEUP) && !e.key.repeat) key(K_PREV);
+                else if ((k == SDLK_E || k == SDLK_PAGEDOWN) && !e.key.repeat) key(K_NEXT);
                 else if (k == SDLK_TAB) key(e.key.mod & SDL_KMOD_SHIFT ? K_UP : K_DOWN);
                 else if (!e.key.repeat && (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_SPACE)) key(K_A);
-                else if (!e.key.repeat && k == SDLK_ESCAPE) key(K_B);
+                else if (!e.key.repeat && (k == SDLK_ESCAPE || k == SDLK_BACKSPACE)) key(K_B);
             }
         }
         pads();
@@ -871,6 +1011,7 @@ int main(int, char **) {
         SDL_GetRenderOutputSize(ren, &w, &h);
         if (w < 1 || h < 1 || SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
         S = std::min((float)w / W, (float)h / H), OX = ((float)w - W * S) / 2, OY = ((float)h - H * S) / 2;
+        LX = -OX / S, RX = ((float)w - OX) / S;
         fonts();
         ImGui::GetIO().DisplaySize = {(float)w, (float)h};
         ImGui::NewFrame();

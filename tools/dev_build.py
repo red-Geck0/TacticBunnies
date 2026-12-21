@@ -83,6 +83,19 @@ def build(log):
     levels, script = OUT / 'levels.tsv', ROOT / 'tools/level_save.py'
     if not levels.exists() or levels.stat().st_mtime <= script.stat().st_mtime:
         run(log, 'Listing the levels', py, script, 'export', levels)
+    fonts = OUT / 'fonts'   # the launcher's look: the game's own menu fonts, from the player's dump (never in the repository)
+    names = ('mario font v3 solid.otf', 'ubigametexttmp3-bold.otf', 'ubigametexttmp3.otf')
+    if not all((fonts / n).exists() for n in names):
+        if progress:
+            print('== Taking the menu fonts from your game', flush=True)
+        sys.path.insert(0, str(ROOT / 'tools'))
+        from sdf_list import Sdf
+        sdf = Sdf(ROOT / 'targets/romfs/romfs.bin', OUT / 'romfs-index.bin')
+        fonts.mkdir(exist_ok=True)
+        for n in names:
+            part = fonts / (n + '.part')
+            part.write_bytes(b''.join(sdf.data('moria/baked/art/fonts/' + n)))
+            part.replace(fonts / n)
     os.utime(EXE)   # the launcher compares the source files with it
     if full:
         part.unlink(missing_ok=True)

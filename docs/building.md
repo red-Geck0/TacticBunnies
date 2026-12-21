@@ -170,7 +170,11 @@ folder. The folder holds code and data derived from your game: for your own mach
 ## Launcher and first start (Kingdom Battle)
 
 `sh tools/dev_build.sh` (`tools/dev_build.py`) builds the game and `TacticBunnies Launcher.exe` into `build/mrkb/`;
-`--full` makes everything again from `targets/`. `launcher/launcher.cpp` is a program of its own (SDL3, Dear ImGui):
+`--full` makes everything again from `targets/`. `launcher/launcher.cpp` is a program of its own (SDL3, Dear ImGui).
+It is drawn like the game's own menus, in the game's menu fonts, which the build copies from your dump into
+`build/mrkb/fonts/` (never into the repository; without them it uses Windows' fonts). Up/down choose, A/Enter selects,
+B/Esc goes back; LB/RB or Q/E switch the settings tabs, which the D-pad never reaches; the mouse reaches everything.
+The prompts show the buttons of what was used last (Xbox, PlayStation or Nintendo by `prompts`, or the keys).
 
 | Entry | Runs |
 |---|---|
@@ -184,7 +188,8 @@ Translated shaders belong to one kind of GPU. A start waits at most about ten se
 (`WARM_WAIT_MS`, `runtime/gfx_shader.c`); the rest is translated behind the game. `--shot` runs skip all of this: test
 a first start without it, with `AC_SHADER_CACHE` naming an empty folder.
 
-Checks: `python tools/upscaler_files.py test`, and `KB_LAUNCHER_TEST` (keys for the launcher, `launcher.cpp`).
+Checks: `python tools/upscaler_files.py test`, and `KB_LAUNCHER_TEST` (keys, `CLICK:x:y` and `HOVER:x:y` in 1280x720
+layout units, `SHOT=`, for the launcher, `launcher.cpp`). Run it from a copy of `build/mrkb/`: a changed setting is saved.
 
 In Settings, Display controls the window dimensions. Fullscreen uses the monitor's current mode.
 Picture controls how the 16:9 game image is presented. Keep aspect ratio centres it with bars.

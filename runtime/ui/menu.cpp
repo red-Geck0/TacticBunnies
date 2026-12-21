@@ -1486,7 +1486,10 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
         for (int k = 0; k < TAB_COUNT; k++) {
             char label[128];
             snprintf(label, sizeof label, "  %s  ###tab%d", menu_text(kTabNames[k]), k);   // the id stays per language
-            if (!ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0)) continue;
+            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);   // the tabs answer L/R (Q/E) and the mouse, never the D-pad
+            const bool open = ImGui::BeginTabItem(label, nullptr, g_tab_request == k ? ImGuiTabItemFlags_SetSelected : 0);
+            ImGui::PopItemFlag();
+            if (!open) continue;
             g_tab = k;
             if (g_focus_page == k) {
                 if (!to_play) opt_focus_first();
