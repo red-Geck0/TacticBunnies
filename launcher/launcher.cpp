@@ -2,10 +2,10 @@
 // upscaler DLLs. SDL3 for the window and the controller, Dear ImGui's draw lists for the picture. Built by
 // tools/dev_build.py into build/mrkb/; the build jobs need the project folder two levels up, the rest only the game.
 //
-// Up/down choose (left/right too in a question), A/Enter acts, B/Esc goes one step back. On the settings page LB/RB (Q/E)
-// switch the tabs, which the d-pad never reaches, and left/right change the value; the right stick scrolls the log. The
-// mouse hovers and clicks all of it, the button prompts included. The look is the game's own menus, in its own fonts when
-// tools/dev_build.py could take them from the dump. KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,CLICK:x:y,SHOT=x.bmp,QUIT" acts by
+// Up/down choose (left/right too on the upscaler cards and in a question), A/Enter acts, B/Esc goes one step back. On the
+// settings page LB/RB (Q/E) switch the tabs, which the d-pad never reaches, and left/right change the value; the right
+// stick scrolls the log. The mouse hovers and clicks all of it, the button prompts included. The look is the game's pause
+// menu as a poster, in the game's own fonts when tools/dev_build.py could take them from the dump. KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,CLICK:x:y,SHOT=x.bmp,QUIT" acts by
 // itself, one step every ten frames (docs/building.md).
 #include <SDL3/SDL.h>
 #include <windows.h>
@@ -56,16 +56,18 @@ static const unsigned char roboto[] = {
 };
 
 static constexpr float W = 1280, H = 720;   // the layout's own units; scaled to the window
-// The colours of the game's own menus: its main menu bands, option rows, question box and button prompts.
-static constexpr ImU32 BLUE = IM_COL32(0, 81, 181, 255), CYAN = IM_COL32(0, 182, 255, 255), SKY = IM_COL32(200, 239, 255, 255),
-                       INK = IM_COL32(0, 98, 196, 255), NAVY = IM_COL32(26, 38, 92, 255), WHITE = IM_COL32(255, 255, 255, 255),
-                       YELLOW = IM_COL32(255, 210, 0, 255), RED = IM_COL32(206, 28, 48, 255), GREY = IM_COL32(150, 176, 222, 255),
-                       GREEN = IM_COL32(48, 184, 72, 255);
+// The colours of the game's menus: royal blue under lighter stripes, navy cards, a yellow slab, cyan button prompts.
+static constexpr ImU32 BLUE = IM_COL32(0, 81, 181, 255), CYAN = IM_COL32(0, 182, 255, 255), NAVY = IM_COL32(11, 31, 92, 255),
+                       WHITE = IM_COL32(255, 255, 255, 255), YELLOW = IM_COL32(255, 210, 0, 255), AMBER = IM_COL32(240, 168, 0, 255),
+                       DEEP = IM_COL32(6, 42, 120, 255), CARD = IM_COL32(7, 26, 82, 255), STRIP = IM_COL32(6, 26, 78, 255),
+                       STRIPE1 = IM_COL32(10, 95, 204, 255), STRIPE2 = IM_COL32(0, 68, 158, 255), PALE = IM_COL32(191, 211, 255, 255),
+                       SOFT = IM_COL32(201, 214, 245, 255), MUTED = IM_COL32(166, 187, 234, 255), GREEN = IM_COL32(60, 208, 112, 255),
+                       RED = IM_COL32(255, 107, 122, 255);
 
 static SDL_Window *win;
 static SDL_Renderer *ren;
 static SDL_Texture *font_tex;
-static ImFont *f_title, *f_menu, *f_head, *f_body, *f_small;
+static ImFont *f_title, *f_num, *f_huge, *f_menu, *f_head, *f_body, *f_small;   // f_title, f_num, f_huge: the game's logo font
 static float S = 1, OX, OY;                 // layout units to pixels
 static float made_for;                      // the scale the fonts were made for
 static ImDrawList *dl;
@@ -198,38 +200,83 @@ static void check_folder(fs::path cache) {
     cache_status = cfg_shader_cache(path, sizeof path);
 }
 
-// ---- drawing, in the look of the game's own menus: blue bands that break into squares, white pills, light blue boxes
+// ---- drawing: a poster in the game's colours. Royal blue under tilted stripes, the page title on a tilted yellow slab,
+// the chosen thing a white block on a hard yellow shadow, the button prompts on a slanted strip at the bottom
 
-static float LX, RX;                        // the window's left and right edge in layout units (wider than 16:9)
+static float LX, RX, TY, BY;                // the window's edges in layout units (wider or taller than 16:9)
 static ImVec2 mouse_at = {-1, -1};          // pixels
 
 static ImVec2 P(float x, float y) { return {OX + x * S, OY + y * S}; }
 static void box(float x, float y, float w, float h, ImU32 c, float r = 0) { dl->AddRectFilled(P(x, y), P(x + w, y + h), c, r * S); }
-static void frame(float x, float y, float w, float h, ImU32 c, float t, float r = 0) {
-    dl->AddRect(P(x, y), P(x + w, y + h), c, r * S, 0, t * S);
+static void quad(ImVec2 a, ImVec2 b, ImVec2 c, ImVec2 d, ImU32 col) { dl->AddQuadFilled(P(a.x, a.y), P(b.x, b.y), P(c.x, c.y), P(d.x, d.y), col); }
+static void rect(float x, float y, float w, float h, ImU32 c) { quad({x, y}, {x + w, y}, {x + w, y + h}, {x, y + h}, c); }   // smooth when tilted
+// A block leaning forward: its top k further right, its bottom k further left
+static void slant(float x, float y, float w, float h, float k, ImU32 c) { quad({x + k, y}, {x + w + k, y}, {x + w - k, y + h}, {x - k, y + h}, c); }
+static void block(float x, float y, float w, float h, float k, ImU32 c, ImU32 shadow, float d) {
+    slant(x + d, y + d, w, h, k, shadow);
+    slant(x, y, w, h, k, c);
 }
-static void text(ImFont *f, float x, float y, ImU32 c, const std::string &s, float wrap = 0) {
-    dl->AddText(f, f->FontSize, P(x, y), c, s.data(), s.data() + s.size(), wrap * S);
+static float px_of(ImFont *f, float px) { return px > 0 ? px * S : f->FontSize; }   // a size in layout units, else the font's own
+static void text(ImFont *f, float x, float y, ImU32 c, const std::string &s, float wrap = 0, float px = 0) {
+    dl->AddText(f, px_of(f, px), P(x, y), c, s.data(), s.data() + s.size(), wrap * S);
 }
-static float width(ImFont *f, const std::string &s) { return f->CalcTextSizeA(f->FontSize, FLT_MAX, 0, s.c_str()).x / S; }
-static float height(ImFont *f, const std::string &s, float wrap) {
-    return f->CalcTextSizeA(f->FontSize, FLT_MAX, wrap * S, s.c_str()).y / S;
-}
-static float mid(ImFont *f, float cy) { return cy - f->FontSize / S / 2; }   // the top of a line centred on cy
+static float width(ImFont *f, const std::string &s, float px = 0) { return f->CalcTextSizeA(px_of(f, px), FLT_MAX, 0, s.c_str()).x / S; }
+static float mid(ImFont *f, float cy, float px = 0) { return cy - px_of(f, px) / S / 2; }   // the top of a line centred on cy
 static std::string up(std::string s) {
     for (char &c : s) c = (char)toupper((unsigned char)c);
     return s;
+}
+static std::string big(const std::string &s) { return f_title->FindGlyphNoFallback('a') ? s : up(s); }   // capitals only, perhaps
+static float fit(ImFont *f, const std::string &s, float px, float room) { return std::min(px, px * room / width(f, s, px)); }
+static std::string version() {              // the VERSION file at the project's root, built in
+    static const char v[] = {
+#embed "../VERSION"
+        , 0};
+    std::string s = v;
+    while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back();
+    return s;
+}
+// Spaced-out capitals, as the game's small labels; returns the width
+static float spaced(ImFont *f, float px, float x, float y, ImU32 c, const std::string &s, float track, bool draw = true) {
+    float at = x;
+    for (size_t i = 0; i < s.size(); i++) {
+        const std::string ch(1, s[i]);
+        if (draw) text(f, at, y, c, ch, 0, px);
+        at += width(f, ch, px) + (i + 1 < s.size() ? px * track : 0);
+    }
+    return at - x;
+}
+// Wrapped text with room between its lines (ImGui's own wrap sets them tight); returns the height. draw = false measures.
+static float para(ImFont *f, float x, float y, ImU32 c, const std::string &s, float wrap, float px, float lead, bool draw = true) {
+    const float size = px_of(f, px);
+    float at = y;
+    for (size_t i = 0; i <= s.size();) {
+        const size_t nl = std::min(s.find('\n', i), s.size());
+        const std::string part = s.substr(i, nl - i);
+        const char *b = part.c_str(), *end = b + part.size();
+        do {                                // a blank paragraph still takes its line
+            const char *e = f->CalcWordWrapPositionA(size / f->FontSize, b, end, wrap * S);
+            if (e == b && e < end) e++;
+            if (draw) text(f, x, at, c, std::string(b, e), 0, px);
+            at += size / S * lead;
+            for (b = e; b < end && *b == ' '; b++) {}
+        } while (b < end);
+        i = nl + 1;
+    }
+    return at - y;
 }
 static bool over(float x, float y, float w, float h) {
     const ImVec2 a = P(x, y), b = P(x + w, y + h);
     return mouse_at.x >= a.x && mouse_at.y >= a.y && mouse_at.x < b.x && mouse_at.y < b.y;
 }
 
-// What the mouse reaches this frame: hovering moves the focus to `focus` (-1: none), a click runs `click`.
-struct Hit { float x, y, w, h; int focus; std::function<void()> click; };
+// What the mouse reaches this frame: hovering moves the focus to `focus` (-1: none), a click runs `click`. Things drawn
+// tilted keep their turn, so that the mouse is turned back before the test.
+struct Hit { float x, y, w, h; int focus; std::function<void()> click; float deg, px, py; };
 static std::vector<Hit> hits;
+static float hit_deg, hit_px, hit_py;
 static void hit(float x, float y, float w, float h, int focus, std::function<void()> click) {
-    hits.push_back({x, y, w, h, focus, std::move(click)});
+    hits.push_back({x, y, w, h, focus, std::move(click), hit_deg, hit_px, hit_py});
 }
 
 static void fonts() {
@@ -239,20 +286,21 @@ static void fonts() {
     a->Clear();
     wchar_t wd[MAX_PATH];
     GetWindowsDirectoryW(wd, MAX_PATH);
-    // The game's own menu fonts, which tools/dev_build.py takes from the player's dump; else Windows' fonts, else Roboto.
-    auto load = [&](const char *game, const char *windows, float size) {
+    // The game's own fonts, which tools/dev_build.py takes from the player's dump; else Windows' fonts, else Roboto.
+    auto load = [&](const char *game, const char *windows, float size, const ImWchar *ranges = nullptr) {
         std::error_code ec;
         for (const fs::path &p : {dir / "fonts" / game, fs::path(wd) / "Fonts" / windows})
             if (fs::exists(p, ec))
-                if (ImFont *f = a->AddFontFromFileTTF((const char *)p.u8string().c_str(), size * S)) return f;
+                if (ImFont *f = a->AddFontFromFileTTF((const char *)p.u8string().c_str(), size * S, nullptr, ranges)) return f;
         ImFontConfig c;
         c.FontDataOwnedByAtlas = false;
-        return a->AddFontFromMemoryTTF((void *)roboto, sizeof roboto, size * S, &c);
+        return a->AddFontFromMemoryTTF((void *)roboto, sizeof roboto, size * S, &c, ranges);
     };
-    const char *bold = "ubigametexttmp3-bold.otf";   // "Ubi Game Text", the game's menu font
-    f_title = load("mario font v3 solid.otf", "seguibl.ttf", 64);
-    f_menu = load(bold, "seguibl.ttf", 31), f_head = load(bold, "seguisb.ttf", 25);
-    f_body = load("ubigametexttmp3.otf", "segoeui.ttf", 21), f_small = load(bold, "seguisb.ttf", 18);
+    static const ImWchar figures[] = {0x20, 0x20, 0x25, 0x25, 0x30, 0x3A, 0};   // the big progress: digits, % and :
+    const char *mario = "mario font v3 solid.otf", *bold = "ubigametexttmp3-bold.otf";   // "Ubi Game Text", the menus' font
+    f_title = load(mario, "seguibl.ttf", 92), f_num = load(mario, "seguibl.ttf", 34), f_huge = load(mario, "seguibl.ttf", 168, figures);
+    f_menu = load(bold, "seguibl.ttf", 36), f_head = load(bold, "seguisb.ttf", 20);
+    f_body = load("ubigametexttmp3.otf", "segoeui.ttf", 19), f_small = load(bold, "seguisb.ttf", 15);
     unsigned char *px;
     int w, h;
     a->GetTexDataAsRGBA32(&px, &w, &h);
@@ -290,44 +338,43 @@ static void tilt(int from, float deg, ImVec2 c) {   // turns what was drawn sinc
         p = {c.x + x * k - y * s, c.y + x * s + y * k};
     }
 }
-
-// A page title as the game's pause menu has it: big white letters on a hard dark shadow, a yellow line under them, tilted.
-static void title(const std::string &big, const std::string &small) {
-    const int from = dl->VtxBuffer.Size;
-    const std::string t = up(big);
-    text(f_title, 36, 30, IM_COL32(8, 16, 48, 255), t);
-    text(f_title, 40, 24, WHITE, t);
-    text(f_head, 44, 100, YELLOW, small);
-    tilt(from, -2.5f, P(40, 80));
+static void shear(int from, float k, float cy) {   // leans what was drawn since `from` forward around the line cy: italics
+    const float y0 = OY + cy * S;
+    for (int i = from; i < dl->VtxBuffer.Size; i++) dl->VtxBuffer[i].pos.x += (y0 - dl->VtxBuffer[i].pos.y) * k;
 }
 
-// The squares a band of the game's menus breaks into at its open end: x is that end, dir the way it goes (-1 left).
-static void dissolve(float x, float y, float h, int dir) {
-    const int rows = std::max(1, (int)lroundf(h / 12));
-    const float q = h / (float)rows;
-    for (int col = 0; col < 4; col++)
-        for (int row = 0; row < rows; row++)
-            if ((row * 7 + col * 5 + (int)y) % 9 < 7 - col * 2)
-                box(dir > 0 ? x + (float)col * q : x - (float)(col + 1) * q, y + (float)row * q, q, q,
-                    IM_COL32(0, 81, 181, 210 - col * 45));
-}
-
-static void band(float x0, float x1, float y, float h, int open) {   // open: the end that breaks up, -1 left, 1 right, 0 none
-    box(x0, y, x1 - x0, h, BLUE);
-    box(x0, y, x1 - x0, 3, CYAN), box(x0, y + h - 4, x1 - x0, 4, CYAN);
-    if (open) dissolve(open < 0 ? x0 : x1, y, h, open);
-}
-
-static void sky_box(float x, float y, float w, float h) {   // the game's question box: a wide bright edge, a dark line, light blue
-    box(x, y, w, h, CYAN, 18), box(x + 6, y + 6, w - 12, h - 12, BLUE, 13), box(x + 9, y + 9, w - 18, h - 18, SKY, 11);
-}
-
-// The yellow triangle beside a value that can change; smaller ones in the key prompts.
+// The triangle beside a value that can change; smaller ones in the key prompts.
 static void arrow(float x, float cy, int dir, ImU32 col = YELLOW, float k = 1) {
     const float d = (float)dir * k;
     const ImVec2 a = P(x - 9 * d, cy - 13 * k), b = P(x + 11 * d, cy), c = P(x - 9 * d, cy + 13 * k);
     if (dir > 0) dl->AddTriangleFilled(a, b, c, col);
     else dl->AddTriangleFilled(c, b, a, col);   // clockwise either way, for the anti-aliased edge
+}
+
+// The page title on a yellow slab that runs off the top left, turned by deg around (x0, y0); its far end breaks into
+// squares like the bands of the game's menus.
+struct Square { float x, y, s, a; };
+static void slab(float x0, float y0, float w, float h, float deg, float drop, const std::string &name, float size, float tx, float ty,
+                 std::initializer_list<Square> squares) {
+    const int from = dl->VtxBuffer.Size;
+    rect(x0 - 600, y0 - 600 + drop, w + 600, h + 600, DEEP);
+    rect(x0 - 600, y0 - 600, w + 600, h + 600, YELLOW);
+    for (const Square &q : squares) rect(x0 + q.x, y0 + q.y, q.s, q.s, IM_COL32(255, 210, 0, (int)(255 * q.a)));
+    const std::string t = big(name);
+    size = fit(f_title, t, size, w - tx - 40);   // a long title gets smaller, never off the slab
+    text(f_title, x0 + tx + size / 17, y0 + ty + size / 17, AMBER, t, 0, size);
+    text(f_title, x0 + tx, y0 + ty, NAVY, t, 0, size);
+    tilt(from, deg, P(x0, y0));
+}
+static void page_slab(const std::string &name) {
+    slab(-120, 0, 700, 150, -4, 12, name, 68, 160, 56, {{712, 62, 18, 1}, {736, 96, 14, .75f}, {710, 122, 18, .85f}, {758, 72, 10, .45f}});
+}
+static void sticker(float x, float y, float deg, const std::string &s) {   // a white label stuck on at an angle
+    const int from = dl->VtxBuffer.Size;
+    const float w = spaced(f_small, 13, 0, 0, 0, s, 0.12f, false) + 24;
+    rect(x + 4, y + 4, w, 30, DEEP), rect(x, y, w, 30, WHITE);
+    spaced(f_small, 13, x + 12, mid(f_small, y + 15, 13), NAVY, s, 0.12f);
+    tilt(from, deg, P(x + w / 2, y + 15));
 }
 
 // ---- button prompts: the pad's own buttons, or the keys, after what was used last
@@ -360,7 +407,7 @@ static float glyph(float x, float cy, Btn b, bool draw = true) {
         return w;
     }
     if (b == Btn::UPDOWN || b == Btn::LEFTRIGHT) {   // a d-pad, the arms that act in full colour
-        const ImU32 dim = IM_COL32(170, 222, 248, 255);
+        const ImU32 dim = IM_COL32(0, 182, 255, 80);
         if (draw) {
             box(x + 10, cy - 15, 10, 30, b == Btn::UPDOWN ? CYAN : dim, 2);
             box(x, cy - 5, 30, 10, b == Btn::LEFTRIGHT ? CYAN : dim, 2);
@@ -395,20 +442,26 @@ static float glyph(float x, float cy, Btn b, bool draw = true) {
     return 30;
 }
 
-// A prompt as the game draws them: a white pill with a blue edge, its button and what it does. With `click` it is a
-// button for the mouse too (its edge turns yellow under the pointer); `on` fills it yellow: the focused answer of a question.
-static void pill(float x, float y, float w, Btn b, const std::string &label, bool icon_right, std::function<void()> click,
-                 bool on = false, int focus = -1) {
-    const bool hot = click && over(x, y, w, 42);
-    box(x, y, w, 42, on ? YELLOW : WHITE, 21);
-    frame(x, y, w, 42, on ? INK : hot ? YELLOW : CYAN, 3, 21);
+// A button prompt: its button, then what it does in spaced capitals. With `click` the mouse can use it too (it turns
+// yellow under the pointer). Returns the width.
+static float prompt(float x, float cy, Btn b, const std::string &label, const std::function<void()> &click, bool draw = true) {
     const std::string s = up(label);
-    const float gw = glyph(0, 0, b, false), tw = width(f_small, s), ty = mid(f_small, y + 21);
-    const ImU32 ink = on ? NAVY : INK;
-    if (gw == 0) text(f_small, x + (w - tw) / 2, ty, ink, s);
-    else if (icon_right) glyph(x + w - 8 - gw, y + 21, b), text(f_small, x + w - 20 - gw - tw, ty, ink, s);
-    else glyph(x + 8, y + 21, b), text(f_small, x + 20 + gw, ty, ink, s);
-    if (click || focus >= 0) hit(x, y, w, 42, focus, std::move(click));
+    const float gw = glyph(0, 0, b, false), w = gw + 10 + spaced(f_small, 15, 0, 0, 0, s, 0.1f, false);
+    if (!draw) return w;
+    glyph(x, cy, b);
+    spaced(f_small, 15, x + gw + 10, mid(f_small, cy, 15), click && over(x, cy - 18, w, 36) ? YELLOW : WHITE, s, 0.1f);
+    if (click) hit(x, cy - 18, w, 36, -1, click);
+    return w;
+}
+struct Prompt { Btn b; const char *label; std::function<void()> click; };
+static void prompts(std::initializer_list<Prompt> left, std::initializer_list<Prompt> right) {
+    auto edge = [](float x) { return 671.6f - 29.6f * x / W; };   // the strip's top rises to the right
+    quad({LX, edge(LX)}, {RX, edge(RX)}, {RX, BY}, {LX, BY}, STRIP);
+    float x = LX + 44, w = 0;
+    for (const Prompt &p : left) x += prompt(x, 689, p.b, p.label, p.click) + 28;
+    for (const Prompt &p : right) w += prompt(0, 0, p.b, p.label, p.click, false) + 28;
+    x = RX - 44 - w + 28;
+    for (const Prompt &p : right) x += prompt(x, 689, p.b, p.label, p.click) + 28;
 }
 
 // ---- screens
@@ -419,28 +472,17 @@ static Screen screen = HOME;
 static int focus[SCREEN_COUNT];
 static float log_scroll;                    // lines up from the end
 
-static void cloud(float x, float y, float s) {
-    static const float puffs[][3] = {{-52, 8, 28}, {-16, -12, 40}, {26, -4, 34}, {58, 10, 22}};
-    for (int shade = 1; shade >= 0; shade--)    // a lilac underside, as the clouds behind the game's castle have
-        for (const auto &p : puffs)
-            dl->AddCircleFilled(P(x + p[0] * s, y + (p[1] + (float)shade * 7) * s), p[2] * s * S,
-                                shade ? IM_COL32(205, 214, 246, 235) : IM_COL32(255, 255, 255, 240), 40);
-}
-
 static void background(float ww, float wh) {
-    const ImU32 hi = IM_COL32(26, 100, 210, 255), lo = IM_COL32(150, 210, 252, 255);
-    dl->AddRectFilledMultiColor({0, 0}, {ww, wh}, hi, hi, lo, lo);
-    const ImVec2 c = P(1100, -120);
-    for (int i = 0; i < 24; i += 2) {       // sun rays
-        const float a = (float)i * SDL_PI_F / 12, b = (float)(i + 1) * SDL_PI_F / 12, r = ww + wh;
-        dl->AddTriangleFilled(c, {c.x + r * cosf(a), c.y + r * sinf(a)}, {c.x + r * cosf(b), c.y + r * sinf(b)}, IM_COL32(255, 255, 255, 20));
-    }
-    // only where no band lies over them: a sharp cloud between two bands looks like a stripe
-    cloud(960, 62, 0.8f), cloud(1205, 85, 1.1f), cloud(610, 628, 0.75f);
-    if (screen == HOME) cloud(250, 500, 1.3f);
-    dl->AddCircleFilled(P(1080, 1010), 420 * S, IM_COL32(60, 178, 74, 255), 96);
-    dl->AddCircleFilled(P(150, 1130), 520 * S, IM_COL32(38, 150, 66, 255), 96);
-    dl->AddRectFilled({0, OY + 690 * S}, {ww, wh}, IM_COL32(38, 150, 66, 255));
+    dl->AddRectFilled({0, 0}, {ww, wh}, BLUE);
+    const int from = dl->VtxBuffer.Size;    // the tilted stripes of the game's pause menu
+    const float l = LX - 500, w = RX - LX + 1000;
+    rect(l, 150, w, 150, STRIPE1), rect(l, 318, w, 18, IM_COL32(0, 182, 255, 90)), rect(l, 520, w, 110, STRIPE2);
+    tilt(from, -10, P(650, 360));
+    for (float y = TY - 36; y < TY + 400; y += 16)     // halftone dots, fading out of the top right corner
+        for (float x = RX + 34; x > RX - 600; x -= 16) {
+            const float t = hypotf((RX + 40 - x) / 640, (y - TY + 40) / 440) / 1.414f, a = std::clamp((0.7f - t) / 0.6f, 0.f, 1.f);
+            if (a > 0) dl->AddCircleFilled(P(x, y), 2.2f * S, IM_COL32(255, 255, 255, (int)(43 * a)), 6);
+        }
 }
 
 static struct {                             // a question; keeps the input until it is answered
@@ -675,147 +717,254 @@ static std::string info(int i) {
     }
 }
 
+// The home page: the menu turned as the game's own, a card about the chosen entry beside it.
+static void home(const std::vector<Item> &it, int f, bool top) {
+    slab(-120, 16, 820, 216, -5, 14, "TacticBunnies", 88, 170, 72,
+         {{832, 36, 22, 1}, {858, 86, 18, .8f}, {830, 136, 22, .9f}, {882, 56, 14, .55f}, {866, 176, 16, .6f}, {906, 120, 10, .35f}});
+    sticker(560, 150, -5, "VERSION " + version());
+    const int from = dl->VtxBuffer.Size;
+    hit_deg = -8, hit_px = 70, hit_py = 268;
+    float y = 268;
+    for (int i = 0; i < (int)it.size(); i++) {
+        const std::string s = up(it[(size_t)i].label);
+        if (i == f) {                       // a white block on a yellow shadow, a blue cursor before it
+            const float w = 92 + width(f_menu, s, 36);
+            block(70, y, w, 60, 6.4f, WHITE, YELLOW, 8);
+            dl->AddTriangleFilled(P(98, y + 20), P(112, y + 30), P(98, y + 40), BLUE);
+            text(f_menu, 128, mid(f_menu, y + 30, 36), NAVY, s, 0, 36);
+            hit(64, y, w + 12, 60, i, it[(size_t)i].act);
+            y += 70;
+        } else {                            // italic white capitals on a hard shadow
+            const int t = dl->VtxBuffer.Size;
+            text(f_menu, 99, mid(f_menu, y + 23, 28) + 3, IM_COL32(0, 42, 110, 255), s, 0, 28);
+            text(f_menu, 96, mid(f_menu, y + 23, 28), i + 1 == (int)it.size() ? PALE : WHITE, s, 0, 28);
+            shear(t, 0.14f, y + 23);
+            hit(70, y, width(f_menu, s, 28) + 52, 46, i, it[(size_t)i].act);
+            y += 50;
+        }
+    }
+    tilt(from, -8, P(70, 268));
+    hit_deg = 0;
+
+    std::string head, warn;                 // the shader cache's trouble, if it has any
+    if (cache_status == CACHE_FALLBACK)
+        head = "Using a backup shader cache", warn = "The original folder failed a read/write check. Shaders are stored in "
+                                                    "%LOCALAPPDATA%\\TacticBunnies\\shader-cache and may compile again on first use.";
+    else if (cache_status == CACHE_UNAVAILABLE)
+        head = "Shader cache unavailable", warn = "Both shader cache folders failed a read/write check. Check free space and "
+                                                  "folder permissions. Some shaders may fail to compile.";
+    const std::string name = it[(size_t)f].label, body = info(f);
+    const float bh = para(f_body, 0, 0, 0, body, 426, 17, 1.35f, false);
+    const float wh = warn.empty() ? 0 : 28 + para(f_body, 0, 0, 0, warn, 426, 15, 1.35f, false) + 6;
+    const float x = 688, h = 120 + bh + wh + 88, cy = std::max(236.f, 612 - h);   // grows upwards, above the prompts
+    slant(x + 13, cy, 510, h, 13, CARD);
+    slant(x + 30, cy + h - 6, 476, 6, 1, CYAN);
+    const ImVec2 c = P(x + 64, cy + 8);     // the yellow badge on the card's corner
+    dl->AddCircleFilled({c.x + 6 * S, c.y + 10 * S}, 59 * S, DEEP), dl->AddCircleFilled(c, 59 * S, WHITE), dl->AddCircleFilled(c, 52 * S, YELLOW);
+    dl->AddTriangleFilled(P(x + 50, cy - 11), P(x + 80, cy + 8), P(x + 50, cy + 27), NAVY);
+    const std::string t = big(name);
+    text(f_title, x + 140, cy + 30, WHITE, t, 0, fit(f_title, t, 56, 356));
+    float at = cy + 108;
+    at += para(f_body, x + 52, at, SOFT, body, 426, 17, 1.35f) + 16;
+    if (!warn.empty()) {
+        text(f_head, x + 52, at, cache_status == CACHE_FALLBACK ? YELLOW : RED, head, 0, 17);
+        at += 28 + para(f_body, x + 52, at + 28, SOFT, warn, 426, 15, 1.35f) + 6;
+    }
+    const std::string facts[][2] = {{"1.9.5", "GAME"},
+                                    {cache_status == CACHE_PRIMARY ? "OK" : cache_status == CACHE_FALLBACK ? "BACKUP" : "FAILED", "SHADER CACHE"},
+                                    {setting_label({"Upscaling", "TB_UPSCALING"}), "UPSCALING"}};
+    for (int i = 0; i < 3; i++) {
+        const float fx = x + 52 + (float)i * 146;
+        box(fx, at, 134, 2, IM_COL32(0, 182, 255, 128));
+        text(f_num, fx, at + 12, YELLOW, big(facts[i][0]), 0, fit(f_num, big(facts[i][0]), 30, 134));
+        spaced(f_small, 12, fx, at + 48, MUTED, facts[i][1], 0.16f);
+    }
+    if (top) prompts({{Btn::B, "Quit", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Select", it[(size_t)f].act}});
+}
+
+static void settings(int f, bool top) {
+    page_slab("Settings");
+    sticker(410, 100, -4, "SAVED AUTOMATICALLY");
+    rect(LX, 168, RX - LX, 56, STRIP);      // the tabs: LB/RB (Q/E) or a click, never the d-pad
+    rect(LX, 168, RX - LX, 3, CYAN), rect(LX, 223, RX - LX, 1, IM_COL32(255, 255, 255, 30));
+    const float lw = glyph(0, 0, Btn::LB, false), rw = glyph(0, 0, Btn::RB, false), tw = 1060.f / (float)group_count;
+    glyph(44, 197, Btn::LB), hit(36, 171, lw + 16, 52, -1, [] { tab(-1); });
+    glyph(1236 - rw, 197, Btn::RB), hit(1228 - rw, 171, rw + 16, 52, -1, [] { tab(1); });
+    for (int i = 0; i < group_count; i++) {
+        const float x = 110 + (float)i * tw;
+        const std::string s = up(groups[i].name);
+        if (i == group_index) {
+            block(x + 12, 180, tw - 24, 34, 4, WHITE, YELLOW, 5);
+            text(f_head, x + (tw - width(f_head, s, 18)) / 2, mid(f_head, 197, 18), NAVY, s, 0, 18);
+        } else {
+            text(f_head, x + (tw - width(f_head, s, 17)) / 2, mid(f_head, 197, 17), top && over(x, 171, tw, 52) ? WHITE : PALE, s, 0, 17);
+        }
+        hit(x, 171, tw, 52, -1, [i] { group_index = i, focus[SETTINGS] = 0; });
+    }
+    const SettingsGroup &g = groups[group_index];
+    for (int i = 0; i < (int)g.rows.size(); i++) {   // the chosen row white on a yellow shadow, its value between arrows
+        const Setting &row = g.rows[(size_t)i];
+        const bool on = i == f, locked = cfg_from_env(row.key);
+        const float y = 250 + (float)i * 54, cy = y + 24, px = on ? 20 : 18;
+        std::string v = setting_label(row);
+        if (!v.empty() && !isdigit((unsigned char)v[0])) v = up(v);   // 1920x1200 stays as it is
+        if (on) block(48, y - 3, 832, 54, 6, WHITE, YELLOW, 7);
+        else slant(48, y, 832, 48, 5, IM_COL32(4, 20, 66, 204));
+        const ImU32 ink = locked ? MUTED : on ? NAVY : WHITE;
+        text(f_head, 76, mid(f_head, cy, px), ink, up(row.name), 0, px);
+        text(f_head, 720 - width(f_head, v, px) / 2, mid(f_head, cy, px), locked || on ? ink : IM_COL32(207, 224, 255, 255), v, 0, px);
+        if (!locked) {
+            if (on) arrow(590, cy, -1, BLUE, 0.7f), arrow(850, cy, 1, BLUE, 0.7f);
+            hit(560, y, 70, 48, i, [&row] { change_setting(row, -1); });
+            hit(810, y, 70, 48, i, [&row] { change_setting(row, 1); });
+        }
+        hit(48, y, 832, 48, i, [&row] { change_setting(row, 1); });
+    }
+    const Setting &row = g.rows[(size_t)f];  // the chosen setting, large
+    const std::string v = big(setting_label(row));
+    slant(920, 250, 304, 300, 8, CARD);
+    spaced(f_small, 13, 944, 274, CYAN, up(row.name), 0.12f);
+    text(f_num, 944, 302, YELLOW, v, 0, fit(f_num, v, 36, 260));
+    if (cfg_from_env(row.key))
+        para(f_body, 944, 360, SOFT, "This value is set by an environment variable and cannot be changed here.", 256, 15, 1.4f);
+    para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
+    if (top)
+        prompts({{Btn::B, "Back", back}, {Btn::BUMPERS, "Switch tab", [] { tab(1); }}},
+                {{Btn::UPDOWN, "Choose", nullptr}, {Btn::LEFTRIGHT, "Change", nullptr}});
+}
+
+static void files(const std::vector<Item> &it, int f, bool top) {
+    page_slab("Upscaler files");
+    sticker(420, 102, -4, "OPTIONAL DOWNLOADS");
+    for (int i = 0; i < 3; i++) {           // three cards; the chosen one white and lifted
+        const Vendor &v = vendors[i];
+        const bool on = i == f, got = there(v);
+        const float x = 72 + (float)i * 392, y = on ? 192 : 206, sy = y + 334;
+        if (on) block(x, y, 352, 390, 20, WHITE, YELLOW, 10);
+        else block(x, y, 352, 390, 20, CARD, IM_COL32(0, 58, 140, 255), 8);
+        const std::string name = v.name;
+        const size_t sp = name.find(' ');
+        spaced(f_small, 13, x + 40, y + 36, on ? BLUE : CYAN, up(name.substr(0, sp)), 0.16f);
+        text(f_title, x + 38, y + 60, on ? NAVY : WHITE, big(name.substr(sp + 1)), 0, 64);
+        para(f_body, x + 40, y + 142, on ? NAVY : SOFT, v.note, 280, 16, 1.4f);
+        const ImU32 ink = on ? NAVY : WHITE;
+        if (got) {
+            const ImVec2 c = P(x + 54, sy);
+            dl->AddCircleFilled(c, 14 * S, GREEN);
+            dl->PathLineTo(P(x + 47, sy)), dl->PathLineTo(P(x + 52, sy + 5)), dl->PathLineTo(P(x + 61, sy - 5));
+            dl->PathStroke(WHITE, 0, 3 * S);
+            text(f_num, x + 78, mid(f_num, sy, 28), ink, "INSTALLED", 0, 28);
+        } else {
+            float gx = x + 40;
+            if (on) gx += glyph(gx, sy, Btn::A) + 10;
+            text(f_num, gx, mid(f_num, sy, 30), on ? NAVY : YELLOW, "GET IT", 0, 30);
+            text(f_num, x + 312 - width(f_num, v.size, 24), mid(f_num, sy, 24), on ? BLUE : PALE, v.size, 0, 24);
+        }
+        hit(x - 20, y, 392, 390, i, it[(size_t)i].act);
+    }
+    if (top) prompts({{Btn::B, "Back", back}}, {{Btn::LEFTRIGHT, "Choose", nullptr}, {Btn::A, "Select", it[(size_t)f].act}});
+}
+
+static void job(bool top) {
+    std::lock_guard l(J.m);
+    const bool run = J.running, ok = !run && !J.code;
+    page_slab(run ? "Working" : ok ? "Finished" : J.stopped ? "Stopped" : "Did not finish");
+    sticker(420, 102, -4, up(J.title));
+    const Uint64 sec = ((run ? SDL_GetTicks() : J.t1) - J.t0) / 1000;
+    const float part = ok ? 1 : J.total ? (float)J.done / (float)J.total : 0;
+    char t[32], b[32];
+    snprintf(t, sizeof t, "%d:%02d", (int)(sec / 60), (int)(sec % 60));
+    snprintf(b, sizeof b, "%d%%", (int)(part * 100));
+    const std::string figure = ok || J.total ? b : t;   // the share done, else the time when there is no count
+    text(f_huge, 72, 186, DEEP, figure), text(f_huge, 64, 178, WHITE, figure);
+    std::string s = run ? J.phase : ok ? "Finished." : J.stopped ? "Stopped. Start it again to continue." : "It did not finish. The last lines say why.";
+    if (run && J.total) snprintf(b, sizeof b, ": %d of %d", J.done, J.total), s += b;
+    para(f_head, 72, 372, run || ok || J.stopped ? WHITE : RED, s, 470, 21, 1.3f);
+    const ImVec2 c = P(84, 470);            // a clock before the time taken
+    dl->AddCircle(c, 11 * S, PALE, 0, 2.5f * S);
+    dl->AddLine(c, P(84, 463), PALE, 2.5f * S), dl->AddLine(c, P(90, 470), PALE, 2.5f * S);
+    text(f_head, 104, mid(f_head, 470, 19), PALE, t, 0, 19);
+
+    slant(584, 180, 624, 300, 8, CARD);     // the last lines of the output; the right stick scrolls them
+    spaced(f_small, 13, 612, 198, CYAN, "LOG", 0.16f);
+    const int rows = 10, n = (int)J.lines.size();
+    log_scroll = std::clamp(log_scroll, 0.f, (float)std::max(0, n - rows));
+    const int first = std::max(0, n - rows - (int)log_scroll);
+    dl->PushClipRect(P(600, 222), P(1180, 474), true);
+    for (int i = first; i < std::min(n, first + rows); i++)
+        text(f_body, 612, 228 + (float)(i - first) * 24, i == n - 1 ? WHITE : MUTED, J.lines[(size_t)i], 0, 15);
+    dl->PopClipRect();
+    if (n > rows) {                         // where the lines shown are in the whole output
+        const float th = std::max(20.f, 240.f * rows / (float)n), ty = 228 + (240 - th) * (float)first / (float)(n - rows);
+        box(1188, 228, 4, 240, IM_COL32(255, 255, 255, 30), 2), box(1188, ty, 4, th, CYAN, 2);
+    }
+
+    slant(69, 527, 1142, 50, 6.2f, WHITE);  // the progress bar: a white edge, a navy track, yellow stripes
+    slant(72, 530, 1136, 44, 5.5f, CARD);
+    if (part > 0) {
+        const float fw = std::max(20.f, 1136 * part);
+        slant(72, 530, fw, 44, 5.5f, YELLOW);
+        dl->PushClipRect(P(80, 530), P(64 + fw, 574), true);   // clear of the slanted ends
+        for (float x = 72; x < 72 + fw; x += 32) slant(x, 530, 14, 44, 11, IM_COL32(242, 183, 0, 255));
+        dl->PopClipRect();
+    }
+    if (top) prompts({{Btn::B, run ? "Stop" : "Back", back}}, {{Btn::RSTICK, "Scroll the log", nullptr}});
+}
+
+// A question on a yellow banner across the page; its answers are the only thing left to reach.
+static void question() {
+    hits.clear();
+    dl->AddRectFilled({0, 0}, {OX * 2 + W * S, OY * 2 + H * S}, IM_COL32(2, 10, 40, 189));
+    const int n = (int)Q.items.size();
+    const float icon = std::max(glyph(0, 0, Btn::A, false), glyph(0, 0, Btn::B, false));   // Enter is wider than A
+    std::vector<float> need;
+    float sum = 26 * (float)(n - 1);
+    for (const Item &a : Q.items) need.push_back(icon + 62 + spaced(f_head, 17, 0, 0, 0, up(a.label), 0.06f, false)), sum += need.back();
+    const bool stack = sum > 900;           // answers too long for one row go under each other
+    const float bh = std::max(236.f, 140 + para(f_body, 0, 0, 0, Q.body, 880, 19, 1.4f, false));
+    const float ah = stack ? (float)n * 62 - 12 : 50, top = std::max(30.f, (630 - bh - 28 - ah) / 2);
+    const int from = dl->VtxBuffer.Size;
+    hit_deg = -3, hit_px = 640, hit_py = top + bh / 2;
+    rect(LX - 40, top + 14, RX - LX + 80, bh, DEEP), rect(LX - 40, top, RX - LX + 80, bh, YELLOW);
+    const ImVec2 c = P(82, top + 90);
+    dl->AddCircleFilled(c, 57 * S, WHITE), dl->AddCircleFilled(c, 50 * S, NAVY);
+    text(f_title, 82 - width(f_title, "?", 64) / 2, mid(f_title, top + 92, 64), WHITE, "?", 0, 64);
+    const std::string t = big(Q.title);
+    text(f_title, 170, top + 34, NAVY, t, 0, fit(f_title, t, 54, 1040));
+    para(f_body, 172, top + 104, NAVY, Q.body, 880, 19, 1.4f);
+    float x = 172, y = top + bh + 28;
+    for (int i = 0; i < n; i++) {
+        const bool on = i == Q.focus;
+        const Btn btn = on ? Btn::A : i == n - 1 && n > 1 ? Btn::B : Btn::NONE;
+        const std::string s = up(Q.items[(size_t)i].label);
+        const float w = stack ? 600 : need[(size_t)i], gw = btn == Btn::NONE ? 0 : glyph(0, 0, btn, false) + 14;
+        if (on) block(x, y, w, 50, 5, WHITE, YELLOW, 6);
+        else slant(x, y, w, 50, 5, CYAN), slant(x + 2, y + 2, w - 4, 46, 4.6f, CARD);
+        const float tx = x + (w - gw - spaced(f_head, 17, 0, 0, 0, s, 0.06f, false)) / 2;
+        if (gw) glyph(tx, y + 25, btn);
+        spaced(f_head, 17, tx + gw, mid(f_head, y + 25, 17), on ? NAVY : WHITE, s, 0.06f);
+        hit(x - 5, y, w + 10, 50, i, Q.items[(size_t)i].act);
+        if (stack) y += 62;
+        else x += w + 26;
+    }
+    tilt(from, -3, P(640, top + bh / 2));
+    hit_deg = 0;
+    auto pick = [] { const auto a = Q.items[(size_t)Q.focus].act; a(); };   // a copy: the answer may ask something else
+    if (n > 1) prompts({{Btn::B, "Cancel", close_question}}, {{stack ? Btn::UPDOWN : Btn::LEFTRIGHT, "Choose", nullptr}, {Btn::A, "Select", pick}});
+    else prompts({{Btn::B, "Close", close_question}}, {{Btn::A, "Select", pick}});
+}
+
 static void draw() {
     hits.clear();
     const std::vector<Item> it = items();
     int &f = focus[screen];
     f = it.empty() ? 0 : std::clamp(f, 0, (int)it.size() - 1);
     const bool top = !Q.open;
-    if (screen == HOME) {
-        title("TacticBunnies", "Mario + Rabbids Kingdom Battle, on PC");
-        for (int i = 0; i < (int)it.size(); i++) {   // the game's main menu: bands from the right, the chosen one longer
-            const bool on = top && i == f;
-            const float x = on ? 700 : 790, y = 150 + (float)i * 64;
-            band(x, RX, y, 50, -1);
-            text(f_menu, x + 42, mid(f_menu, y + 25), on ? YELLOW : WHITE, up(it[(size_t)i].label));
-            hit(x - 40, y, RX - x + 40, 50, i, it[(size_t)i].act);
-        }
-        const std::string body = info(f);
-        const float h = 92 + height(f_body, body, 520);
-        sky_box(40, 150, 600, h);
-        text(f_head, 70, 174, NAVY, it[(size_t)f].label);
-        text(f_body, 70, 216, NAVY, body, 520);
-        if (cache_status != CACHE_PRIMARY) {
-            const bool backup = cache_status == CACHE_FALLBACK;
-            const std::string s = backup ? "The original folder failed a read/write check. Shaders are stored in "
-                                           "%LOCALAPPDATA%\\TacticBunnies\\shader-cache and may compile again on first use."
-                                         : "Both shader cache folders failed a read/write check. Check free space and folder "
-                                           "permissions. Some shaders may fail to compile.";
-            const float y = 166 + h;
-            sky_box(40, y, 600, 92 + height(f_body, s, 520));
-            text(f_head, 70, y + 24, backup ? NAVY : RED, backup ? "Using a backup shader cache" : "Shader cache unavailable");
-            text(f_body, 70, y + 66, NAVY, s, 520);
-        }
-        if (top) {
-            pill(24, 664, 230, Btn::B, "Quit", true, back);
-            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
-            pill(1000, 664, 256, Btn::A, "Select", false, it[(size_t)f].act);
-        }
-    } else if (screen == SETTINGS) {
-        title("Settings", "Changes are saved at once. F1 in the game has every setting.");
-        band(LX, RX, 140, 50, 0);           // the tabs: LB/RB, or a click; never the d-pad
-        const float lw = glyph(0, 0, Btn::LB, false), rw = glyph(0, 0, Btn::RB, false), tw = 1040.f / (float)group_count;
-        glyph(52, 165, Btn::LB), hit(44, 140, lw + 16, 50, -1, [] { tab(-1); });
-        glyph(1228 - rw, 165, Btn::RB), hit(1220 - rw, 140, rw + 16, 50, -1, [] { tab(1); });
-        for (int i = 0; i < group_count; i++) {
-            const float x = 120 + (float)i * tw;
-            const bool on = i == group_index, hot = top && over(x, 140, tw, 50);
-            const std::string s = up(groups[i].name);
-            text(f_head, x + (tw - width(f_head, s)) / 2, mid(f_head, 164), on ? YELLOW : hot ? WHITE : IM_COL32(178, 212, 255, 255), s);
-            if (on) box(x + 22, 178, tw - 44, 4, YELLOW, 2);
-            hit(x, 140, tw, 50, -1, [i] { group_index = i, focus[SETTINGS] = 0; });
-        }
-        const SettingsGroup &g = groups[group_index];
-        for (int i = 0; i < (int)g.rows.size(); i++) {   // the game's options: the chosen row yellow, its value between arrows
-            const Setting &row = g.rows[(size_t)i];
-            const bool on = top && i == f, locked = cfg_from_env(row.key);
-            const float y = 206 + (float)i * 56, x1 = on ? 1110 : 1050, cy = y + 23;
-            band(LX, x1, y, 46, 1);
-            text(f_head, 60, mid(f_head, cy), locked ? GREY : on ? YELLOW : WHITE, up(row.name));
-            std::string v = setting_label(row);
-            v = (isdigit((unsigned char)v[0]) ? v : up(v)) + (locked ? "  (SET BY ENVIRONMENT)" : "");   // 1920x1200 stays as it is
-            text(f_head, 850 - width(f_head, v) / 2, mid(f_head, cy), locked ? GREY : WHITE, v);
-            if (!locked) {
-                if (on) arrow(672, cy, -1), arrow(1028, cy, 1);
-                hit(640, y, 70, 46, i, [&row] { change_setting(row, -1); });
-                hit(990, y, 70, 46, i, [&row] { change_setting(row, 1); });
-            }
-            hit(LX, y, x1 - LX, 46, i, [&row] { change_setting(row, 1); });
-        }
-        if (top) {
-            pill(24, 664, 200, Btn::B, "Back", true, back);
-            pill(240, 664, 260, Btn::BUMPERS, "Switch tab", false, [] { tab(1); });
-            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
-            pill(1000, 664, 256, Btn::LEFTRIGHT, "Change", false, nullptr);
-        }
-    } else if (screen == FILES) {
-        title("Upscaler files", "Downloaded from their makers when you ask for them");
-        for (int i = 0; i < 3; i++) {
-            const Vendor &v = vendors[i];
-            const bool on = top && i == f, got = there(v);
-            const float y = 160 + (float)i * 128, x1 = on ? 1180 : 1120;
-            band(LX, x1, y, 110, 1);
-            text(f_menu, 60, y + 14, on ? YELLOW : WHITE, up(v.name));
-            text(f_body, 60, y + 56, WHITE, v.note, 820);
-            const std::string s = got ? "INSTALLED" : up(std::string("Get it, ") + v.size);
-            text(f_head, x1 - 50 - width(f_head, s), y + 18, got ? IM_COL32(150, 240, 160, 255) : on ? YELLOW : WHITE, s);
-            hit(LX, y, x1 - LX, 110, i, [&v] { ask_vendor(v); });
-        }
-        if (top) {
-            pill(24, 664, 200, Btn::B, "Back", true, back);
-            pill(784, 664, 200, Btn::UPDOWN, "Choose", false, nullptr);
-            pill(1000, 664, 256, Btn::A, "Select", false, it[(size_t)f].act);
-        }
-    } else {
-        std::lock_guard l(J.m);
-        const bool run = J.running, ok = !run && !J.code;
-        title(run ? "Working" : ok ? "Finished" : J.stopped ? "Stopped" : "Did not finish", J.title);
-        sky_box(40, 150, 1200, 490);
-        const Uint64 sec = ((run ? SDL_GetTicks() : J.t1) - J.t0) / 1000;
-        char b[96];
-        snprintf(b, sizeof b, "%d:%02d", (int)(sec / 60), (int)(sec % 60));
-        text(f_head, 1210 - width(f_head, b), 172, NAVY, b);
-        std::string s = run ? J.phase : ok ? "Finished." : J.stopped ? "Stopped. Start it again to continue." : "It did not finish. The last lines say why.";
-        if (run && J.total) snprintf(b, sizeof b, ": %d of %d", J.done, J.total), s += b;
-        text(f_head, 70, 172, run || ok || J.stopped ? NAVY : RED, s, 1040);
-        const float part = ok ? 1 : J.total ? (float)J.done / (float)J.total : 0;
-        box(70, 214, 1140, 24, BLUE, 12);
-        if (part > 0) box(70, 214, std::max(24.f, 1140 * part), 24, ok ? GREEN : YELLOW, 12);
-        frame(70, 214, 1140, 24, CYAN, 2, 12);
-        const int rows = 12, n = (int)J.lines.size();
-        log_scroll = std::clamp(log_scroll, 0.f, (float)std::max(0, n - rows));
-        const int first = std::max(0, n - rows - (int)log_scroll);
-        dl->PushClipRect(P(70, 250), P(1210, 610), true);
-        for (int i = first; i < std::min(n, first + rows); i++) text(f_small, 70, 254 + (float)(i - first) * 29, NAVY, J.lines[(size_t)i]);
-        dl->PopClipRect();
-        if (top) {
-            pill(24, 664, 230, Btn::B, run ? "Stop" : "Back", true, back);
-            pill(1000, 664, 256, Btn::RSTICK, "Scroll the log", false, nullptr);
-        }
-    }
-    if (Q.open) {                           // the game's question box; its answers are the only thing left to reach
-        hits.clear();
-        dl->AddRectFilled({0, 0}, {OX * 2 + W * S, OY * 2 + H * S}, IM_COL32(4, 10, 40, 165));
-        const int n = (int)Q.items.size();
-        std::vector<float> need;
-        float sum = 16 * (float)(n - 1);
-        const float icon = std::max(glyph(0, 0, Btn::A, false), glyph(0, 0, Btn::B, false));   // Enter is wider than A
-        for (const Item &a : Q.items) need.push_back(width(f_small, up(a.label)) + icon + 46), sum += need.back();
-        const bool stack = sum > 800;       // answers too long for one row go under each other
-        const float bh = 112 + height(f_body, Q.body, 680), y = 330 - (bh + 18 + (stack ? (float)n * 54 : 42)) / 2;
-        sky_box(240, y, 800, bh);
-        text(f_head, 276, y + 30, NAVY, Q.title);
-        text(f_body, 276, y + 74, NAVY, Q.body, 680);
-        float x = 240;
-        for (int i = 0; i < n; i++) {
-            const bool on = i == Q.focus;
-            const Btn b = on ? Btn::A : i == n - 1 && n > 1 ? Btn::B : Btn::NONE;
-            const float w = stack ? 800 : need[(size_t)i] + (800 - sum) / (float)n;
-            pill(x, y + bh + 18 + (stack ? (float)i * 54 : 0), w, b, Q.items[(size_t)i].label, false, Q.items[(size_t)i].act, on, i);
-            if (!stack) x += w + 16;
-        }
-        if (n > 1) pill(1000, 664, 256, stack ? Btn::UPDOWN : Btn::LEFTRIGHT, "Choose", false, nullptr);
-    }
+    if (screen == HOME) home(it, f, top);
+    else if (screen == SETTINGS) settings(f, top);
+    else if (screen == FILES) files(it, f, top);
+    else job(top);
+    if (Q.open) question();
 }
 
 // ---- input
@@ -845,8 +994,9 @@ static void key(Key k) {
     const int n = (int)it.size();
     int &f = focus[screen];
     f = std::clamp(f, 0, n - 1);
-    if (k == K_UP) f = (f + n - 1) % n;
-    else if (k == K_DOWN) f = (f + 1) % n;
+    const bool across = screen == FILES;   // the upscaler cards stand side by side
+    if (k == K_UP || (across && k == K_LEFT)) f = (f + n - 1) % n;
+    else if (k == K_DOWN || (across && k == K_RIGHT)) f = (f + 1) % n;
     else if (k == K_A) it[(size_t)f].act();
     else if (screen == SETTINGS) change_setting(groups[group_index].rows[(size_t)f], k == K_LEFT ? -1 : 1);
 }
@@ -854,8 +1004,14 @@ static void key(Key k) {
 static void mouse(float x, float y, bool click) {
     mouse_at = {x, y};
     for (const Hit &h : hits) {
+        ImVec2 m = {x, y};
+        if (h.deg) {                        // the pointer turned back by the turn the thing was drawn with
+            const ImVec2 c = P(h.px, h.py);
+            const float r = -h.deg * SDL_PI_F / 180, s = sinf(r), k = cosf(r);
+            m = {c.x + (x - c.x) * k - (y - c.y) * s, c.y + (x - c.x) * s + (y - c.y) * k};
+        }
         const ImVec2 a = P(h.x, h.y), b = P(h.x + h.w, h.y + h.h);
-        if (x < a.x || y < a.y || x >= b.x || y >= b.y) continue;
+        if (m.x < a.x || m.y < a.y || m.x >= b.x || m.y >= b.y) continue;
         if (h.focus >= 0) (Q.open ? Q.focus : focus[screen]) = h.focus;
         if (click && h.click) {
             const auto c = h.click;
@@ -1011,7 +1167,7 @@ int main(int, char **) {
         SDL_GetRenderOutputSize(ren, &w, &h);
         if (w < 1 || h < 1 || SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
         S = std::min((float)w / W, (float)h / H), OX = ((float)w - W * S) / 2, OY = ((float)h - H * S) / 2;
-        LX = -OX / S, RX = ((float)w - OX) / S;
+        LX = -OX / S, RX = ((float)w - OX) / S, TY = -OY / S, BY = ((float)h - OY) / S;
         fonts();
         ImGui::GetIO().DisplaySize = {(float)w, (float)h};
         ImGui::NewFrame();

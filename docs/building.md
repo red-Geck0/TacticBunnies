@@ -33,8 +33,8 @@ lists them). Saves go to `build/profile-mrkb` (`TB_PROFILE_DIR` names another fo
 `sh tools/dev_build.sh` (`tools/dev_build.py`) builds the game and `TacticBunnies Launcher.exe` into `build/mrkb/`;
 `--full` makes everything again from `targets/`. `launcher/launcher.cpp` is a program of its own (SDL3, Dear ImGui).
 It is drawn like the game's own menus, in the game's menu fonts, which the build copies from your dump into
-`build/mrkb/fonts/` (never into the repository; without them it uses Windows' fonts). Up/down choose, A/Enter selects,
-B/Esc goes back; LB/RB or Q/E switch the settings tabs, which the D-pad never reaches; the mouse reaches everything.
+`build/mrkb/fonts/` (never into the repository; without them it uses Windows' fonts). Up/down choose (left/right on the
+upscaler cards), A/Enter selects, B/Esc goes back; LB/RB or Q/E switch the settings tabs, which the D-pad never reaches; the mouse reaches everything.
 The prompts show the buttons of what was used last (Xbox, PlayStation or Nintendo by `prompts`, or the keys).
 
 | Entry | Runs |
