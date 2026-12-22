@@ -3,3 +3,23 @@
 - [ ] Carry material colour into off-screen ray hits for diffuse indirect lighting.
 - [ ] Prototype ray-traced reflections on opaque glossy surfaces.
 - [ ] Identify local light sources and trace their shadows in the lighting pass.
+- [ ] Fix the known graphics bugs.
+- [ ] View distance for screen ratios other than 16:9: an option, or applied automatically.
+- [ ] Path tracing, or other graphics enhancements.
+
+# Interface
+
+- [ ] New app icon for the launcher and the game executable.
+- [ ] Better looking performance overlay, with customisation.
+- [ ] Put the F1 options directly into the game's own menu.
+- [ ] Better UI/UX of the options.
+
+# Input
+
+- [ ] Rumble and haptic feedback.
+
+# Project
+
+- [ ] Simpler folder structure, with folder and file names that reflect TacticBunnies rather than other games.
+- [ ] Plan the installation for new users and make sure it is smooth and easy.
+- [ ] Other features.
