@@ -11,6 +11,8 @@
 
 - [x] New app icon for the launcher and the game executable.
 - [ ] Launcher option to skip the intro videos.
+- [ ] Save file management: back up, restore, import and delete saves.
+- [ ] Touch-only and mouse-only support: play the whole game without a controller or keyboard.
 - [ ] Translations of the in-game texts into more languages.
 - [ ] Better looking performance overlay, with customisation.
 - [ ] Put the F1 options directly into the game's own menu.
