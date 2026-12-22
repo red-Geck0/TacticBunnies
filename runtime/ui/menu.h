@@ -29,6 +29,8 @@ void menu_toggle(void);                   // F1 / Esc on the keyboard, Minus+Plu
 // --launcher (gfx_window_probe.c launcher_run): the menu is all there is. It stays open, its first button is "Play", which
 // saves and starts the game in a new process (TB_LAUNCHED tells main.c), and it has no notes about a running game.
 extern int menu_launcher;
+// The boot's "Compiling shaders" screen (gfx_window_probe.c prepare_run) in the menu's place: its progress is gfx_warm.
+extern int menu_prepare;
 void menu_levels(void);                   // F2, Minus+L+R on the pad: the menu at its Levels tab, or closed again
 void menu_perf_cycle(void);               // F10: the performance overlay off, fps, full
 

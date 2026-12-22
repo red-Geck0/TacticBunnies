@@ -321,6 +321,7 @@ void rt_boot(void) {
     check_npdm();
     if (!rt_config()->shot) vk_pipeline_async_enable();   // a --shot image must not depend on build timing
     // Shaders and pipelines recorded in earlier runs are made ready while the modules load; the guest waits for them.
+    gfx_warm.screen = !rt_config()->shot && !rt_config()->boot;   // timed runs keep the short wait
     PlatThread *warm = plat_thread_new(prewarm_main, NULL, "prewarm");
     libc_init();   // host_libc: its overrides must be in place before the relocations
     ldr_load(rt_config()->exefs);
@@ -335,7 +336,8 @@ void rt_boot(void) {
     cb_addr[2] = hostfn_register("<rtld module_finis>", cb_module_finis);
     hostfn_seal();
     uint64_t held = plat_now_ms();
-    if (warm) plat_thread_join(warm);
+    if (warm && gfx_warm.screen) prepare_run(warm);
+    else if (warm) plat_thread_join(warm);
     else vk_pipeline_prewarm();
     settle_resolution();
     held = plat_now_ms() - held;

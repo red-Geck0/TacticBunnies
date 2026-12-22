@@ -889,10 +889,11 @@ void gfx_window_resize(int cw, int chh) {
 }
 
 // Called by vk_shutdown before the device goes away; the window and its thread stay.
-void gfx_window_release_vk(void) {
+int gfx_window_release_vk(void) {
     VkCtx *c = vk_ctx();
     plat_rmutex_lock(&g_pl);
-    if (c && g_started) {
+    int had = c && g_started;
+    if (had) {
         vk_queue_lock();
         vkDeviceWaitIdle(c->device);
         vk_queue_unlock();
@@ -924,6 +925,7 @@ void gfx_window_release_vk(void) {
         g_started = 0;     // the window and its thread stay; the next gfx_window_start makes a new surface
     }
     plat_rmutex_unlock(&g_pl);
+    return had;
 }
 
 void gfx_window_start(void) {

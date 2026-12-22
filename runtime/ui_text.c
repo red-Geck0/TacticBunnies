@@ -527,6 +527,15 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_LEVELS_FAILED] = "Cannot prepare a private save. Wait for saving to finish and try again.",
     [UI_MENU_LEVELS_WAIT] = "Loading level on a temporary save. Press B to stop.",
     [UI_MENU_LEVELS_STOP] = "Automatic loading stopped. Your temporary session will not be saved.",
+    [UI_MENU_SHADERS_TITLE] = "Compiling shaders",
+    [UI_MENU_SHADERS_LOADING] = "Loading shaders",
+    [UI_MENU_SHADERS_COUNT] = "%d of %d shaders",
+    [UI_MENU_SHADERS_PIPES] = "%d of %d pipelines",
+    [UI_MENU_SHADERS_ETA] = "About %d min left",
+    [UI_MENU_SHADERS_DESC] = "The shaders are being prepared for this graphics card. This is needed only once. Progress is kept if you close the game.",
+    [UI_MENU_SHADERS_NOTE] = "Playing now is possible. The rest is compiled during play and can cause stutter.",
+    [UI_MENU_SHADERS_PLAY] = "Play now",
+    [UI_MENU_SHADERS_ENDING] = "Starting the game",
     [UI_MENU_LEVELS_ROW_DESC] = "Loads this level (%s).\n\nIt is played in a copy of your save, with the "
                                 "heroes and weapons you have now. What you do there is not kept: the next normal start "
                                 "goes on with your own save.",

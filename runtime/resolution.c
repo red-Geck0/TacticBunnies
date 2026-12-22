@@ -157,6 +157,7 @@ void res_hud_tick(void) {
     static unsigned now, seen = ~0u;
     static const char *up;
     static float want, own;
+    if (!ldr_module(0)) return;   // --probe-vkexec presents without a game in memory
     float *factor = *(float **)(uintptr_t)(MOD_MAIN_BASE + SCALE_GOT);
     if (!factor) return;
     if (*factor != want) own = *factor;   // the game's, 0.8333 docked

@@ -42,6 +42,7 @@ extern "C" {
 #include "cfg.h"
 
 #include "fs.h"
+#include "gfx_warm.h"
 #include "input.h"
 #include "input_map.h"
 #include "levels.h"
@@ -99,7 +100,7 @@ static std::atomic<int> g_reset;    // opened or closed since the last laid-out 
 // g_open, the input block and the log line change together under open_lock, so they cannot disagree when the window thread
 // (F1, Esc), the polling thread (combo) and the present path (Continue, B) race.
 static PlatMutex open_lock = PLAT_MUTEX_INIT;
-extern "C" { int menu_launcher; }
+extern "C" { int menu_launcher, menu_prepare; }
 static int g_failed_flag();
 
 // want 0 or 1 sets the state; -1 flips it. Returns the new state.
@@ -359,6 +360,8 @@ static void add_row_glyphs(void *ctx, const char *text) {
     static_cast<ImFontGlyphRangesBuilder *>(ctx)->AddText(text);
 }
 
+static ImFont *g_title, *g_figures;   // the compile screen's, in the game's logo font; NULL without it
+
 static int fonts_up(float scale) {
     enum { N = 16 };
     ImFontAtlas *fa = ImGui::GetIO().Fonts;
@@ -406,12 +409,25 @@ static int fonts_up(float scale) {
         fa->AddFontFromMemoryTTF(data[merged], (int)size, 26.0f * scale, &mc, ranges[merged].Data);
         merged++;
     }
+    g_title = g_figures = NULL;
+    uint8_t *logo = NULL;
+    char exe[512];
+    if (char *sep = menu_prepare && plat_exe_path(exe, sizeof exe) ? plat_last_sep(exe) : NULL) {
+        uint64_t size = 0;   // tools/dev_build.py takes it from the player's dump, for the launcher too
+        static const ImWchar figures[] = {'%', '%', '0', '9', 0};
+        snprintf(sep + 1, sizeof exe - (size_t)(sep + 1 - exe), "fonts/mario font v3 solid.otf");
+        if ((logo = plat_file_read(exe, &size)) && font_usable(logo, size)) {
+            g_title = fa->AddFontFromMemoryTTF(logo, (int)size, 92.0f * scale, &fc);
+            g_figures = fa->AddFontFromMemoryTTF(logo, (int)size, 240.0f * scale, &fc, figures);
+        }
+    }
     vk_queue_lock();   // the upload submits on the queue and waits for it
     int ok = ImGui_ImplVulkan_CreateFontsTexture();
     vk_queue_unlock();
     fa->ClearInputData();   // the glyphs are in the texture: the font files and the pixels are not needed again
     fa->ClearTexData();
     for (uint8_t *d : data) free(d);
+    free(logo);
     rt_log("menu: font atlas at %.1f px, %d of %d system fonts merged (language names and catalogs)", 26.0f * scale,
            merged, tried);
     g_font_scale = ok ? scale : 0;
@@ -1545,6 +1561,96 @@ static void layout_menu(uint32_t w, uint32_t h, float scale) {
     ImGui::End();
 }
 
+// The boot's compile screen, in the launcher's look (launcher/launcher.cpp), in its 1280x720 units.
+static void layout_prepare(uint32_t w, uint32_t h, bool open) {
+    const float S = fminf((float)w / 1280, (float)h / 720), ox = ((float)w - 1280 * S) / 2, oy = ((float)h - 720 * S) / 2;
+    const float W = (float)w, H = (float)h;
+    const ImU32 white = IM_COL32(255, 255, 255, 255), navy = IM_COL32(11, 31, 92, 255), yellow = IM_COL32(255, 210, 0, 255),
+                deep = IM_COL32(6, 42, 120, 255), card = IM_COL32(7, 26, 82, 255), pale = IM_COL32(201, 214, 245, 255);
+    ImDrawList *dl = ImGui::GetBackgroundDrawList();
+    auto P = [&](float x, float y) { return ImVec2(ox + x * S, oy + y * S); };
+    auto band = [&](float y, float height, float rise, ImU32 c) {   // across the window, its right end `rise` higher
+        float a = oy + y * S, b = a - rise * S, d = height * S;
+        dl->AddQuadFilled(ImVec2(0, a), ImVec2(W, b), ImVec2(W, b + d), ImVec2(0, a + d), c);
+    };
+    auto slant = [&](float x, float y, float bw, float bh, float k, ImU32 c) {
+        dl->AddQuadFilled(P(x + k, y), P(x + bw + k, y), P(x + bw - k, y + bh), P(x - k, y + bh), c);
+    };
+    auto text = [&](ImFont *f, float px, float x, float y, ImU32 c, const char *s, float wrap = 0) {
+        dl->AddText(f, px * S, P(x, y), c, s, NULL, wrap * S);
+    };
+    dl->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 81, 181, 255));
+    band(270, 150, 225, IM_COL32(10, 95, 204, 255));
+    band(640, 110, 225, IM_COL32(0, 68, 158, 255));
+
+    ImFont *body = ImGui::GetFont();
+    const char *title = menu_text(gfx_warm.made ? UI_MENU_SHADERS_TITLE : UI_MENU_SHADERS_LOADING);
+    ImFont *tf = g_title;
+    for (const char *p = title; *p; p++)
+        if ((uint8_t)*p >= 0x80) tf = NULL;   // the logo font has no other script
+    if (!tf) tf = body;
+    const float tw = tf->CalcTextSizeA(60 * S, FLT_MAX, 0, title).x / S, end = 64 + tw + 70;
+    for (int i = 0; i < 2; i++) {             // the title's yellow slab, off the top left, over its shadow
+        float d = i ? 0.f : 12.f;
+        dl->AddQuadFilled(ImVec2(0, 0), P(end - 10, -oy / S), P(end, 112 + d), ImVec2(0, oy + (154 + d) * S), i ? yellow : deep);
+    }
+    text(tf, 60, 67, 45, IM_COL32(240, 168, 0, 255), title);
+    text(tf, 60, 64, 42, navy, title);
+
+    const int step = gfx_warm.step;
+    const int total = (int)gfx_warm.total, done = (int)gfx_warm.done;
+    const float part = step && total > 0 ? fminf((float)done / (float)total, 1) : 1;
+    char b[160];
+    snprintf(b, sizeof b, "%d%%", (int)(part * 100));
+    ImFont *ff = g_figures ? g_figures : body;
+    text(ff, 160, 72, 218, deep, b), text(ff, 160, 64, 210, white, b);
+
+    // the time left, from the pace since the screen opened
+    static uint64_t t0;
+    static int from, of;
+    if (!t0 || of != step) t0 = plat_now_ns(), from = done, of = step;
+    const double sec = (double)(plat_now_ns() - t0) / 1e9;
+    if (step) {
+        snprintf(b, sizeof b, menu_text(step == 2 ? UI_MENU_SHADERS_PIPES : UI_MENU_SHADERS_COUNT), done, total);
+        text(body, 24, 600, 250, white, b);
+        if (step == 1 && open && sec > 10 && done > from + 20) {
+            snprintf(b, sizeof b, menu_text(UI_MENU_SHADERS_ETA), (int)(sec * (total - done) / (done - from) / 60) + 1);
+            text(body, 20, 600, 284, pale, b);
+        }
+    }
+    if (gfx_warm.made) text(body, 18, 600, 330, pale, menu_text(UI_MENU_SHADERS_DESC), 600);
+
+    slant(69, 447, 1142, 50, 6.2f, white);    // the bar: a white edge, a navy track, yellow
+    slant(72, 450, 1136, 44, 5.5f, card);
+    if (part > 0) slant(72, 450, fmaxf(12, 1136 * part), 44, 5.5f, yellow);
+
+    if (!open || gfx_warm.skip || step == 2) {   // the pipelines take seconds and are always waited for
+        text(body, 22, 72, 560, white, menu_text(UI_MENU_SHADERS_ENDING));
+        return;
+    }
+    text(body, 18, 72, 536, pale, menu_text(UI_MENU_SHADERS_NOTE), 760);
+    // the one button: it has the cursor from the first frame on; A, Enter, a click, or B and Esc use it
+    const char *play = menu_text(UI_MENU_SHADERS_PLAY);
+    const float bw = body->CalcTextSizeA(24 * S, FLT_MAX, 0, play).x / S + 80, bx = 1200 - bw;
+    slant(bx + 8, 548, bw, 60, 6.4f, deep);
+    slant(bx - 5, 535, bw + 10, 70, 7.5f, yellow), slant(bx, 540, bw, 60, 6.4f, white);   // yellow: the focus frame
+    dl->AddTriangleFilled(P(bx + 24, 560), P(bx + 38, 570), P(bx + 24, 580), IM_COL32(0, 81, 181, 255));
+    text(body, 24, bx + 54, 558, navy, play);
+    ImGui::SetNextWindowPos(P(bx, 540));
+    ImGui::SetNextWindowSize(ImVec2(bw * S, 60 * S));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, 0);   // its frame is not slanted
+    ImGui::Begin("##prepare", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                                           ImGuiWindowFlags_NoSavedSettings);
+    if (ImGui::InvisibleButton("##play", ImVec2(bw * S, 60 * S), ImGuiButtonFlags_EnableNav)) set_open(0);
+    ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+    ImGui::SetNavCursorVisible(true);
+    if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) set_open(0);   // Esc: the window thread closes the menu
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+}
+
 static int g_save_pending;   // a changed setting still waits for its write to tacticbunnies.ini (opt_save_tick)
 
 // ---- the performance overlay (TB_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
@@ -1896,7 +2002,7 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
             if (const char *f = cfg_get("TB_MENU_TEST_FOCUS")) opt_focus_key(f);
             set_open(1);
             open = true;
-        } else if (!g_perf_mode && !level_pending() && !level_stopped()) {
+        } else if (!menu_prepare && !g_perf_mode && !level_pending() && !level_stopped()) {
             return 0;
         }
     }
@@ -1952,8 +2058,9 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     }
     ImGui_ImplVulkan_NewFrame();
     ImGui::NewFrame();
-    if (open) layout_menu(t->width, t->height, scale);
-    perf_draw(t, scale);
+    if (menu_prepare) layout_prepare(t->width, t->height, open);
+    else if (open) layout_menu(t->width, t->height, scale);
+    if (!menu_prepare) perf_draw(t, scale);
     level_note_draw(t, scale);
     ImGui::Render();
     if (open) g_save_pending = opt_save_tick(0);

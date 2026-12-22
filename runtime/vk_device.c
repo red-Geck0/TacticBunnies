@@ -496,7 +496,7 @@ static int create_device(void) {
 static long g_errors_total;     // outlives the device so the probe can print it after vk_shutdown
 
 static void destroy_all(void) {
-    gfx_window_release_vk();
+    int presented = gfx_window_release_vk();
     g_oob_queue = VK_NULL_HANDLE;
     if (g_vk.device) vkDeviceWaitIdle(g_vk.device);
     if (g_vk.device) vk_astc_release();
@@ -506,13 +506,16 @@ static void destroy_all(void) {
     if (g_vk.timeline) vkDestroySemaphore(g_vk.device, g_vk.timeline, NULL);
     vk_headroom_stop();
     if (g_vk.vma) vmaDestroyAllocator(g_vk.vma);
-    if (g_vk.device) vkDestroyDevice(g_vk.device, NULL);
-    if (g_vk.messenger) {
+    // Intel's driver (101.9261, Arc B390) faults in vkDestroyDevice once the device has presented, with nothing left on it
+    // and no validation error. Only probes get here, at their end: the process exit takes the device.
+    int keep = presented && g_vk.props.vendorID == 0x8086;
+    if (g_vk.device && !keep) vkDestroyDevice(g_vk.device, NULL);
+    if (g_vk.messenger && !keep) {
         PFN_vkDestroyDebugUtilsMessengerEXT f =
             (PFN_vkDestroyDebugUtilsMessengerEXT)vkGetInstanceProcAddr(g_vk.instance, "vkDestroyDebugUtilsMessengerEXT");
         if (f) f(g_vk.instance, g_vk.messenger, NULL);
     }
-    if (g_vk.instance) vkDestroyInstance(g_vk.instance, NULL);
+    if (g_vk.instance && !keep) vkDestroyInstance(g_vk.instance, NULL);
     g_errors_total += g_vk.validation_errors;
     memset(&g_vk, 0, sizeof g_vk);
 }

@@ -326,6 +326,41 @@ int launcher_run(void) {
     return fail("the menu");
 }
 
+// The boot prewarm (boot.c) is joined here. When shaders are missing and it takes longer than a moment, or reading
+// the cached ones from a slow disk takes very long, the window opens early with the progress (ui/menu.cpp layout_prepare); its button or B ends the wait (gfx_warm.skip).
+void prepare_run(PlatThread *warm) {
+    static const float blue[4] = {0, 0.32f, 0.71f, 1};
+    for (uint64_t t0 = plat_now_ms(), p0 = 0;;) {
+        if (plat_thread_join_ns(warm, 50000000u)) return;
+        uint64_t now = plat_now_ms();
+        int32_t step = gfx_warm.step;   // set once the device is up
+        if (step == 2 && !p0) p0 = now;   // cached pipelines take under a second
+        if ((step == 1 && now - t0 > (gfx_warm.made ? 1000 : 8000)) || (p0 && now - p0 > 1000)) break;
+    }
+    rt_log("boot: the compile screen is shown (%lld of %lld done)", (long long)gfx_warm.done,
+           (long long)gfx_warm.total);
+    gfx_window_start();
+    Source s = {0};
+    int ok = source_create(&s) && source_clear(&s, 1, blue);
+    if (!ok) gfx_warm.skip = 1;   // no picture: not a long wait without one
+    menu_prepare = 1;
+    if (ok) menu_toggle();
+    while (!plat_thread_join_ns(warm, 8000000u)) {
+        if (!ok) continue;
+        input_poll_paused(0);
+        vk_present_image(s.img, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_FORMAT_R8G8B8A8_UNORM, SRC_W, SRC_H, NULL);
+        __atomic_add_fetch(&gfx_counters.repeats, 1, __ATOMIC_RELAXED);   // the menu's test hooks count them
+        if (!menu_is_open()) gfx_warm.skip = 1;
+    }
+    menu_prepare = 0;
+    if (menu_is_open()) menu_toggle();
+    vk_queue_lock();
+    vkDeviceWaitIdle(vk_ctx()->device);   // the last present read the picture
+    vk_queue_unlock();
+    source_destroy(&s);
+    rt_log("boot: the compile screen ends%s", gfx_warm.skip ? ": the player starts now, the rest follows behind the game" : "");
+}
+
 int probe_window(void) {
     vk_hdr_off();   // the checks read 8-bit swapchain pixels
     if (!menu_font_check()) return fail("the menu's font check takes a damaged font or refuses a good one");

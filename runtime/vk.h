@@ -232,7 +232,7 @@ void gfx_window_resize(int client_w, int client_h);   // programmatic resize; re
 int gfx_display_height(void);
 void gfx_vsync_bind_counter(volatile int32_t *counter);  // host-side stand-in for a bound event: incremented per tick
 unsigned gfx_window_focus_messages(void);          // OE_MSG_FOCUS_STATE_CHANGED pushes made by the window thread
-void gfx_window_release_vk(void);                  // vk_shutdown calls it first: destroys swapchain, surface, present objects
+int gfx_window_release_vk(void);                   // vk_shutdown calls it first: destroys swapchain, surface, present objects; 1 if there were any
 long vk_validation_errors_total(void);             // validation errors since the first vk_init, across vk_shutdown
 
 // ---- memory and textures (vk_memory.c, vk_texture.c)

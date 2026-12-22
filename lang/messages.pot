@@ -2270,6 +2270,42 @@ msgctxt "UI_MENU_LEVELS_STOP"
 msgid "Automatic loading stopped. Your temporary session will not be saved."
 msgstr ""
 
+msgctxt "UI_MENU_SHADERS_TITLE"
+msgid "Compiling shaders"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_LOADING"
+msgid "Loading shaders"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_COUNT"
+msgid "%d of %d shaders"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_PIPES"
+msgid "%d of %d pipelines"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_ETA"
+msgid "About %d min left"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_DESC"
+msgid "The shaders are being prepared for this graphics card. This is needed only once. Progress is kept if you close the game."
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_NOTE"
+msgid "Playing now is possible. The rest is compiled during play and can cause stutter."
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_PLAY"
+msgid "Play now"
+msgstr ""
+
+msgctxt "UI_MENU_SHADERS_ENDING"
+msgid "Starting the game"
+msgstr ""
+
 msgctxt "UI_MENU_LEVELS_CHAPTER_DESC"
 msgid "Shows the levels of this chapter in the order of the story."
 msgstr ""

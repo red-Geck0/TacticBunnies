@@ -1610,22 +1610,26 @@ typedef struct {
     volatile int64_t next, done;
     volatile int32_t missing, other_cached;
     uint64_t late;                                         // plat_now_ms from which nothing is translated; 0 never
+    int64_t xl0;                                           // n_xlated at the start
     int idle;                                              // on idle-priority threads, behind the game
 } Warm;
 
 // [mrkb] How long the game's start may wait for translations. The translated shaders belong to one kind of GPU: the
 // first start on another one finds none of them, and translating them all took over ten minutes without a window.
 // What is left is translated behind the game, or ahead of it by --compile-shaders (the launcher).
+// A start with the "Compiling shaders" screen (gfx_warm.screen) waits until the player ends it instead.
 #define WARM_WAIT_MS 10000
+
+GfxWarm gfx_warm;
 
 static void warm_worker(void *arg) {
     Warm *w = arg;
     if (w->idle) plat_thread_priority(PLAT_PRIO_IDLE);
     for (;;) {
         size_t i = (size_t)plat_inc64(&w->next) - 1;
-        if (i >= w->n_named + w->n_other) return;
+        if (i >= w->n_named + w->n_other || (gfx_warm.skip && !w->idle)) return;
+        int xlate = !w->late || plat_now_ms() < w->late;
         if (i < w->n_named) {
-            int xlate = !w->late || plat_now_ms() < w->late;
             if (!(w->out[i] = gfx_shader_load_input(w->named[i], xlate))) plat_inc32(&w->missing);
         } else {
             const uint8_t *iid = w->other[i - w->n_named];
@@ -1635,9 +1639,10 @@ static void warm_worker(void *arg) {
             key_hex(key, hex);
             snprintf(p, PATH_CAP + 80, "%s/%s.spv", cache_dir, hex);
             if (pack_find(PACK_SPV, key) || file_exists(p)) plat_inc32(&w->other_cached);
-            else gfx_shader_load_input(iid, 1);
+            else if (xlate) gfx_shader_load_input(iid, 1);
         }
         plat_inc64(&w->done);
+        if (!w->idle) gfx_warm.done = w->done, gfx_warm.made = (int64_t)n_xlated - w->xl0;
     }
 }
 
@@ -1709,11 +1714,12 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
     uint64_t xl0 = (uint64_t)n_xlated, fail0 = (uint64_t)n_failures;
     uint8_t (*sorted)[32] = n ? malloc(n * 32) : NULL;
     if (sorted) memcpy(sorted, iids, n * 32), qsort(sorted, n, 32, iid_cmp);
-    Warm w = {.named = iids, .n_named = n, .out = out};
+    Warm w = {.named = iids, .n_named = n, .out = out, .xl0 = (int64_t)xl0};
     if (all) w.n_other = other_inputs(sorted, sorted ? n : 0, &w.other);
-    else w.late = plat_now_ms() + WARM_WAIT_MS;
+    else if (!gfx_warm.screen) w.late = plat_now_ms() + WARM_WAIT_MS;
     free(sorted);
     size_t total = w.n_named + w.n_other;
+    gfx_warm.total = (int64_t)total, gfx_warm.step = 1;
     threads = threads < 1 ? 1 : threads > 64 ? 64 : threads;
     if ((size_t)threads > total) threads = (int)(total ? total : 1);
     svc_set_limit(procs);
@@ -1732,6 +1738,7 @@ void gfx_shader_prewarm(const uint8_t (*iids)[32], size_t n, const GfxShader **o
            (long)w.missing, w.n_other, (long)w.other_cached, (unsigned long long)((uint64_t)n_xlated - xl0),
            (unsigned long long)((uint64_t)n_failures - fail0), procs, k, (double)plat_now_ms() - t0);
     free(w.other);
+    gfx_warm.step = 0;
     if (all) return;
     Warm *b = calloc(1, sizeof *b);   // every stored input, the named ones the wait left out among them
     if (!b) return;

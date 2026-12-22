@@ -1,6 +1,7 @@
 // Interface of the graphics layer: window, shader service, back ends and the NVN front end.
 #pragma once
 #include <stdint.h>
+#include "gfx_warm.h"
 #include "host.h"
 #include "nvn_obj.h"
 

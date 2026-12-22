@@ -2408,6 +2408,7 @@ static void warm_builder(void *arg) {
         }
         K.promoted += j->demanded;
         K.left--;
+        gfx_warm.done = gfx_warm.total - (int64_t)K.left;
         if (!--A.inflight) plat_cond_broadcast(&A.idle);
         plat_cond_broadcast(&done_cv);
         free(j);
@@ -2493,6 +2494,7 @@ void vk_pipeline_prewarm(void) {
         else pipe_miss(&s, &k, h, 2, &q), queued += (uint32_t)q;
     }
     K.loading = 0;
+    gfx_warm.done = 0, gfx_warm.total = queued, gfx_warm.step = queued ? 2 : 0;
     plat_mutex_unlock(&P.lock);
     free(ids), free(sh);
 
@@ -2506,6 +2508,7 @@ void vk_pipeline_prewarm(void) {
             rt_log("vk_pipeline: prewarm: %u of %u pipelines, %.0f ms", K.built + K.failed, queued, now_ms() - t1);
     plat_mutex_lock(&P.lock);
     while (K.left) plat_cond_wait(&done_cv, &P.lock);   // jobs a pool worker took
+    gfx_warm.step = 0;
     rt_log("vk_pipeline: prewarm: %zu records in %s: %u pipelines built, %u failed, %u already built, %u dropped "
            "(shader neither cached nor stored); shaders %.0f ms, pipelines %.0f ms on %d threads, total %.0f ms",
            n, K.path, K.built, K.failed, known, dropped, t1 - t0, now_ms() - t1, nt, now_ms() - t0);
