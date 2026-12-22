@@ -44,7 +44,8 @@ The prompts show the buttons of what was used last (Xbox, PlayStation or Nintend
 | Install game | `tools/install.py`; only while there is no build. Its `!! ` line is what the launcher tells the player |
 | Play | `tacticbunnies.exe` |
 | Settings | Display, picture, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
-| Update build / Compile build | `tools/dev_build.py` / `tools/dev_build.py --full`; there are no online releases to fetch |
+| Check for updates | In a release only. `tools/update.py check` at the launcher's start (`UPDATE_CHECK=0` turns that off) and on request; `tools/update.py install` once the player agreed |
+| Update build / Compile build | `tools/dev_build.py` (only in a copy of the repository) / `tools/dev_build.py --full` |
 | Compile shaders | `tacticbunnies.exe --compile-shaders`: every stored shader, for the GPU of the settings |
 | Upscaler files | `tools/upscaler_files.py nvidia|intel|amd`, after the player accepted the licence |
 
@@ -84,8 +85,17 @@ permissions or set `shader_cache` in `tacticbunnies.ini` to a writable directory
 and playing needs (`KEEP` and `DROP` in the script: a new file the build reads has to be named there) into
 `TacticBunnies-<VERSION>-windows.zip` (after a `tools/dev_build.sh`). `tools/release_readme.txt` is its README.txt. In it
 the launcher stands at the top as `TacticBunnies.exe` and works on `build/mrkb/` below it. The script refuses game files, keys and the vendors'
-DLLs. It says "DO NOT PUBLISH" while `toolchain/licenses/` lacks one of the licence texts it names. Test a release in an
-unpacked copy: one install from a folder, and `tools/install.py` with a base game alone, which it must refuse.
+DLLs. It says "DO NOT PUBLISH" while `toolchain/licenses/` lacks one of the licence texts it names.
+
+To publish: raise `VERSION`, build, make the zip, and put it on a GitHub release with the tag `v<VERSION>`, under the zip's
+own name. Launchers offer it as soon as it is there; pre-releases are ignored. The first four lines of the description
+(headings left out) are what the launcher shows. `tools/data/files.txt` in the zip lists its files: an update replaces what
+differs, removes what the new list no longer has and touches nothing else. A change in `recomp/` or the compiler makes the
+player's PC build everything again. To try it without GitHub, set `TB_UPDATE_URL` to an answer in the form of its
+`releases/latest` (`tools/update.py test` checks the parts).
+
+Test a release in an unpacked copy: one install from a folder, and `tools/install.py` with a base game alone, which it
+must refuse.
 
 ## Level selector (Kingdom Battle)
 

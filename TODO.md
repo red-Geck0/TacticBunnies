@@ -25,6 +25,7 @@
 # Project
 
 - [ ] Simpler folder structure, with folder and file names that reflect TacticBunnies rather than other games.
-- [x] Installation for new users: one zip, the launcher asks for the game and builds it. Next: updates from GitHub, saves outside `build/`.
+- [x] Installation for new users: one zip, the launcher asks for the game and builds it. Next: saves outside `build/`.
+- [x] Updates from GitHub: the launcher looks for a newer release and installs it.
 - [ ] Read the game data straight from the XCI, NSP or folder instead of copying it, to save 3 GB.
 - [ ] Other features.

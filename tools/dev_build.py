@@ -1,4 +1,4 @@
-"""Builds the game and the launcher into build/mrkb/ (tools/dev_build.sh, and the launcher's Update and Compile build).
+"""Builds the game and the launcher into build/mrkb/ (tools/dev_build.sh, tools/update.py, and the launcher's Update and Compile build).
 
     toolchain/python/python.exe tools/dev_build.py [--full] [--progress]
 
@@ -21,7 +21,9 @@ LAUNCHER = ROOT / 'TacticBunnies.exe'         # in a release (tools/make_release
 if not LAUNCHER.exists():
     LAUNCHER = OUT / 'TacticBunnies Launcher.exe'
 JOBS = os.environ.get('JOBS') or str(max(2, (os.cpu_count() or 4) - 2))
-full, progress = '--full' in sys.argv, '--progress' in sys.argv
+UPDATE = ROOT / 'build/update.part'           # tools/update.py: new files are here that the game was not compiled with yet
+update = UPDATE.read_text() if UPDATE.exists() else ''
+full, progress = '--full' in sys.argv or 'full' in update, '--progress' in sys.argv
 BEGIN = float(next((a[8:] for a in sys.argv if a.startswith('--begin=')), 0))   # the share an installation had done
 
 LIFT = 0.58   # of a full build's time: the translation, before the compiler
@@ -69,7 +71,7 @@ def build(log):
         NINJA, '--jobs', JOBS, span=(lifted, 0.98))
     for f in ('ac_xlate.exe', 'ac_xlate.id', 'libxess.dll', 'nvngx_dlss.dll', 'nvngx_dlssg.dll'):
         src = ROOT / 'toolchain' / 'bin' / f
-        if src.is_file() and not (OUT / f).exists():
+        if src.is_file() and (not (OUT / f).exists() or src.stat().st_mtime > (OUT / f).stat().st_mtime):   # newer: an update
             shutil.copy2(src, OUT / f)
     runtime = OUT / 'obj/runtime'
     source = ROOT / 'launcher/launcher.cpp'   # a release has only the finished launcher
@@ -113,6 +115,8 @@ def build(log):
     os.utime(EXE)   # the launcher compares the source files with it
     if full:
         part.unlink(missing_ok=True)
+    if 'swap' not in update:
+        UPDATE.unlink(missing_ok=True)
 
 
 if EXE.exists():

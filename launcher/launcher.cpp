@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "imgui.h"
@@ -74,6 +75,7 @@ static float S = 1, OX, OY;                 // layout units to pixels
 static float made_for;                      // the scale the fonts were made for
 static ImDrawList *dl;
 static fs::path dir, root;                  // the game's folder; the project folder, empty without one
+static bool release;                        // unpacked from a release's zip, not a copy of the repository
 static bool quit;
 
 // ---- jobs: one program at a time, its output in lines
@@ -86,7 +88,7 @@ static struct {
     float from = 0, to = 0, part = 0;       // the share of the whole job before and after the step; to = 0: not known
     std::thread reader;
     HANDLE group = nullptr;                 // a job object: Stop and closing the launcher end every child
-    std::atomic<bool> running = false;
+    std::atomic<bool> running = false, hold = false;   // hold: files are being replaced, it must not be stopped
     bool stopped = false;
     DWORD code = 0;
     Uint64 t0 = 0, t1 = 0;
@@ -101,7 +103,8 @@ static bool parse_progress(const char *s, int *a, int *b) {
     return false;
 }
 
-static void job_step(std::string name, float from, float to) {
+static void job_step(std::string name, float from, float to, bool hold) {
+    J.hold = hold;
     J.phase = std::move(name), J.done = J.total = 0, J.from = from, J.to = to, J.part = std::max(J.part, from);
 }
 
@@ -116,10 +119,11 @@ static void job_line(std::string s) {
     if (s.rfind("gfx_shader: prewarm: ", 0) == 0) J.phase = "Translating shaders", J.from = 0, J.to = 0.8f;
     else if (s.rfind("vk_pipeline: library prebuild: ", 0) == 0) J.phase = "Building them in the graphics driver", J.from = 0.8f, J.to = 1;
     else if (s.rfind("vk: using gpu ", 0) == 0) J.title += " for" + s.substr(s.find(':', 4) + 1);
-    else if (s.rfind("== ", 0) == 0) {      // a step of tools/install.py or tools/dev_build.py: "== name @from-to"
+    else if (s.rfind("== ", 0) == 0) {      // a step of tools/install.py or tools/dev_build.py: "== name @from-to"; "!" after it: hold
         const size_t at = s.rfind(" @");
+        const bool hold = s.back() == '!';
         if (at != s.npos && sscanf(s.c_str() + at, " @%f-%f", &from, &to) == 2) s.erase(at);
-        job_step(s.substr(3), from / 100, to / 100);
+        job_step(s.substr(3), from / 100, to / 100, hold);
     }
     else if (s.rfind("!! ", 0) == 0) J.error = s.substr(3);
     if (J.total) {
@@ -142,39 +146,50 @@ static bool start(std::wstring cmd, const fs::path &cwd, HANDLE out, HANDLE grou
     return true;
 }
 
+// Runs a program to its end, each line of its output to `line`; returns its exit code
+static DWORD capture(const std::wstring &cmd, const fs::path &cwd, HANDLE group, void (*line)(std::string)) {
+    SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
+    HANDLE r = nullptr, w = nullptr;
+    PROCESS_INFORMATION pi = {};
+    DWORD code = 1;
+    if (!CreatePipe(&r, &w, &sa, 0)) return code;
+    SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
+    const bool ok = start(cmd, cwd, w, group, &pi);
+    const DWORD err = GetLastError();
+    CloseHandle(w);
+    if (!ok) line("Could not start the program (Windows error " + std::to_string(err) + ")");
+    char buf[4096];
+    std::string s;
+    for (DWORD n; ok && ReadFile(r, buf, sizeof buf, &n, nullptr) && n;)
+        for (DWORD i = 0; i < n; i++)
+            if (buf[i] == '\n') line(s), s.clear();
+            else s += buf[i];
+    line(s);
+    CloseHandle(r);
+    if (ok) {
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+    }
+    return code;
+}
+
+static HANDLE job_object() {                // closing it, as the launcher's end does, ends every program in it
+    HANDLE h = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
+    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    SetInformationJobObject(h, JobObjectExtendedLimitInformation, &li, sizeof li);
+    return h;
+}
+
 static void job_start(const char *title, const std::wstring &cmd, const fs::path &cwd) {
     if (J.reader.joinable()) J.reader.join();
     if (J.group) CloseHandle(J.group);
-    J.group = CreateJobObjectW(nullptr, nullptr);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
-    li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    SetInformationJobObject(J.group, JobObjectExtendedLimitInformation, &li, sizeof li);
-    J.lines.clear(), J.title = title, J.phase = "Starting", J.error.clear(), J.done = J.total = 0, J.from = J.to = J.part = 0, J.stopped = false, J.code = 1;
+    J.group = job_object();
+    J.lines.clear(), J.title = title, J.phase = "Starting", J.error.clear(), J.done = J.total = 0, J.from = J.to = J.part = 0, J.stopped = J.hold = false, J.code = 1;
     J.t0 = SDL_GetTicks(), J.running = true;
     J.reader = std::thread([cmd, cwd] {
-        SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
-        HANDLE r = nullptr, w = nullptr;
-        PROCESS_INFORMATION pi = {};
-        if (CreatePipe(&r, &w, &sa, 0)) {
-            SetHandleInformation(r, HANDLE_FLAG_INHERIT, 0);
-            const bool ok = start(cmd, cwd, w, J.group, &pi);
-            const DWORD err = GetLastError();
-            CloseHandle(w);
-            if (!ok) job_line("Could not start the program (Windows error " + std::to_string(err) + ")");
-            char buf[4096];
-            std::string line;
-            for (DWORD n; ok && ReadFile(r, buf, sizeof buf, &n, nullptr) && n;)
-                for (DWORD i = 0; i < n; i++)
-                    if (buf[i] == '\n') job_line(line), line.clear();
-                    else line += buf[i];
-            job_line(line);
-            CloseHandle(r);
-            if (ok) {
-                WaitForSingleObject(pi.hProcess, INFINITE);
-                GetExitCodeProcess(pi.hProcess, &J.code);
-                CloseHandle(pi.hProcess);
-            }
-        }
+        J.code = capture(cmd, cwd, J.group, job_line);
         J.t1 = SDL_GetTicks();
         J.running = false;
     });
@@ -187,6 +202,7 @@ static std::wstring python(const std::wstring &args) { return quoted(root / "too
 
 static std::atomic<ShaderCacheStatus> cache_status{CACHE_PRIMARY};
 static bool has_game;
+static bool unfinished;                     // an update's files are here, but the game is not compiled with them yet
 static int newer;                           // source files newer than what was built from them
 static std::string built;
 
@@ -194,7 +210,12 @@ static void look() {
     std::error_code ec;
     const fs::path exe = dir / "tacticbunnies.exe";
     has_game = fs::exists(exe, ec);
-    newer = 0, built.clear();
+    newer = 0, built.clear(), unfinished = false;
+    char part[5] = {};                      // tools/update.py: "swap" while not all of them are there
+    if (FILE *f = root.empty() ? nullptr : _wfopen((root / "build/update.part").c_str(), L"rb")) {
+        (void)!fread(part, 1, 4, f), fclose(f);
+        unfinished = strcmp(part, "swap") != 0;
+    }
     if (!has_game) return;
     const auto t = fs::last_write_time(exe, ec);
     const time_t tt = std::chrono::system_clock::to_time_t(
@@ -520,6 +541,7 @@ static void run(const char *title, const std::wstring &cmd, const fs::path &cwd)
     screen = JOB, log_scroll = 0;
 }
 static void stop_job() {
+    while (J.running && J.hold) SDL_Delay(20);   // a few seconds: half replaced files are of no use
     J.stopped = J.running;
     TerminateJobObject(J.group, 1);
     close_question();
@@ -579,7 +601,7 @@ static void ask_vendor(const Vendor &v) {
 // ---- the installation: the player's game, then tools/install.py
 
 static struct { bool packages = false; fs::path folder, game, update, keys; } G;
-static bool installing;
+static void (*after)();                     // when the job has ended
 static struct {                             // the file list; it does without Windows' dialog, which no controller reaches
     fs::path at;                            // empty: the drives
     fs::path *into = nullptr;
@@ -635,9 +657,10 @@ static void open_install() {
     if (G.keys.empty() && home && fs::exists(fs::path(home) / ".switch/prod.keys", ec)) G.keys = fs::path(home) / ".switch/prod.keys";
     close_question(), screen = INSTALL, focus[INSTALL] = 0;
 }
+static void installed();
 static void install(const std::wstring &args) {
     run("Installation", python(L"tools/install.py" + args), root);
-    installing = true;
+    after = installed;
 }
 static void begin_install() {
     if (G.packages ? G.game.empty() || G.keys.empty() : G.folder.empty())
@@ -670,7 +693,6 @@ static void desktop_shortcut() {
         {{"OK", close_question}});
 }
 static void installed() {                   // the installation ended, one way or the other
-    installing = false;
     look();
     if (J.code) {
         if (!J.stopped && !J.error.empty()) ask("The installation stopped", J.error, {{"Choose again", open_install}, {"Close", close_question}});
@@ -680,6 +702,84 @@ static void installed() {                   // the installation ended, one way o
     ask("The game is ready", "New places can stutter for a moment the first time, while their shaders are made. The game remembers them: nothing has to be compiled by hand. NVIDIA DLSS, Intel XeSS and AMD FSR 4 are "
         "optional downloads under \"Upscaler files\".",
         {{"Play", [] { start_game(L""); }}, {"Desktop shortcut", desktop_shortcut}, {"Close", close_question}});
+}
+
+// ---- updates: tools/update.py asks GitHub and does the work; nothing is downloaded before the player agrees
+
+enum class Up { IDLE, CHECKING, CURRENT, FOUND, FAILED };
+static struct {
+    std::mutex m;
+    std::thread t;
+    HANDLE group = nullptr;
+    std::atomic<Up> state = Up::IDLE;
+    std::string version, page, error, notes;
+    int mb = 0;
+} U;
+
+static void update_line(std::string s) {
+    while (!s.empty() && isspace((unsigned char)s.back())) s.pop_back();
+    std::lock_guard l(U.m);
+    if (s.rfind("version ", 0) == 0) U.version = s.substr(8);
+    else if (s.rfind("size ", 0) == 0) U.mb = (int)(atoll(s.c_str() + 5) >> 20);
+    else if (s.rfind("page ", 0) == 0) U.page = s.substr(5);
+    else if (s.rfind("note ", 0) == 0) U.notes += "\n- " + s.substr(5);
+    else if (s.rfind("!! ", 0) == 0) U.error = s.substr(3);
+}
+static void check_updates() {
+    if (U.state == Up::CHECKING) return;
+    if (U.t.joinable()) U.t.join();
+    if (!U.group) U.group = job_object();
+    U.version.clear(), U.page.clear(), U.error.clear(), U.notes.clear();
+    U.state = Up::CHECKING;
+    U.t = std::thread([cmd = python(L"tools/update.py check")] {
+        const DWORD code = capture(cmd, root, U.group, update_line);
+        U.state = code ? Up::FAILED : U.version.empty() ? Up::CURRENT : Up::FOUND;
+    });
+}
+static void restart() {
+    PROCESS_INFORMATION pi;
+    SetEnvironmentVariableW(L"KB_LAUNCHER_TEST", nullptr);   // a test's keys are for this run
+    if (!start(quoted(root / "TacticBunnies.exe"), root, nullptr, nullptr, &pi))
+        return ask("The launcher did not start", "Close it and open TacticBunnies.exe again.", {{"OK", close_question}});
+    AllowSetForegroundWindow(pi.dwProcessId);
+    CloseHandle(pi.hProcess);
+    quit = true;
+}
+static void start_update();
+static void updated() {                     // the update ended, one way or the other
+    look();
+    if (J.code) {
+        if (J.stopped) return;
+        if (!J.error.empty()) ask("The update stopped", J.error, {{"Try again", start_update}, {"Close", close_question}});
+        else if (unfinished) ask("The update is not finished", "The new files are in place, but the game could not be compiled with them. "
+                                 "The log says why. \"Finish update\" on the main page tries again.", {{"OK", close_question}});
+        return;
+    }
+    U.state = Up::CURRENT, screen = HOME, focus[HOME] = 0;
+    ask("The update is ready", "The launcher has to start again to use the new version. Your saves, settings and game data are as they were.",
+        {{"Restart", restart}, {"Later", close_question}});
+}
+static void finish_update() { run("Update", python(L"tools/dev_build.py --progress"), root), after = updated; }
+static void start_update() { run("Update", python(L"tools/update.py install"), root), after = updated; }
+static void ask_update() {
+    if (unfinished) return finish_update();
+    ask(("Update to " + U.version + "?").c_str(), "This downloads " + std::to_string(U.mb) + " MB and replaces the program files." +
+        (has_game ? " Then the game is compiled again where it changed, which can take up to 20 minutes: keep the PC plugged in." : "") +
+        " Your saves, settings and game data are not touched.",
+        {{"Update", start_update},
+         {"What's new", [] { SDL_OpenURL(U.page.c_str()); }}, {"Later", close_question}});
+}
+static std::string update_info() {
+    if (unfinished) return "The files of the new version are in place, but the game has not been compiled with them yet.\n\nThis can take up to "
+                           "20 minutes. It can be stopped and continued.";
+    std::lock_guard l(U.m);
+    switch (U.state) {
+    case Up::CHECKING: return "Asking GitHub for the newest version...";
+    case Up::CURRENT: return "You have the newest version.\n\nSelect this to ask GitHub again.";
+    case Up::FAILED: return (U.error.empty() ? "The check did not work." : U.error) + "\n\nSelect this to try again.";
+    case Up::FOUND: return "A new version is available: " + std::to_string(U.mb) + " MB to download." + (U.notes.empty() ? "" : "\n" + U.notes);
+    default: return "Ask GitHub whether there is a newer version. Nothing is downloaded before you agree.";
+    }
 }
 
 // The upscaler of the settings whose files are not here: the game then runs without one.
@@ -731,6 +831,7 @@ static const SettingsGroup groups[] = {
     {"Audio", {
         {"Master volume", "TB_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "TB_AUDIO_OUTPUT"},
     }},
+    {"Launcher", {{"Check for updates", "TB_UPDATE_CHECK"}}},
 };
 static constexpr int group_count = sizeof groups / sizeof groups[0];
 static int group_index;
@@ -821,8 +922,11 @@ static std::vector<Item> items() {
         if (r.empty()) r.push_back({"Back", [] { screen = INSTALL; }});
         return r;
     }
-    if (!has_game)
-        return {
+    const bool found = U.state == Up::FOUND;
+    const Item update = {unfinished ? "Finish update" : found ? "Update to " + U.version : "Check for updates",
+                         unfinished || found ? ask_update : check_updates, 8};
+    if (!has_game) {
+        std::vector<Item> r = {
             {"Install game", [] {           // the unpacked data of an earlier try is enough to go on
                  std::error_code ec;
                  if (no_project()) return;
@@ -832,10 +936,13 @@ static std::vector<Item> items() {
             {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }, 5},
             {"Quit", ask_quit, 6},
         };
+        if (release) r.insert(r.begin() + 1, update);
+        return r;
+    }
     return {
         {"Play", [] { start_game(L""); }},
         {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }, 1},
-        {"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }, 2},
+        release ? update : Item{"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }, 2},
         {"Compile build", [] {
             if (no_project()) return;
             ask("Compile everything again?", "The whole game is made again from your dump. It takes long and uses the processor fully: "
@@ -862,6 +969,7 @@ static void back() {                        // B, Esc and the left prompt: one s
     else if (screen == BROWSE) screen = INSTALL;
     else if (screen != JOB) screen = HOME;
     else if (!J.running) look(), screen = HOME;
+    else if (J.hold) return;
     else ask("Stop this work?", "What is finished so far is kept: starting it again continues from there.",
              {{"Keep going", close_question}, {"Stop", stop_job}});
 }
@@ -874,7 +982,7 @@ static std::string info(int i) {
                    (root.empty() ? "Not available: the project folder is not here."
                     : newer ? std::to_string(newer) + (newer == 1 ? " source file is" : " source files are") + " newer than this build."
                             : std::string("This build is up to date with the source on this PC.")) +
-                   "\n\nThis project has no online releases: nothing is fetched from the internet.";
+                   "\n\nThis is a copy of the repository: git fetches new versions.";
     case 3: return "Make the whole game again from your dump: translate the game code, then compile all of it. "
                    "This takes 10 to 20 minutes.\n\nUse it when there is "
                    "no build yet or when a build is broken. It can be stopped and continued.";
@@ -886,6 +994,7 @@ static std::string info(int i) {
         for (const Vendor &v : vendors) s += std::string("\n") + v.name + ": " + (there(v) ? "installed" : "not installed");
         return s;
     }
+    case 8: return update_info();
     case 7: return "Make the game from your own copy of Mario + Rabbids Kingdom Battle, version 1.9.5.\n\nThis takes 10 to 20 minutes, once. "
                    "No game files come with TacticBunnies, and none of yours leave this PC.";
     default: return "Close the launcher.";
@@ -897,6 +1006,8 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     slab(-120, 16, 820, 216, -5, 14, "TacticBunnies", 88, 170, 72,
          {{832, 36, 22, 1}, {858, 86, 18, .8f}, {830, 136, 22, .9f}, {882, 56, 14, .55f}, {866, 176, 16, .6f}, {906, 120, 10, .35f}});
     sticker(560, 150, -5, "VERSION " + version());
+    if (unfinished) sticker(716, 136, -5, "UPDATE NOT FINISHED");
+    else if (U.state == Up::FOUND) sticker(716, 136, -5, U.version + " AVAILABLE");
     const int from = dl->VtxBuffer.Size;
     hit_deg = -8, hit_px = 70, hit_py = 268;
     float y = 268;
@@ -912,7 +1023,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
         } else {                            // italic white capitals on a hard shadow
             const int t = dl->VtxBuffer.Size;
             text(f_menu, 99, mid(f_menu, y + 23, 28) + 3, IM_COL32(0, 42, 110, 255), s, 0, 28);
-            text(f_menu, 96, mid(f_menu, y + 23, 28), i + 1 == (int)it.size() ? PALE : WHITE, s, 0, 28);
+            text(f_menu, 96, mid(f_menu, y + 23, 28), i + 1 == (int)it.size() ? PALE : it[(size_t)i].info == 8 && (unfinished || U.state == Up::FOUND) ? YELLOW : WHITE, s, 0, 28);
             shear(t, 0.14f, y + 23);
             hit(70, y, width(f_menu, s, 28) + 52, 46, i, it[(size_t)i].act);
             y += 50;
@@ -1007,7 +1118,9 @@ static void settings(int f, bool top) {
     }
     if (cfg_from_env(row.key))
         para(f_body, 944, 360, SOFT, "This value is set by an environment variable and cannot be changed here.", 256, 15, 1.4f);
-    para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
+    if (!strcmp(row.key, "TB_UPDATE_CHECK"))
+        para(f_body, 944, 360, SOFT, "The launcher asks GitHub for a newer version when it opens. Nothing is downloaded before you agree.", 256, 15, 1.4f);
+    else para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
     if (top)
         prompts({{Btn::B, "Back", back}, {Btn::BUMPERS, "Switch tab", [] { tab(1); }}},
                 {{Btn::UPDOWN, "Choose", nullptr}, {Btn::LEFTRIGHT, "Change", nullptr}});
@@ -1164,7 +1277,8 @@ static void job(bool top) {
         for (float x = 72; x < 72 + fw; x += 32) slant(x, 530, 14, 44, 11, IM_COL32(242, 183, 0, 255));
         dl->PopClipRect();
     }
-    if (top) prompts({{Btn::B, run ? "Stop" : "Back", back}}, {{Btn::RSTICK, "Scroll the log", nullptr}});
+    if (top && run && J.hold) prompts({}, {{Btn::RSTICK, "Scroll the log", nullptr}});
+    else if (top) prompts({{Btn::B, run ? "Stop" : "Back", back}}, {{Btn::RSTICK, "Scroll the log", nullptr}});
 }
 
 // A question on a yellow banner across the page; its answers are the only thing left to reach.
@@ -1191,7 +1305,8 @@ static void question() {
     float x = 172, y = top + bh + 28;
     for (int i = 0; i < n; i++) {
         const bool on = i == Q.focus;
-        const Btn btn = on ? Btn::A : i == n - 1 && n > 1 ? Btn::B : Btn::NONE;
+        const auto *act = Q.items[(size_t)i].act.target<void (*)()>();   // B stands on the answer that does what B does
+        const Btn btn = on ? Btn::A : act && *act == close_question ? Btn::B : Btn::NONE;
         const std::string s = up(Q.items[(size_t)i].label);
         const float w = stack ? 600 : need[(size_t)i], gw = btn == Btn::NONE ? 0 : glyph(0, 0, btn, false) + 14;
         if (on) block(x, y, w, 50, 5, WHITE, YELLOW, 6);
@@ -1370,7 +1485,9 @@ int main(int, char **) {
     std::error_code ec;
     fs::remove(dir / "launcher.old.exe", ec);   // what an update from inside the launcher left (tools/dev_build.py)
     root = dir.parent_path().parent_path();
-    if (fs::exists(dir / "tools/dev_build.py", ec)) {   // a release: the game is made below this folder
+    release = fs::exists(dir / "tools/dev_build.py", ec);
+    if (release) {                          // the game is made below this folder
+        fs::remove_all(dir / "update.old", ec);   // the files an update replaced while they were in use
         root = dir, dir /= "build/mrkb";
         fs::create_directories(dir, ec);
         cfg_ini_at(utf8(dir / "tacticbunnies.ini").c_str());
@@ -1397,6 +1514,7 @@ int main(int, char **) {
     ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     look();
     cfg_init();
+    if (release && !root.empty() && strcmp(cfg_value("TB_UPDATE_CHECK"), "0")) check_updates();
     const char *cache = cfg_get("TB_SHADER_CACHE");
     std::thread checker(check_folder, cache && *cache ? dir / fs::path(reinterpret_cast<const char8_t *>(cache)) : dir / L"shader-cache");
 
@@ -1427,7 +1545,7 @@ int main(int, char **) {
             }
         }
         pads();
-        if (installing && !J.running) installed();
+        if (after && !J.running) std::exchange(after, nullptr)();
         SetThreadExecutionState(J.running ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);   // no sleep in the middle of the work
         int w = 0, h = 0;
         SDL_GetRenderOutputSize(ren, &w, &h);
@@ -1445,7 +1563,10 @@ int main(int, char **) {
         test_step();                        // before the present: it reads this frame
         SDL_RenderPresent(ren);
     }
+    while (J.running && J.hold) SDL_Delay(20);
     if (J.group) TerminateJobObject(J.group, 1);
+    if (U.group) TerminateJobObject(U.group, 1);
+    if (U.t.joinable()) U.t.join();
     if (J.reader.joinable()) J.reader.join();
     checker.join();
     SDL_Quit();

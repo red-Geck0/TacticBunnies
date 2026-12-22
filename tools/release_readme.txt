@@ -17,6 +17,9 @@ WHAT YOU NEED
 
 HOW TO INSTALL
 
+  Windows may warn about an unknown publisher: the program has no
+  digital signature. Choose "More info", then "Run anyway".
+
   1. Unpack this folder to a short path, for example C:\Games.
 
   2. Open TacticBunnies.exe and choose "Install game".
@@ -51,6 +54,8 @@ GOOD TO KNOW
     share it.
   - The other folders here are what the installation works with.
     Please keep them.
+  - The launcher looks for a newer version on GitHub when it opens and
+    asks before it downloads one. Settings, Launcher turns that off.
   - NVIDIA DLSS, Intel XeSS and AMD FSR 4 are optional downloads
     under "Upscaler files".
 

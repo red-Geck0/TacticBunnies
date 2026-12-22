@@ -333,6 +333,11 @@
 # folder. Adding a compiled catalog needs no rebuild; restart the game to pick it up.
 # lang_dir = /path/to/lang
 
+[launcher]
+
+# 1: the launcher asks GitHub for a newer version when it opens (releases only); 0: only when you choose it there.
+# update_check = 1
+
 [audio]
 # none mixes without opening an audio device.
 # audio = default

@@ -3,6 +3,8 @@
 A static recompilation of *Mario + Rabbids Kingdom Battle* (Nintendo Switch, version 1.9.5) into a native x86-64 program
 for Windows. The game's ARM64 code is translated to C and compiled; its graphics calls run on Vulkan 1.3.
 
+![The launcher before the installation](docs/launcher.png)
+
 > [!IMPORTANT]
 > **No game files and no keys are included.** You need your own copy of the game and your own console's keys, dumped by
 > yourself. The result is built from your files and contains the game: it is for your own use, do not share it.
@@ -12,14 +14,16 @@ This project is not affiliated with or endorsed by Nintendo or Ubisoft. All trad
 ## Status
 
 Menus, cutscenes, saving and loading, exploration and battles work; levels of worlds 1 to 4 were started and checked.
-Not checked: a complete playthrough, the Donkey Kong story and the versus mode. The network is always offline.
+Not checked: a complete playthrough, the Donkey Kong story and the versus mode. The network is always offline. This is an
+early version that ran on few PCs so far: expect some graphics bugs, and short stutters where a place is seen for the
+first time.
 
 ## Features
 
 - 30, 60 or uncapped frames per second
 - Upscaling with NVIDIA DLSS, Intel XeSS or AMD FSR 3, and DLSS or FSR 3 frame generation
 - Ambient occlusion, indirect light, ray-traced shadows and light, HDR10 output
-- A launcher, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
+- A launcher that also looks for updates, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
 - Xbox or PlayStation button prompts
 
 ## Installing
@@ -43,6 +47,22 @@ copy of the game, **version 1.9.5**. Nothing else has to be installed.
 The base game without the update 1.9.5 is not enough, and compressed NSZ and XCZ files have to be unpacked first. Your
 files are only read. All of it works with a controller, a mouse or the keyboard.
 
+`TacticBunnies.exe` has no digital signature, so Windows may warn about an unknown publisher. The release page shows the
+SHA-256 of the zip to compare with.
+
+## Updating, saves and removing
+
+- The launcher looks for a newer release when it opens and asks before it downloads one. Settings > Launcher turns the
+  check off.
+- Saves are in `build\profile-mrkb`, settings in `build\mrkb\tacticbunnies.ini`. An update keeps both.
+- To remove TacticBunnies, copy your saves if you want to keep them, then delete its folder and the desktop shortcut.
+
+## Reporting a problem
+
+Open an [issue](https://github.com/red-Geck0/TacticBunnies/issues) with your graphics card and driver version, what you did
+and what happened. Attach `build\mrkb\logs\tacticbunnies.log`, or `build\logs\build.log` when the installation failed.
+Please do not post game files, keys or links to them.
+
 ## Building from source
 
 A clone of this repository has no `toolchain/` folder: take the one of a release. [docs/building.md](docs/building.md)
@@ -54,6 +74,8 @@ are only partly adapted to this game.
 - [Astral Chain Recomp](https://github.com/captainj-sparrow/astral-chain-pc-recomp) and
   [TotK Recomp](https://github.com/valentderah/totk-pc-recomp): the recompiler and runtime this port is built on
 - [Witch-Time](https://github.com/Zexyen/Witch-Time): the dump extraction code
+- [Hotel-Luigi](https://github.com/Zexyen/Hotel-Luigi): a reference for the launcher, the level selector, the shader screen and
+  ray tracing
 - [LAS Recomp](https://github.com/peiikai/LASRecomp), [MacNativeGames](https://github.com/ly05010419/MacNativeGames),
   Ryujinx and the others listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 

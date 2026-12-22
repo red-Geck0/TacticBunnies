@@ -7,6 +7,7 @@ KEEP names and the parts of toolchain/ that the build uses. So no game file, key
 player downloads those) can. The launcher stands at the top of the folder, where tools/install.py and tools/dev_build.py
 work from. The rest of the source is what README.txt links to.
 """
+import hashlib
 import subprocess
 import sys
 import zipfile
@@ -14,6 +15,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 import check_content
+from update import LIST
 
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = (ROOT / 'VERSION').read_text().strip()
@@ -21,7 +23,7 @@ BIN = ('ac_xlate.exe', 'ac_xlate.id', 'ninja.exe', 'nxextract.exe')
 KEEP = ('VERSION', 'lang/*.po', 'lang/*.pot', 'recomp/*', 'runtime/*', 'tools/data/expected-mrkb.json',
         *(f'tools/{n}.py' for n in ('build_game', 'build_shaders', 'check_content', 'dev_build', 'hostmem', 'install',
                                     'level_save', 'make_prompts', 'romfs_index', 'sdf_list', 'ui_text_catalogs',
-                                    'upscaler_files')))
+                                    'update', 'upscaler_files')))
 DROP = ('runtime/third_party/ffx-vk-linux/*', '*_sdl.c', '*_sdl.h', 'runtime/platform/linux.c',   # Linux
         # Python packages and programs that no script of the build uses
         '*/__pycache__/*', '*/site-packages/numpy/*/tests/*', '*/site-packages/numpy/tests/*', '*/tcl/*', '*/tkinter/*', '*/_tkinter.pyd', '*/tcl9*.dll',
@@ -69,14 +71,19 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
     name = f'TacticBunnies-{VERSION}-windows'
     part = out / (name + '.part')
+    readme = (ROOT / 'tools/release_readme.txt').read_text(encoding='utf-8').replace('VERSION', VERSION, 1)
+    listed = []
     with zipfile.ZipFile(part, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        def add(n, data):
+            z.writestr(f'TacticBunnies/{n}', data, zipfile.ZIP_DEFLATED)
+            listed.append(f'{hashlib.sha256(data).hexdigest()}  {n}\n')
         for n in sorted(files):
+            data = files[n].read_bytes()
             if n.startswith('licenses/'):   # Notepad wants CRLF
-                z.writestr(f'TacticBunnies/{n}', files[n].read_text(encoding='utf-8').replace('\n', '\r\n'), zipfile.ZIP_DEFLATED)
-            else:
-                z.write(files[n], f'TacticBunnies/{n}')
-        readme = (ROOT / 'tools/release_readme.txt').read_text(encoding='utf-8').replace('VERSION', VERSION, 1)
-        z.writestr('TacticBunnies/README.txt', readme.replace('\n', '\r\n'), zipfile.ZIP_DEFLATED)
+                data = data.replace(b'\r\n', b'\n').replace(b'\n', b'\r\n')
+            add(n, data)
+        add('README.txt', readme.replace('\n', '\r\n').encode())
+        z.writestr(f'TacticBunnies/{LIST}', ''.join(listed))   # what an update may replace or remove
     part.replace(out / (name + '.zip'))
     print(f'{out / (name + ".zip")}: {len(files)} files, {(out / (name + ".zip")).stat().st_size >> 20} MB')
     if missing:
