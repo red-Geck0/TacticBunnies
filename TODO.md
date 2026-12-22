@@ -6,6 +6,8 @@
 - [ ] Fix the known graphics bugs.
 - [ ] View distance for screen ratios other than 16:9: an option, or applied automatically.
 - [ ] Path tracing, or other graphics enhancements.
+- [ ] Measure what causes the stutters in new places; if it is texture uploads, try host image copy (optional, Vulkan 1.3 stays
+  the minimum).
 
 # Interface
 
