@@ -1,4 +1,5 @@
-"""Draws runtime/tacticbunnies.ico, the icon of the launcher and the game: a bunny on a tile of a tactics board.
+"""Draws runtime/tacticbunnies.ico, the icon of the launcher and the game: the letters TB, drawn
+here: the launcher's title font belongs to the game and never enters the repository.
 
     toolchain/python/python.exe tools/make_icon.py [preview.png]
 """
@@ -11,15 +12,18 @@ import numpy as np
 
 N = 1024    # drawn at this size without anti-aliasing, then averaged down
 Y, X = np.mgrid[0:N, 0:N] / N * 256   # the drawing's own units: 256 x 256
-BLUE, STRIPE, DEEP = (0, 81, 181), (10, 95, 204), (6, 34, 100)
-NAVY, WHITE, SHADE = (11, 31, 92), (255, 255, 255), (201, 214, 245)
-YELLOW, AMBER, CYAN = (255, 210, 0), (240, 150, 0), (0, 182, 255)
+BLUE, STRIPE, NAVY = (0, 81, 181), (10, 95, 204), (11, 31, 92)
+YELLOW, AMBER, WHITE = (255, 210, 0), (240, 150, 0), (255, 255, 255)
 
 
-def ellipse(cx, cy, rx, ry, deg=0):
-    a = np.radians(deg)
-    u, v = (X - cx) * np.cos(a) + (Y - cy) * np.sin(a), (Y - cy) * np.cos(a) - (X - cx) * np.sin(a)
-    return (u / rx) ** 2 + (v / ry) ** 2 <= 1
+def limb(r, *p):
+    """A band r wide on both sides of the line through the points p."""
+    near = np.full((N, N), np.inf)
+    for (x0, y0), (x1, y1) in zip(p, p[1:]):
+        dx, dy = x1 - x0, y1 - y0
+        t = np.clip(((X - x0) * dx + (Y - y0) * dy) / (dx * dx + dy * dy), 0, 1)
+        near = np.minimum(near, np.hypot(X - x0 - t * dx, Y - y0 - t * dy))
+    return near <= r
 
 
 def polygon(*p):
@@ -35,10 +39,22 @@ def rounded(x, y, w, h, r):
     return dx * dx + dy * dy <= r * r
 
 
-def bunny(g):
-    """The silhouette, g units larger all round: a head and two ears, the right one leaning."""
-    return (ellipse(128, 142, 58 + g, 50 + g) | ellipse(102, 66, 19 + g, 50 + g, -8)
-            | ellipse(160, 70, 19 + g, 48 + g, 22))
+T = ((36, 66), (118, 66), (118, 100), (94, 100), (94, 186), (60, 186), (60, 100), (36, 100))
+B = ((142, 78), (196, 78), (216, 96), (216, 118), (206, 131), (220, 146), (220, 178), (200, 198), (142, 198))
+GAP = ((94, 100), (142, 100), (142, 186), (94, 186))   # between the two: the outline closes it
+HOLES = (((174, 104), (187, 104), (187, 120), (174, 120)), ((174, 146), (190, 146), (190, 171), (174, 171)))
+
+
+def turned(p, down=0, deg=-7):
+    """The points turned round the middle of the icon, then moved down."""
+    c, s = np.cos(np.radians(deg)), np.sin(np.radians(deg))
+    return [(128 + (x - 128) * c - (y - 128) * s, 128 + (x - 128) * s + (y - 128) * c + down) for x, y in p]
+
+
+def letter(p, g, down=0):
+    """A letter, g units larger all round and so with round corners."""
+    p = turned(p, down)
+    return polygon(*p) | limb(g, *p, p[0])
 
 
 def draw():
@@ -49,17 +65,14 @@ def draw():
 
     fill(alpha, BLUE)
     fill((Y + X * 0.36 > 92) & (Y + X * 0.36 < 158), STRIPE)
-    top, left, right, low = (128, 128), (22, 178), (234, 178), (128, 228)
-    fill(polygon(left, low, right, (234, 196), (128, 246), (22, 196)), AMBER)   # the tile: its side, then its top
-    fill(polygon(top, right, low, left), YELLOW)
-    fill(bunny(9), NAVY)
-    fill(bunny(0), WHITE)
-    fill(bunny(0) & ~ellipse(120, 132, 62, 54) & (Y > 120), SHADE)
-    fill(ellipse(102, 70, 8, 34, -8) | ellipse(160, 74, 8, 32, 22), CYAN)
-    for x in (106, 150):
-        fill(ellipse(x, 138, 9, 13), NAVY)
-        fill(ellipse(x + 3, 133, 3, 4), WHITE)
-    fill(polygon((119, 156), (137, 156), (128, 166)), NAVY)
+    for g, colour in ((23, WHITE), (17, NAVY)):               # the thick outline, with a white edge
+        fill(np.logical_or.reduce([letter(p, g, down) for p in (T, B, GAP) for down in (0, 9)]), colour)
+    holes = np.logical_or.reduce([polygon(*turned(h)) for h in HOLES])
+    for p in (T, B):
+        for down in range(9, 0, -1):                          # the letters' thickness
+            fill(letter(p, 4, down), AMBER)
+        fill(letter(p, 4), YELLOW)
+    fill(holes, NAVY)
     return rgb, alpha
 
 
