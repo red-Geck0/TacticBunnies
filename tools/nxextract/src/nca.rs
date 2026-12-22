@@ -619,6 +619,9 @@ impl RomFs {
             h.update(&buf[..take]);
             out.write_all(&buf[..take]).map_err(|e| format!("{}: {}", path.display(), e))?;
             off += take as u64;
+            if off % (64 << 20) == 0 || off == size {
+                println!("{} of {} MB", off >> 20, size >> 20);
+            }
         }
         let sha = crate::util::hex(&h.finalize());
         let mut rows: Vec<String> = Vec::new();

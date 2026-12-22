@@ -869,6 +869,8 @@ static int find_ini(void) {
     return 1;
 }
 
+void cfg_ini_at(const char *path) { snprintf(ini_path, sizeof ini_path, "%s", path); }
+
 int cfg_save(void) {
     if (find_ini()) return cfg_save_to(ini_path);
     __atomic_store_n(&save_ok, 0, __ATOMIC_RELEASE);

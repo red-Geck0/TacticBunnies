@@ -59,9 +59,23 @@ A build with the MSYS2 UCRT64 toolchain of `docs/building.md` links these into `
 | winpthreads (mingw-w64) | 14.0.0 | MIT / BSD | linked into `tacticbunnies.exe` |
 | libiconv | 1.19 | LGPL-2.1+ | `libiconv-2.dll`, unmodified, next to `tacticbunnies.exe`: MSYS2's `SDL3.dll` imports it |
 
+## Tools in the Windows release
+
+`tools/make_release.py` puts these into the release's `toolchain/`, unmodified; the game is built with them on the player's PC. Licence texts are in each component's own folder or in `licenses/`.
+
+| Component | Source | License | Where in the release |
+|---|---|---|---|
+| CPython 3.14.9 embeddable package; includes `vcruntime140*.dll` (Microsoft, redistributable with Python), OpenSSL, libffi, SQLite, zlib | https://www.python.org/downloads/release/python-3149/ | PSF-2.0 | `python/` |
+| numpy 2.5.4 (with OpenBLAS), lz4 4.4.5, zstandard 0.25.0 | PyPI binary wheels | BSD-3-Clause | `python/Lib/site-packages/` |
+| llvm-mingw 20261020 (LLVM/Clang/LLD 23, mingw-w64, libc++, libunwind, compiler-rt), x86_64 subset | https://github.com/mstorsjo/llvm-mingw/releases/tag/20261020 | Apache-2.0 with LLVM exception; mingw-w64 ZPL-2.1/BSD/public domain; winpthreads MIT | `llvm-mingw/` |
+| SDL 3.4.18, libopus 1.6.1, libvpx 1.17.0, Zstandard 1.5.7, Vulkan-Headers and Vulkan-Loader import library 1.4.363.0, Vulkan Memory Allocator 3.4.0: headers and libraries, and the DLLs of SDL and Opus | the rows above | zlib; BSD-3-Clause (libvpx with the WebM patent grant); Apache-2.0 OR MIT; MIT | `deps-mingw/`, `bin/` |
+| Ninja 1.13.2 | https://github.com/ninja-build/ninja/releases/tag/v1.13.2 | Apache-2.0 | `bin/ninja.exe` |
+| `ac_xlate.exe`: the Ryujinx shader translator (its row above), a .NET NativeAOT build of `tools/xlate/` | built by `tools/build_xlate.py` | MIT | `bin/ac_xlate.exe` |
+| `nxextract.exe`: `tools/nxextract/`, with the Rust crates aes, sha2, lz4_flex and what they depend on | https://crates.io | GPL-3.0; crates MIT OR Apache-2.0, lz4_flex MIT | `bin/nxextract.exe` |
+
 ## Build-time tools (not distributed)
 
-These tools run on the developer's or player's machine during the build. They are not part of this repository or of any release.
+These tools run on the developer's machine. They are not part of this repository or of any release.
 
 | Tool | Source | License | Purpose |
 |---|---|---|---|

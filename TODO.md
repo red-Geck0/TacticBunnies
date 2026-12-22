@@ -9,7 +9,9 @@
 
 # Interface
 
-- [ ] New app icon for the launcher and the game executable.
+- [x] New app icon for the launcher and the game executable.
+- [ ] Launcher option to skip the intro videos.
+- [ ] Translations of the in-game texts into more languages.
 - [ ] Better looking performance overlay, with customisation.
 - [ ] Put the F1 options directly into the game's own menu.
 - [ ] Better UI/UX of the options.
@@ -21,5 +23,6 @@
 # Project
 
 - [ ] Simpler folder structure, with folder and file names that reflect TacticBunnies rather than other games.
-- [ ] Plan the installation for new users and make sure it is smooth and easy.
+- [x] Installation for new users: one zip, the launcher asks for the game and builds it. Next: updates from GitHub, saves outside `build/`.
+- [ ] Read the game data straight from the XCI, NSP or folder instead of copying it, to save 3 GB.
 - [ ] Other features.

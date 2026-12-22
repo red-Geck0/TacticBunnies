@@ -1599,7 +1599,8 @@ static void layout_prepare(uint32_t w, uint32_t h, bool open) {
 
     const int step = gfx_warm.step;
     const int total = (int)gfx_warm.total, done = (int)gfx_warm.done;
-    const float part = step && total > 0 ? fminf((float)done / (float)total, 1) : 1;
+    static float part;   // of both steps together: it never goes back (one screen a run)
+    if (step && total > 0) part = fmaxf(part, (step == 1 ? 0 : 0.8f) + (step == 1 ? 0.8f : 0.2f) * fminf((float)done / (float)total, 1));
     char b[160];
     snprintf(b, sizeof b, "%d%%", (int)(part * 100));
     ImFont *ff = g_figures ? g_figures : body;

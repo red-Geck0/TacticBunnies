@@ -398,8 +398,7 @@ def ninja_file(gen, out, mods, pool_depth, skip=(), prebuilt=False, runtime_lib=
         '  description = CC $in',
         '',
         'rule rc',
-        # targets/control: the game's own icon from the player's dump (tools/make_icon.ps1), before the neutral one
-        f'  command = {cmd_arg(WINDRES.as_posix())} -I {cmd_path(ROOT / "targets" / "control")} -I {cmd_path(RUNTIME)} -O coff $in -o $out',
+        f'  command = {cmd_arg(WINDRES.as_posix())} -I {cmd_path(RUNTIME)} -O coff $in -o $out',
         '  description = RC $in',
         '',
         'rule link',

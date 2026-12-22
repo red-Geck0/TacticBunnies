@@ -312,8 +312,11 @@ def must(S, T):
     return (m, False) if any_exit else (ALL, True)
 
 
-def solve(summaries, kept, helpers=None, log=None):
-    """Tables for the functions of summaries ({entry: Summary}, every lifted module together)."""
+MUST_SHARE = 0.07   # of solve()'s time, for its progress
+
+
+def solve(summaries, kept, helpers=None, log=None, tick=lambda share: None):
+    """Tables for the functions of summaries ({entry: Summary}, every lifted module together). tick gets the share done."""
     T = Tables(kept, helpers)
     callers = {f: set() for f in summaries}   # who must be looked at again when f's tables change
     for f, S in summaries.items():
@@ -325,12 +328,14 @@ def solve(summaries, kept, helpers=None, log=None):
             else:   # a target that was not summarised (gen.py --limit): anything
                 T.MUST[t], T.NORET[t], T.INR[t], T.INH[t], T.OUT[t] = 0, False, ALL, ALL, 0
 
-    def run(step):
+    def run(step, at, to):
         work, queued, steps = list(summaries), set(summaries), 0
         while work:
             f = work.pop()
             queued.discard(f)
             steps += 1
+            if steps % 4096 == 0:   # what is left can grow again: an estimate
+                tick(at + (to - at) * steps / (steps + len(work)))
             for g in step(f):
                 if g in summaries and g not in queued:
                     queued.add(g)
@@ -344,7 +349,7 @@ def solve(summaries, kept, helpers=None, log=None):
         T.MUST[f], T.NORET[f] = new
         return callers[f]
 
-    steps = run(step_must)
+    steps = run(step_must, 0, MUST_SHARE)
     if log:
         log(f'ipa: must-write sets in {steps} function passes, {sum(T.NORET[f] for f in summaries)} functions never '
             f'return')
@@ -395,7 +400,7 @@ def solve(summaries, kept, helpers=None, log=None):
     while True:
         rounds += 1
         n_grew = len(grew)
-        steps += run(step_live)
+        steps += run(step_live, MUST_SHARE, 1)
         if len(grew) == n_grew:   # else every function returns more: all of them again
             break
     if log:

@@ -22,29 +22,32 @@ Not checked: a complete playthrough, the Donkey Kong story and the versus mode. 
 - A launcher, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
 - Xbox or PlayStation button prompts
 
-## Building
+## Installing
 
-Windows 10 or later and a GPU with Vulkan 1.3. There is no ready-made toolchain package for this project yet. `toolchain/`
-(llvm-mingw, Python, Ninja, SDL3, Opus and the shader translator) is the one of the Windows release of
-[Astral Chain Recomp](https://github.com/captainj-sparrow/astral-chain-pc-recomp); `dev_build.sh` needs a `sh`, such as
-Git Bash.
+You need Windows 10 or later, a processor with AVX2, a graphics card with Vulkan 1.3, 7 GB of free space and your own
+copy of the game, **version 1.9.5**. Nothing else has to be installed.
 
-1. Extract your dump (needs Rust):
+1. Download `TacticBunnies-<version>-windows.zip` from the
+   [releases](https://github.com/red-Geck0/TacticBunnies/releases) and unpack it into a folder with a short path, such
+   as `C:\Games`.
+2. Open `TacticBunnies.exe`, choose **Install game**, then where your game is:
 
-       cargo build --release --manifest-path tools/nxextract/Cargo.toml
-       tools/nxextract/target/release/nxextract extract <game.xci> --keys <prod.keys> --out targets --romfs-image
+   | Source | What to choose | Keys |
+   |---|---|---|
+   | Extracted folder | the folder that holds `exefs` and `romfs`, extracted with the update 1.9.5 applied | none |
+   | XCI or NSP file | the game file, the update 1.9.5 if it is a file of its own, and `prod.keys` | from your own console |
 
-   `tools/data/expected-mrkb.json` has the hashes of the version this port handles.
+3. **Install** checks the PC and the game, then translates and compiles it: 10 to 20 minutes, once. It can be stopped and
+   continued. After that the menu has **Play**.
 
-2. Translate and compile it into `build/mrkb/` (about 20 minutes):
+The base game without the update 1.9.5 is not enough, and compressed NSZ and XCZ files have to be unpacked first. Your
+files are only read. All of it works with a controller, a mouse or the keyboard.
 
-       sh tools/dev_build.sh --full
+## Building from source
 
-3. Start `build/mrkb/TacticBunnies Launcher.exe`, or `tacticbunnies.exe` beside it.
-
-After a change, `sh tools/dev_build.sh` compiles only what is needed. More is in
-[docs/building.md](docs/building.md#launcher-and-first-start-kingdom-battle). `docs/architecture.md` and
-`docs/maxwell.md` were written for the code base this port started from and are only partly adapted to this game.
+A clone of this repository has no `toolchain/` folder: take the one of a release. [docs/building.md](docs/building.md)
+has the commands. `docs/architecture.md` and `docs/maxwell.md` were written for the code base this port started from and
+are only partly adapted to this game.
 
 ## Credits
 

@@ -5,15 +5,17 @@ Windows 10 or later, an x86-64 CPU with AVX2 and FMA, and a GPU with Vulkan 1.3 
 ## Toolchain
 
 `toolchain/` (llvm-mingw, Python, Ninja, SDL3, Opus and the shader translator `ac_xlate.exe`) is not in the repository
-and is not built by it: it is the one of the Windows release of the project this port started from (README.md,
-Building). The dump extraction (`tools/nxextract`) needs Rust. Rebuilding the shader translator from `tools/xlate/`
+and is not built by it: copy it from a release of this project. A change to the dump extraction (`tools/nxextract`)
+needs Rust (`cargo build --release --manifest-path tools/nxextract/Cargo.toml`, then copy `nxextract.exe` to
+`toolchain/bin/`; for a release set `RUSTFLAGS=--remap-path-prefix=<your home folder>=.`, or the program names it). Rebuilding the shader translator from `tools/xlate/`
 (`tools/build_xlate.py`) needs the .NET 10 SDK and the Visual Studio Build Tools; a change to its sources changes the
 translator's identity, and every stored shader is then translated again.
 
 ## Build
 
-1. Extract your dump into `targets/` (README.md, Building). `tools/data/expected-mrkb.json` has the hashes of the
-   version this port handles; the build refuses another one.
+1. `toolchain/python/python.exe tools/install.py --folder <dir>` or `--game <xci|nsp> [--update <nsp>] --keys <prod.keys>`
+   does everything: it unpacks your game into `targets/` and builds it. `tools/data/expected-mrkb.json` has the hashes
+   of the version this port handles; another one is refused.
 2. `sh tools/dev_build.sh --full` lifts the game code to C (`recomp/gen.py` into `generated/mrkb/`, about 10
    minutes) and compiles it with the runtime (`tools/build_game.py`) into `build/mrkb/tacticbunnies.exe`. A `--full`
    run that was stopped goes on where it was at the next `--full`.
@@ -39,6 +41,7 @@ The prompts show the buttons of what was used last (Xbox, PlayStation or Nintend
 
 | Entry | Runs |
 |---|---|
+| Install game | `tools/install.py`; only while there is no build. Its `!! ` line is what the launcher tells the player |
 | Play | `tacticbunnies.exe` |
 | Settings | Display, picture, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
 | Update build / Compile build | `tools/dev_build.py` / `tools/dev_build.py --full`; there are no online releases to fetch |
@@ -74,6 +77,15 @@ If directory enumeration fails, the game can still look up individual shaders by
 read/write test fails, the game tries `%LOCALAPPDATA%\TacticBunnies\shader-cache` automatically.
 The first run there may recompile shaders. If both locations fail, check free space and write
 permissions or set `shader_cache` in `tacticbunnies.ini` to a writable directory and restart.
+
+## Release
+
+`toolchain/python/python.exe tools/make_release.py [out dir]` packs the launcher and only what installing
+and playing needs (`KEEP` and `DROP` in the script: a new file the build reads has to be named there) into
+`TacticBunnies-<VERSION>-windows.zip` (after a `tools/dev_build.sh`). `tools/release_readme.txt` is its README.txt. In it
+the launcher stands at the top as `TacticBunnies.exe` and works on `build/mrkb/` below it. The script refuses game files, keys and the vendors'
+DLLs. It says "DO NOT PUBLISH" while `toolchain/licenses/` lacks one of the licence texts it names. Test a release in an
+unpacked copy: one install from a folder, and `tools/install.py` with a base game alone, which it must refuse.
 
 ## Level selector (Kingdom Battle)
 

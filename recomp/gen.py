@@ -839,6 +839,9 @@ def pick_jobs(requested):
     return min(cpus, by_mem), f'{cpus} CPUs, {free / 2**30:.1f} GiB free memory allows {by_mem}'
 
 
+SUMMARISED, SOLVED = 0.2, 0.68   # of the translation's time, as measured: for progress()
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--exefs', type=Path, required=True)
@@ -890,6 +893,16 @@ def main():
     if unknown:
         raise SystemExit(f'not in {args.exefs}: {", ".join(sorted(unknown))}')
 
+    shown = 0
+
+    def progress(at, to, share):
+        """The launcher's bar: `share` of the step that takes the translation from at to to (of 1)."""
+        nonlocal shown
+        k = int(200 * (at + (to - at) * share))
+        if k > shown:
+            shown = k
+            print(f'translation: {k} of 200', file=sys.stderr, flush=True)
+
     paths, starts_abs, info, tasks, loaded = {}, {}, {}, [], []
     for name, base, _ in mods:
         if name not in want:
@@ -938,14 +951,16 @@ def main():
         summaries = {}
         with ctx.Pool(jobs, initializer=_worker_init,
                       initargs=(paths, starts_abs, table, dict(opts, summarize=True))) as pool:
-            for ss in pool.imap_unordered(_summarize_chunk, [t for _, t in tasks], chunksize=1):
+            for i, ss in enumerate(pool.imap_unordered(_summarize_chunk, [t for _, t in tasks], chunksize=1)):
                 summaries.update((s.entry, s) for s in ss)
+                progress(0, SUMMARISED, (i + 1) / len(tasks))
         helpers = {name for s in summaries.values() for evs in s.ev.values() for k, _, name in evs if k == ipa.HELPER}
         print(f'ipa: {len(summaries)} functions summarised, {time.perf_counter() - t_ipa:.0f}s', file=sys.stderr,
               flush=True)
         opts['ipa'] = ipa.solve(summaries, ipa.mask(regs.CALLEE_SAVED) if opts['callee_saved'] else 0,
                                 ipa.load_helpers(helpers, ROOT / 'runtime'),
-                                log=lambda m: print(m, file=sys.stderr, flush=True))
+                                log=lambda m: print(m, file=sys.stderr, flush=True),
+                                tick=lambda share: progress(SUMMARISED, SOLVED, share))
         ipa.report(summaries, opts['ipa'], args.out / 'ipa.json', lambda m: print(m, file=sys.stderr, flush=True))
         print(f'ipa: {time.perf_counter() - t_ipa:.0f}s in all', file=sys.stderr, flush=True)
         del summaries
@@ -956,6 +971,7 @@ def main():
             if r['error']:
                 errors.append(r['error'])
             done_at[r['module']] = time.perf_counter() - t_emit
+            progress(SOLVED, 1, (i + 1) / len(tasks))
             if (i + 1) % 200 == 0 or i + 1 == len(tasks):
                 print(f'emitted {i + 1}/{len(tasks)} chunks, {time.perf_counter() - t_emit:.0f}s', file=sys.stderr,
                       flush=True)

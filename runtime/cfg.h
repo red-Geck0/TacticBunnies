@@ -45,6 +45,7 @@ int cfg_migrate_focus(void);
 // Only those lines change: the last line of a changed key gets the new value, a missing key goes under its section
 // (after the commented example line of the key when the section has one; the section is added at the end of the file
 // when missing), comments and every other line stay byte for byte. 1 on success or with nothing to write.
+void cfg_ini_at(const char *path);   // before cfg_init: the ini of a program that is not beside it (the launcher)
 int cfg_save(void);
 int cfg_save_to(const char *path);
 

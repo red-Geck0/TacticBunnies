@@ -1,14 +1,16 @@
-// "TacticBunnies Launcher.exe": starts the game, updates and compiles the build, compiles the shaders and downloads the
+// "TacticBunnies Launcher.exe", in a release "TacticBunnies.exe": installs and starts the game, updates and compiles the build, compiles the shaders and downloads the
 // upscaler DLLs. SDL3 for the window and the controller, Dear ImGui's draw lists for the picture. Built by
-// tools/dev_build.py into build/mrkb/; the build jobs need the project folder two levels up, the rest only the game.
+// tools/dev_build.py into build/mrkb/; the build jobs need the project folder two levels up, the rest only the game. In a
+// release it stands at the top of that folder.
 //
 // Up/down choose (left/right too on the upscaler cards and in a question), A/Enter acts, B/Esc goes one step back. On the
 // settings page LB/RB (Q/E) switch the tabs, which the d-pad never reaches, and left/right change the value; the right
-// stick scrolls the log. The mouse hovers and clicks all of it, the button prompts included. The look is the game's pause
+// stick scrolls the log and the file list. The mouse hovers and clicks all of it, the button prompts included. The look is the game's pause
 // menu as a poster, in the game's own fonts when tools/dev_build.py could take them from the dump. KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,CLICK:x:y,SHOT=x.bmp,QUIT" acts by
 // itself, one step every ten frames (docs/building.md).
 #include <SDL3/SDL.h>
 #include <windows.h>
+#include <shlobj.h>
 
 #include <algorithm>
 #include <atomic>
@@ -79,8 +81,9 @@ static bool quit;
 static struct {
     std::mutex m;
     std::deque<std::string> lines;
-    std::string title, phase;
-    int done = 0, total = 0;
+    std::string title, phase, error;     // error: what the player can do about it ("!! " lines of tools/install.py)
+    int done = 0, total = 0;                // of the step
+    float from = 0, to = 0, part = 0;       // the share of the whole job before and after the step; to = 0: not known
     std::thread reader;
     HANDLE group = nullptr;                 // a job object: Stop and closing the launcher end every child
     std::atomic<bool> running = false;
@@ -98,17 +101,31 @@ static bool parse_progress(const char *s, int *a, int *b) {
     return false;
 }
 
+static void job_step(std::string name, float from, float to) {
+    J.phase = std::move(name), J.done = J.total = 0, J.from = from, J.to = to, J.part = std::max(J.part, from);
+}
+
 static void job_line(std::string s) {
     while (!s.empty() && (s.back() == '\r' || s.back() == ' ')) s.pop_back();
     if (s.empty()) return;
     if (s.rfind("[host] ", 0) == 0) s.erase(0, 7);
     int a, b;
+    float from = 0, to = 0;
     std::lock_guard l(J.m);
     if (parse_progress(s.c_str(), &a, &b)) J.done = a, J.total = b;
-    if (s.rfind("gfx_shader: prewarm: ", 0) == 0) J.phase = "Translating shaders";
-    else if (s.rfind("vk_pipeline: library prebuild: ", 0) == 0) J.phase = "Building them in the graphics driver";
+    if (s.rfind("gfx_shader: prewarm: ", 0) == 0) J.phase = "Translating shaders", J.from = 0, J.to = 0.8f;
+    else if (s.rfind("vk_pipeline: library prebuild: ", 0) == 0) J.phase = "Building them in the graphics driver", J.from = 0.8f, J.to = 1;
     else if (s.rfind("vk: using gpu ", 0) == 0) J.title += " for" + s.substr(s.find(':', 4) + 1);
-    else if (s.rfind("== ", 0) == 0) J.phase = s.substr(3), J.done = J.total = 0;   // a step of tools/dev_build.py
+    else if (s.rfind("== ", 0) == 0) {      // a step of tools/install.py or tools/dev_build.py: "== name @from-to"
+        const size_t at = s.rfind(" @");
+        if (at != s.npos && sscanf(s.c_str() + at, " @%f-%f", &from, &to) == 2) s.erase(at);
+        job_step(s.substr(3), from / 100, to / 100);
+    }
+    else if (s.rfind("!! ", 0) == 0) J.error = s.substr(3);
+    if (J.total) {
+        const float share = (float)J.done / (float)J.total;
+        J.part = J.to > 0 ? std::max(J.part, J.from + (J.to - J.from) * share) : share;   // the whole never goes back
+    }
     J.lines.push_back(std::move(s));
     if (J.lines.size() > 2000) J.lines.pop_front();
 }
@@ -132,7 +149,7 @@ static void job_start(const char *title, const std::wstring &cmd, const fs::path
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION li = {};
     li.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
     SetInformationJobObject(J.group, JobObjectExtendedLimitInformation, &li, sizeof li);
-    J.lines.clear(), J.title = title, J.phase = "Starting", J.done = J.total = 0, J.stopped = false, J.code = 1;
+    J.lines.clear(), J.title = title, J.phase = "Starting", J.error.clear(), J.done = J.total = 0, J.from = J.to = J.part = 0, J.stopped = false, J.code = 1;
     J.t0 = SDL_GetTicks(), J.running = true;
     J.reader = std::thread([cmd, cwd] {
         SECURITY_ATTRIBUTES sa = {sizeof sa, nullptr, TRUE};
@@ -466,8 +483,8 @@ static void prompts(std::initializer_list<Prompt> left, std::initializer_list<Pr
 
 // ---- screens
 
-struct Item { std::string label; std::function<void()> act; };
-enum Screen { HOME, FILES, JOB, SETTINGS, SCREEN_COUNT };
+struct Item { std::string label; std::function<void()> act; int info = 0; };   // info: the text of the home page's card
+enum Screen { HOME, FILES, JOB, SETTINGS, INSTALL, BROWSE, SCREEN_COUNT };
 static Screen screen = HOME;
 static int focus[SCREEN_COUNT];
 static float log_scroll;                    // lines up from the end
@@ -512,12 +529,14 @@ static void ask_quit() {
     ask("Stop and quit?", "Work is still running. What is finished so far is kept.",
         {{"Keep going", close_question}, {"Stop and quit", [] { stop_job(), quit = true; }}});
 }
+static bool missing_upscaler();
 static void no_game() {
-    ask("No game here yet", "tacticbunnies.exe is not next to this launcher. Choose \"Compile build\" to make it.", {{"OK", close_question}});
+    ask("No game here yet", "tacticbunnies.exe is not next to this launcher. Choose \"Install game\" first.", {{"OK", close_question}});
 }
-static void start_game(const wchar_t *arg) {
+static void start_game(const wchar_t *arg, bool asked = false) {
     PROCESS_INFORMATION pi;
     if (!has_game) return no_game();
+    if (!asked && missing_upscaler()) return;
     if (!start(quoted(dir / "tacticbunnies.exe") + arg, dir, nullptr, nullptr, &pi))
         return ask("The game did not start", "Windows error " + std::to_string(GetLastError()) + ".", {{"OK", close_question}});
     AllowSetForegroundWindow(pi.dwProcessId);
@@ -555,6 +574,127 @@ static void ask_vendor(const Vendor &v) {
           }},
          {"Read the licence", [&v] { SDL_OpenURL(v.url); }},
          {"Cancel", close_question}});
+}
+
+// ---- the installation: the player's game, then tools/install.py
+
+static struct { bool packages = false; fs::path folder, game, update, keys; } G;
+static bool installing;
+static struct {                             // the file list; it does without Windows' dialog, which no controller reaches
+    fs::path at;                            // empty: the drives
+    fs::path *into = nullptr;
+    bool folder = false;
+    std::vector<fs::path> dirs, files;
+} L;
+
+static std::string utf8(const fs::path &p) {
+    const auto s = p.u8string();
+    return {s.begin(), s.end()};
+}
+static std::wstring argument(const fs::path &p) {   // a last backslash would take the quote with it
+    const std::wstring s = p.wstring();
+    return L"\"" + s + (s.ends_with(L'\\') ? L"\\\"" : L"\"");
+}
+
+static void list_folder(const fs::path &p) {
+    L.at = p, L.dirs.clear(), L.files.clear(), focus[BROWSE] = 0, log_scroll = 0;
+    if (p.empty()) {
+        for (int i = 0; i < 26; i++)
+            if (GetLogicalDrives() >> i & 1) L.dirs.push_back(std::wstring(1, (wchar_t)(L'A' + i)) + L":\\");
+        return;
+    }
+    std::error_code ec, e2;
+    for (fs::directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        const DWORD a = GetFileAttributesW(it->path().c_str());
+        if (a == INVALID_FILE_ATTRIBUTES || a & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) continue;
+        std::wstring x = it->path().extension().wstring();
+        for (wchar_t &c : x) c = (wchar_t)towlower(c);
+        if (it->is_directory(e2)) L.dirs.push_back(it->path());
+        else if (!L.folder && (L.into == &G.keys ? x == L".keys" : x == L".xci" || x == L".nsp")) L.files.push_back(it->path());
+    }
+    auto by_name = [](const fs::path &a, const fs::path &b) { return _wcsicmp(a.c_str(), b.c_str()) < 0; };
+    std::sort(L.dirs.begin(), L.dirs.end(), by_name), std::sort(L.files.begin(), L.files.end(), by_name);
+}
+static void browse(fs::path *into, bool folder) {
+    std::error_code ec;
+    fs::path from = !into->empty() ? *into : !G.game.empty() ? G.game : G.folder;   // where the last choice was
+    if (!from.empty()) from = from.parent_path();
+    L.into = into, L.folder = folder;
+    list_folder(fs::is_directory(from, ec) ? from : fs::path());
+    screen = BROWSE;
+}
+static void choose(const fs::path &p) {
+    std::error_code ec;
+    *L.into = p;
+    if (G.keys.empty() && L.into == &G.game && fs::exists(p.parent_path() / "prod.keys", ec)) G.keys = p.parent_path() / "prod.keys";
+    screen = INSTALL;
+}
+static void open_install() {
+    std::error_code ec;
+    const wchar_t *home = _wgetenv(L"USERPROFILE");
+    if (G.keys.empty() && home && fs::exists(fs::path(home) / ".switch/prod.keys", ec)) G.keys = fs::path(home) / ".switch/prod.keys";
+    close_question(), screen = INSTALL, focus[INSTALL] = 0;
+}
+static void install(const std::wstring &args) {
+    run("Installation", python(L"tools/install.py" + args), root);
+    installing = true;
+}
+static void begin_install() {
+    if (G.packages ? G.game.empty() || G.keys.empty() : G.folder.empty())
+        return ask("Something is missing", G.packages ? "Choose the game file and prod.keys first." : "Choose the game folder first.",
+                   {{"OK", close_question}});
+    std::wstring args = L" --folder " + argument(G.folder);
+    if (G.packages) {
+        args = L" --game " + argument(G.game) + L" --keys " + argument(G.keys);
+        if (!G.update.empty()) args += L" --update " + argument(G.update);
+    }
+    ask("Start the installation?", "It takes 10 to 20 minutes and uses the processor fully: keep the PC plugged in. It can be stopped and "
+        "continued. Your game files are only read.", {{"Start", [args] { install(args); }}, {"Cancel", close_question}});
+}
+static void desktop_shortcut() {
+    wchar_t me[4096], desk[MAX_PATH];
+    IShellLinkW *l = nullptr;
+    IPersistFile *f = nullptr;
+    bool ok = SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)) &&
+              SUCCEEDED(SHGetFolderPathW(nullptr, CSIDL_DESKTOPDIRECTORY, nullptr, 0, desk)) &&
+              SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER, IID_IShellLinkW, (void **)&l));
+    if (ok) {
+        GetModuleFileNameW(nullptr, me, 4096);
+        l->SetPath(me), l->SetWorkingDirectory(fs::path(me).parent_path().c_str());
+        ok = SUCCEEDED(l->QueryInterface(IID_IPersistFile, (void **)&f)) &&
+             SUCCEEDED(f->Save((fs::path(desk) / "TacticBunnies.lnk").c_str(), TRUE));
+    }
+    if (f) f->Release();
+    if (l) l->Release();
+    ask(ok ? "Shortcut made" : "No shortcut", ok ? "TacticBunnies is on your desktop now." : "Windows did not allow making the shortcut.",
+        {{"OK", close_question}});
+}
+static void installed() {                   // the installation ended, one way or the other
+    installing = false;
+    look();
+    if (J.code) {
+        if (!J.stopped && !J.error.empty()) ask("The installation stopped", J.error, {{"Choose again", open_install}, {"Close", close_question}});
+        return;
+    }
+    made_for = 0, screen = HOME, focus[HOME] = 0;   // the game's own fonts are there now
+    ask("The game is ready", "New places can stutter for a moment the first time, while their shaders are made. The game remembers them: nothing has to be compiled by hand. NVIDIA DLSS, Intel XeSS and AMD FSR 4 are "
+        "optional downloads under \"Upscaler files\".",
+        {{"Play", [] { start_game(L""); }}, {"Desktop shortcut", desktop_shortcut}, {"Close", close_question}});
+}
+
+// The upscaler of the settings whose files are not here: the game then runs without one.
+static const Vendor *missing(const std::string &value) {
+    const Vendor *v = value == "dlss" ? &vendors[0] : value == "xess" ? &vendors[1] : value == "fsr4" ? &vendors[2] : nullptr;
+    return v && !there(*v) ? v : nullptr;
+}
+static bool missing_upscaler() {
+    const Vendor *v = missing(cfg_value("TB_UPSCALING"));
+    if (!v) return false;
+    ask((std::string(v->name) + " is not installed").c_str(), std::string(v->name) + " is chosen in the settings, but its files have not "
+        "been downloaded. The game would start without an upscaler.",
+        {{"Download", [v] { screen = FILES, focus[FILES] = (int)(v - vendors); close_question(); ask_vendor(*v); }},
+         {"Play without it", [] { start_game(L"", true); }}, {"Cancel", close_question}});
+    return true;
 }
 
 struct Setting {
@@ -664,22 +804,54 @@ static std::vector<Item> items() {
         return r;
     }
     if (screen == JOB) return {};
+    if (screen == INSTALL) {
+        std::vector<Item> r = {{"Source", [] { G.packages = !G.packages; }}};
+        if (!G.packages) r.push_back({"Game folder", [] { browse(&G.folder, true); }});
+        else r.insert(r.end(), {{"Game file", [] { browse(&G.game, false); }}, {"Update file", [] { browse(&G.update, false); }},
+                                {"prod.keys", [] { browse(&G.keys, false); }}});
+        r.push_back({"Install", begin_install});
+        return r;
+    }
+    if (screen == BROWSE) {
+        std::vector<Item> r;
+        if (L.folder && !L.at.empty()) r.push_back({"Use this folder", [p = L.at] { choose(p); }});
+        if (!L.at.empty()) r.push_back({"One folder up", [p = L.at] { list_folder(p == p.parent_path() ? fs::path() : p.parent_path()); }});
+        for (const fs::path &p : L.dirs) r.push_back({utf8(p.has_filename() ? p.filename() : p), [p] { list_folder(p); }});
+        for (const fs::path &p : L.files) r.push_back({utf8(p.filename()), [p] { choose(p); }});
+        if (r.empty()) r.push_back({"Back", [] { screen = INSTALL; }});
+        return r;
+    }
+    if (!has_game)
+        return {
+            {"Install game", [] {           // the unpacked data of an earlier try is enough to go on
+                 std::error_code ec;
+                 if (no_project()) return;
+                 if (fs::exists(root / "targets/romfs/index.json", ec)) install(L"");
+                 else open_install();
+             }, 7},
+            {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }, 5},
+            {"Quit", ask_quit, 6},
+        };
     return {
         {"Play", [] { start_game(L""); }},
-        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }},
-        {"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }},
+        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }, 1},
+        {"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }, 2},
         {"Compile build", [] {
             if (no_project()) return;
             ask("Compile everything again?", "The whole game is made again from your dump. It takes long and uses the processor fully: "
                 "keep the PC plugged in. Your saves and settings are not touched.",
                 {{"Start", [] { run("Compile build", python(L"tools/dev_build.py --full --progress"), root); }}, {"Cancel", close_question}});
-        }},
+        }, 3},
         {"Compile shaders", [] {
-            if (has_game) run("Compile shaders", quoted(dir / "tacticbunnies.exe") + L" --compile-shaders", dir);
+            std::error_code ec;
+            if (has_game && !fs::exists(dir / "pipeline-keys.bin", ec))   // the list the game keeps of what it met
+                ask("No shaders to compile yet", "The game makes each shader when it first appears and remembers it. Come back here after "
+                    "a change of graphics card or driver.", {{"OK", close_question}});
+            else if (has_game) run("Compile shaders", quoted(dir / "tacticbunnies.exe") + L" --compile-shaders", dir);
             else no_game();
-        }},
-        {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }},
-        {"Quit", ask_quit},
+        }, 4},
+        {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }, 5},
+        {"Quit", ask_quit, 6},
     };
 }
 
@@ -687,6 +859,7 @@ static void tab(int d) { group_index = (group_index + d + group_count) % group_c
 
 static void back() {                        // B, Esc and the left prompt: one step back, on every page
     if (screen == HOME) ask_quit();
+    else if (screen == BROWSE) screen = INSTALL;
     else if (screen != JOB) screen = HOME;
     else if (!J.running) look(), screen = HOME;
     else ask("Stop this work?", "What is finished so far is kept: starting it again continues from there.",
@@ -695,7 +868,7 @@ static void back() {                        // B, Esc and the left prompt: one s
 
 static std::string info(int i) {
     switch (i) {
-    case 0: return has_game ? "Start the game.\n\nBuild of " + built : "There is no build yet. Choose \"Compile build\" first.";
+    case 0: return "Start the game.\n\nBuild of " + built;
     case 1: return "Change display, graphics, upscaling, controls and audio. Changes save automatically.\n\nPress F1 in the game for all settings and input remapping.";
     case 2: return "Compile only the source files that changed, for example after an edit or a new copy of the project.\n\n" +
                    (root.empty() ? "Not available: the project folder is not here."
@@ -703,16 +876,18 @@ static std::string info(int i) {
                             : std::string("This build is up to date with the source on this PC.")) +
                    "\n\nThis project has no online releases: nothing is fetched from the internet.";
     case 3: return "Make the whole game again from your dump: translate the game code, then compile all of it. "
-                   "This takes about 20 minutes.\n\nUse it when there is "
+                   "This takes 10 to 20 minutes.\n\nUse it when there is "
                    "no build yet or when a build is broken. It can be stopped and continued.";
-    case 4: return "Prepare every known shader for the graphics card in use, so that the game does not do it while you play.\n\nDo it once "
-                   "per graphics card, also after switching between the built-in and an external one. It takes about ten minutes and can "
-                   "be stopped and continued.";
+    case 4: return "Prepare every shader met in earlier play for the graphics card in use, so that the game does not do it while you play.\n\n"
+                   "A new installation does not need it. Use it after switching to another graphics card. It takes up to ten minutes and "
+                   "can be stopped and continued.";
     case 5: {
         std::string s = "The DLLs of the upscalers, downloaded from their makers.\n";
         for (const Vendor &v : vendors) s += std::string("\n") + v.name + ": " + (there(v) ? "installed" : "not installed");
         return s;
     }
+    case 7: return "Make the game from your own copy of Mario + Rabbids Kingdom Battle, version 1.9.5.\n\nThis takes 10 to 20 minutes, once. "
+                   "No game files come with TacticBunnies, and none of yours leave this PC.";
     default: return "Close the launcher.";
     }
 }
@@ -753,7 +928,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     else if (cache_status == CACHE_UNAVAILABLE)
         head = "Shader cache unavailable", warn = "Both shader cache folders failed a read/write check. Check free space and "
                                                   "folder permissions. Some shaders may fail to compile.";
-    const std::string name = it[(size_t)f].label, body = info(f);
+    const std::string name = it[(size_t)f].label, body = info(it[(size_t)f].info);
     const float bh = para(f_body, 0, 0, 0, body, 426, 17, 1.35f, false);
     const float wh = warn.empty() ? 0 : 28 + para(f_body, 0, 0, 0, warn, 426, 15, 1.35f, false) + 6;
     const float x = 688, h = 120 + bh + wh + 88, cy = std::max(236.f, 612 - h);   // grows upwards, above the prompts
@@ -772,7 +947,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     }
     const std::string facts[][2] = {{"1.9.5", "GAME"},
                                     {cache_status == CACHE_PRIMARY ? "OK" : cache_status == CACHE_FALLBACK ? "BACKUP" : "FAILED", "SHADER CACHE"},
-                                    {setting_label({"Upscaling", "TB_UPSCALING"}), "UPSCALING"}};
+                                    {setting_label({"Upscaling", "TB_UPSCALING"}), missing(cfg_value("TB_UPSCALING")) ? "NOT INSTALLED" : "UPSCALING"}};
     for (int i = 0; i < 3; i++) {
         const float fx = x + 52 + (float)i * 146;
         box(fx, at, 134, 2, IM_COL32(0, 182, 255, 128));
@@ -825,12 +1000,92 @@ static void settings(int f, bool top) {
     slant(920, 250, 304, 300, 8, CARD);
     spaced(f_small, 13, 944, 274, CYAN, up(row.name), 0.12f);
     text(f_num, 944, 302, YELLOW, v, 0, fit(f_num, v, 36, 260));
+    if (const Vendor *m = !strcmp(row.key, "TB_UPSCALING") ? missing(cfg_value(row.key)) : nullptr) {
+        text(f_head, 944, 358, YELLOW, "Not installed", 0, 17);
+        para(f_body, 944, 386, SOFT, std::string(m->name) + " needs a download first: \"Upscaler files\" on the main page. Until then the "
+             "game runs without an upscaler.", 256, 15, 1.35f);
+    }
     if (cfg_from_env(row.key))
         para(f_body, 944, 360, SOFT, "This value is set by an environment variable and cannot be changed here.", 256, 15, 1.4f);
     para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
     if (top)
         prompts({{Btn::B, "Back", back}, {Btn::BUMPERS, "Switch tab", [] { tab(1); }}},
                 {{Btn::UPDOWN, "Choose", nullptr}, {Btn::LEFTRIGHT, "Change", nullptr}});
+}
+
+static std::string tail(ImFont *f, const std::string &s, float px, float room) {   // the end of a long path
+    size_t i = 0;
+    while (i < s.size() && width(f, (i ? "..." : "") + s.substr(i), px) > room)
+        do i++; while (i < s.size() && ((unsigned char)s[i] & 0xC0) == 0x80);
+    return (i ? "..." : "") + s.substr(i);
+}
+
+static void install_page(const std::vector<Item> &it, int f, bool top) {
+    static const char *const help[] = {
+        "Two ways to hand over your own copy of the game, version 1.9.5.\n\nAn extracted folder needs no keys. An XCI or NSP file needs the "
+        "prod.keys of your console.",
+        "The folder that holds the folders \"exefs\" and \"romfs\", extracted from your game with the update 1.9.5 applied.",
+        "Your dump of the game: an XCI or NSP file.\n\nCompressed NSZ and XCZ files have to be unpacked first.",
+        "The update 1.9.5 as an NSP file.\n\nLeave it empty when the game file already contains the update.",
+        "The keys dumped from your own console. They are read where they are, never copied.",
+        "Checks the PC and the game, then makes the game. 7 GB of free space are needed."};
+    page_slab("Install game");
+    sticker(420, 102, -4, "YOUR OWN COPY, VERSION 1.9.5");
+    const int n = (int)it.size();
+    for (int i = 0; i < n; i++) {
+        const bool on = i == f, last = i == n - 1;
+        const float y = 214 + (float)i * 66 + (last ? 20.f : 0), cy = y + 27, px = on ? 20 : 18;
+        const float w = last ? 300 : 832;
+        if (on) block(48, y - 3, w, 60, 6, WHITE, YELLOW, 7);
+        else slant(48, y, w, 54, 5, last ? CYAN : IM_COL32(4, 20, 66, 204));
+        const ImU32 ink = on ? NAVY : WHITE;
+        text(f_head, 76, mid(f_head, cy, px), ink, up(it[(size_t)i].label), 0, px);
+        if (!last) {
+            const fs::path &p = !G.packages ? G.folder : i == 1 ? G.game : i == 2 ? G.update : G.keys;
+            const std::string v = !i ? G.packages ? "XCI or NSP file" : "Extracted folder"
+                                  : !p.empty() ? tail(f_body, utf8(p), 17, 540) : G.packages && i == 2 ? "Optional" : "Choose...";
+            text(i ? f_body : f_head, i ? 856 - width(f_body, v, 17) : 738 - width(f_head, v, 17) / 2, mid(f_body, cy, 17), ink, v, 0, 17);
+        }
+        if (!i) {                           // two values: either arrow changes to the other one
+            if (on) arrow(626, cy, -1, BLUE, 0.7f), arrow(850, cy, 1, BLUE, 0.7f);
+            hit(600, y, 280, 54, i, it[0].act);
+        }
+        hit(48, y, w, 54, i, it[(size_t)i].act);
+    }
+    slant(920, 214, 304, 330, 8, CARD);
+    spaced(f_small, 13, 944, 238, CYAN, up(it[(size_t)f].label), 0.12f);
+    para(f_body, 944, 270, SOFT, help[f == n - 1 ? 5 : !f ? 0 : G.packages ? f + 1 : 1], 256, 16, 1.4f);
+    if (!top) return;
+    if (f) prompts({{Btn::B, "Back", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Select", it[(size_t)f].act}});
+    else prompts({{Btn::B, "Back", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::LEFTRIGHT, "Change", it[0].act}});
+}
+
+static void browse_page(const std::vector<Item> &it, int &f, bool top) {
+    static constexpr int ROWS = 9;
+    static int first;
+    const int n = (int)it.size(), step = (int)log_scroll;   // the wheel and the right stick move the choice
+    log_scroll -= (float)step, f = std::clamp(f - step, 0, n - 1);
+    first = std::clamp(first, std::max(0, f - ROWS + 1), f);
+    first = std::clamp(first, 0, std::max(0, n - ROWS));
+    page_slab(L.folder ? "Choose a folder" : "Choose a file");
+    sticker(420, 102, -4, L.folder ? "THE FOLDER WITH EXEFS AND ROMFS" : L.into == &G.keys ? "PROD.KEYS" : "XCI OR NSP");
+    text(f_body, 76, 174, SOFT, L.at.empty() ? "This PC" : tail(f_body, utf8(L.at), 17, 1100), 0, 17);
+    const int fixed = L.at.empty() ? 0 : L.folder ? 2 : 1, dirs = fixed + (int)L.dirs.size();
+    for (int i = first; i < std::min(n, first + ROWS); i++) {
+        const bool on = i == f;
+        const float y = 208 + (float)(i - first) * 48, cy = y + 21;
+        if (on) block(48, y - 2, 1140, 46, 5, WHITE, YELLOW, 6);
+        else slant(48, y, 1140, 42, 4, i < fixed ? CARD : IM_COL32(4, 20, 66, 204));
+        const ImU32 ink = on ? NAVY : i < fixed ? CYAN : WHITE;
+        if (i >= fixed && i < dirs) box(74, cy - 9, 11, 5, YELLOW, 2), box(74, cy - 6, 24, 15, on ? AMBER : YELLOW, 2);   // a folder
+        text(i < fixed ? f_head : f_body, i < fixed ? 76 : 110, mid(f_body, cy, 18), ink, tail(f_body, it[(size_t)i].label, 18, 1040), 0, 18);
+        hit(48, y, 1140, 42, i, it[(size_t)i].act);
+    }
+    if (n > ROWS) {
+        const float th = std::max(20.f, 426.f * ROWS / (float)n), ty = 208 + (426 - th) * (float)first / (float)(n - ROWS);
+        box(1210, 208, 5, 426, IM_COL32(255, 255, 255, 40), 2), box(1210, ty, 5, th, CYAN, 2);
+    }
+    if (top) prompts({{Btn::B, "Cancel", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Open", it[(size_t)f].act}});
 }
 
 static void files(const std::vector<Item> &it, int f, bool top) {
@@ -871,14 +1126,15 @@ static void job(bool top) {
     page_slab(run ? "Working" : ok ? "Finished" : J.stopped ? "Stopped" : "Did not finish");
     sticker(420, 102, -4, up(J.title));
     const Uint64 sec = ((run ? SDL_GetTicks() : J.t1) - J.t0) / 1000;
-    const float part = ok ? 1 : J.total ? (float)J.done / (float)J.total : 0;
+    const float part = ok ? 1 : J.part;
+    const bool known = ok || J.total || J.to > 0;
     char t[32], b[32];
     snprintf(t, sizeof t, "%d:%02d", (int)(sec / 60), (int)(sec % 60));
     snprintf(b, sizeof b, "%d%%", (int)(part * 100));
-    const std::string figure = ok || J.total ? b : t;   // the share done, else the time when there is no count
+    const std::string figure = known ? b : t;   // the share done, else the time when there is no count
     text(f_huge, 72, 186, DEEP, figure), text(f_huge, 64, 178, WHITE, figure);
     std::string s = run ? J.phase : ok ? "Finished." : J.stopped ? "Stopped. Start it again to continue." : "It did not finish. The last lines say why.";
-    if (run && J.total) snprintf(b, sizeof b, ": %d of %d", J.done, J.total), s += b;
+    if (run && J.total && J.to <= 0) snprintf(b, sizeof b, ": %d of %d", J.done, J.total), s += b;
     para(f_head, 72, 372, run || ok || J.stopped ? WHITE : RED, s, 470, 21, 1.3f);
     const ImVec2 c = P(84, 470);            // a clock before the time taken
     dl->AddCircle(c, 11 * S, PALE, 0, 2.5f * S);
@@ -963,6 +1219,8 @@ static void draw() {
     if (screen == HOME) home(it, f, top);
     else if (screen == SETTINGS) settings(f, top);
     else if (screen == FILES) files(it, f, top);
+    else if (screen == INSTALL) install_page(it, f, top);
+    else if (screen == BROWSE) browse_page(it, f, top);
     else job(top);
     if (Q.open) question();
 }
@@ -998,6 +1256,7 @@ static void key(Key k) {
     if (k == K_UP || (across && k == K_LEFT)) f = (f + n - 1) % n;
     else if (k == K_DOWN || (across && k == K_RIGHT)) f = (f + 1) % n;
     else if (k == K_A) it[(size_t)f].act();
+    else if (screen == INSTALL && !f) it[0].act();   // left and right change the source too
     else if (screen == SETTINGS) change_setting(groups[group_index].rows[(size_t)f], k == K_LEFT ? -1 : 1);
 }
 
@@ -1111,6 +1370,11 @@ int main(int, char **) {
     std::error_code ec;
     fs::remove(dir / "launcher.old.exe", ec);   // what an update from inside the launcher left (tools/dev_build.py)
     root = dir.parent_path().parent_path();
+    if (fs::exists(dir / "tools/dev_build.py", ec)) {   // a release: the game is made below this folder
+        root = dir, dir /= "build/mrkb";
+        fs::create_directories(dir, ec);
+        cfg_ini_at(utf8(dir / "tacticbunnies.ini").c_str());
+    }
     if (!fs::exists(root / "tools/dev_build.py", ec) || !fs::exists(root / "toolchain/python/python.exe", ec)) root.clear();
 
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) {
@@ -1163,6 +1427,8 @@ int main(int, char **) {
             }
         }
         pads();
+        if (installing && !J.running) installed();
+        SetThreadExecutionState(J.running ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);   // no sleep in the middle of the work
         int w = 0, h = 0;
         SDL_GetRenderOutputSize(ren, &w, &h);
         if (w < 1 || h < 1 || SDL_GetWindowFlags(win) & SDL_WINDOW_MINIMIZED) { SDL_Delay(50); continue; }
