@@ -16,6 +16,7 @@ layout(binding = 0, std140) uniform Frame {
     vec4 rt;                 // ray length, light rays, a hit's colour under the sun, debug view
     uvec4 rta;               // the addresses of the triangles' structure and of the solid triangles
     uvec2 rta_cut;           // and of the alpha-tested ones
+    vec2 jitter;             // how far the upscaler moved the scene in the picture, in pixels; the matrices do not have it
 } f;
 
 float view_z(float d) {   // 0: the sky (the far plane of the reversed depth)

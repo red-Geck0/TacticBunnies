@@ -35,7 +35,7 @@ msgid "Settings"
 msgstr "设置"
 
 msgctxt "UI_MENU_TAB_SCREEN"
-msgid "Screen"
+msgid "Display"
 msgstr "显示"
 
 msgctxt "UI_MENU_TAB_GAME"
@@ -73,6 +73,18 @@ msgstr "开始游戏"
 msgctxt "UI_MENU_QUIT"
 msgid "Quit game"
 msgstr "退出游戏"
+
+msgctxt "UI_MENU_QUIT_CONFIRM"
+msgid "Close the game? Progress since your last save will be lost."
+msgstr "要关闭游戏吗？上次存档之后的进度将会丢失。"
+
+msgctxt "UI_MENU_CONFIRM"
+msgid "Confirm"
+msgstr "确认"
+
+msgctxt "UI_MENU_BACK"
+msgid "Back"
+msgstr "返回"
 
 msgctxt "UI_MENU_ON"
 msgid "On"
@@ -112,9 +124,18 @@ msgctxt "UI_MENU_FULLSCREEN"
 msgid "Fullscreen"
 msgstr "全屏"
 
+#, fuzzy
 msgctxt "UI_MENU_FULLSCREEN_DESC"
-msgid "Fills the screen with the game; F11 toggles it."
-msgstr "游戏铺满屏幕；按 F11 切换。"
+msgid "Off: a window. Borderless: a window over the whole screen, quick to switch away from. On (exclusive): the game has the display to itself, which can shorten the delay. F11 toggles it."
+msgstr "关：窗口。无边框：覆盖整个屏幕的窗口，便于切换。独占：游戏独占屏幕，可缩短延迟。按 F11 切换。"
+
+msgctxt "UI_MENU_FULLSCREEN_BORDERLESS"
+msgid "Borderless"
+msgstr "无边框"
+
+msgctxt "UI_MENU_FULLSCREEN_EXCLUSIVE"
+msgid "On (exclusive)"
+msgstr "独占"
 
 msgctxt "UI_MENU_WINDOW_SIZE"
 msgid "Window size"
@@ -217,8 +238,8 @@ msgid "%.0f fps (%.0f x%d FG)"
 msgstr "%.0f fps (%.0f x%d FG)"
 
 msgctxt "UI_MENU_GRAPHICS"
-msgid "Picture"
-msgstr "画面"
+msgid "Graphic"
+msgstr "图形"
 
 #, fuzzy
 #| msgid "Game resolution"
@@ -309,8 +330,8 @@ msgid "Sharpening after FSR scaling; 0 turns it off."
 msgstr "FSR 缩放后的锐化强度；0 为关闭。"
 
 msgctxt "UI_MENU_COLOR"
-msgid "Colour"
-msgstr "色彩"
+msgid "HDR & colour"
+msgstr "HDR 与色彩"
 
 msgctxt "UI_MENU_COLOR_PRESET"
 msgid "Colour profile"
@@ -368,17 +389,13 @@ msgctxt "UI_MENU_COLOR_GAMMA_DESC"
 msgid "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them."
 msgstr "小于 1 提亮暗部与中间调，大于 1 压暗；1 表示不调整。"
 
-msgctxt "UI_MENU_HDR_GROUP"
-msgid "HDR"
-msgstr "HDR"
-
 msgctxt "UI_MENU_HDR"
 msgid "HDR output"
 msgstr "HDR 输出"
 
 msgctxt "UI_MENU_HDR_DESC"
-msgid "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a Wayland compositor with colour management; without it the picture stays SDR. Applies after a restart. The colour profile above is for SDR and is not used in HDR."
-msgstr "在 HDR 显示器上呈现明亮的高光。需要在 Windows 中开启 HDR（“使用 HDR”），或使用带色彩管理的 Wayland 合成器；否则画面保持 SDR。重启后生效。上方的色彩配置用于 SDR，在 HDR 下不使用。"
+msgid "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a Wayland compositor with colour management; without it the picture stays SDR. Applies after a restart. The colour profile is for SDR and is not used in HDR."
+msgstr "在 HDR 显示器上呈现明亮的高光。需要在 Windows 中开启 HDR（“使用 HDR”），或使用带色彩管理的 Wayland 合成器；否则画面保持 SDR。重启后生效。色彩配置用于 SDR，在 HDR 下不使用。"
 
 msgctxt "UI_MENU_HDR_PEAK"
 msgid "Peak brightness"
@@ -602,43 +619,13 @@ msgctxt "UI_MENU_FPS_LIMIT"
 msgid "Frame rate"
 msgstr "帧率"
 
-#, fuzzy
-#| msgid "60 FPS runs the game's 60 fps patch; 30 FPS switches it off. Read live."
 msgctxt "UI_MENU_FPS_LIMIT_DESC"
-msgid "The game runs at 30 FPS on the Switch; 60 FPS draws twice the frames at the same game speed. Read live."
-msgstr "60 FPS 启用游戏的 60 帧补丁；30 FPS 关闭它。即时生效。"
+msgid "The game runs at 30 FPS on the Switch. A higher rate draws more frames at the same game speed. Loading screens stay at 60."
+msgstr "游戏在 Switch 上以 30 FPS 运行。更高的帧率会在相同的游戏速度下绘制更多画面。加载画面保持 60。"
 
-msgctxt "UI_MENU_FPS_30"
-msgid "30 FPS"
-msgstr "30 FPS"
-
-msgctxt "UI_MENU_FPS_60"
-msgid "60 FPS"
-msgstr "60 FPS"
-
-#, fuzzy
-#| msgid "Above 60 FPS (experimental, WIP)"
-msgctxt "UI_MENU_FPS_UNLOCK"
-msgid "Above 60 FPS"
-msgstr "高于 60 FPS（实验性，开发中）"
-
-#, fuzzy
-#| msgid "Experimental, work in progress. Lets gameplay run above 60 FPS, up to the chosen rate; cutscenes stay at 60. Many timings are still wrong above 60 FPS: interface animations, game logic, boss patterns, NPC behaviour and input windows (the opening movie cannot be skipped). Read live."
-msgctxt "UI_MENU_FPS_UNLOCK_DESC"
-msgid "Lets the game run above 60 FPS, up to the chosen rate, at the same game speed. Loading screens stay at 60. Read live."
-msgstr "实验性功能，仍在开发中。让游戏过程以高于 60 FPS 的帧率运行，最高为所选帧率；过场动画仍为 60。高于 60 FPS 时仍有许多时序错误：界面动画、游戏逻辑、首领攻击模式、NPC 行为和输入时机（无法跳过开场影片）。实时生效。"
-
-msgctxt "UI_MENU_FPS_UNLOCK_UNCAPPED"
+msgctxt "UI_MENU_FPS_UNCAPPED"
 msgid "Uncapped"
 msgstr "不限制"
-
-msgctxt "UI_MENU_FPS_UNLOCK_WIP"
-msgid "experimental, WIP"
-msgstr "实验性，开发中"
-
-msgctxt "UI_MENU_FPS_UNLOCK_NEEDS_60"
-msgid "Needs 60 FPS"
-msgstr "需要 60 FPS"
 
 msgctxt "UI_MENU_REALTIME"
 msgid "Game speed follows the clock"
@@ -669,8 +656,8 @@ msgid "Game language"
 msgstr "游戏语言"
 
 msgctxt "UI_MENU_GAME_LANG_DESC"
-msgid "Language of the game's text and voices."
-msgstr "游戏文本和语音的语言。"
+msgid "Language of the game's text and voices. A change takes effect within about ten seconds."
+msgstr "游戏文本和语音的语言。更改约需十秒生效。"
 
 msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
@@ -2265,6 +2252,10 @@ msgstr "此金手指不能用于此游戏版本："
 msgctxt "UI_MENU_TAB_LEVELS"
 msgid "Levels"
 msgstr ""
+
+msgctxt "UI_MENU_LEVELS_SELECT"
+msgid "Level Select (testing only)"
+msgstr "关卡选择（仅供测试）"
 
 msgctxt "UI_MENU_LEVELS_NONE"
 msgid "The list of levels is missing. Build the game again to make it."

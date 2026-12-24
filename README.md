@@ -22,7 +22,7 @@ early version that ran on few PCs so far: expect some graphics bugs.
 - 30, 60 or uncapped frames per second
 - Upscaling with NVIDIA DLSS, Intel XeSS or AMD FSR 3, and DLSS or FSR 3 frame generation
 - Ambient occlusion, indirect light, ray-traced shadows and light, HDR10 output
-- All settings in the game's own options page as well (pause menu, OPTIONS)
+- All settings in the game's own menus as well: TacticBunnies Settings, in the main menu and the pause menu
 - A launcher that also manages saves and looks for updates, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
 - Xbox or PlayStation button prompts
 

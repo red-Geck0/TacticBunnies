@@ -14,9 +14,10 @@
 - [x] Launcher option to skip the intro.
 - [x] Save file management: back up, restore, import and delete saves.
 - [ ] Touch-only and mouse-only support: play the whole game without a controller or keyboard.
-- [ ] Translations of the in-game texts into more languages.
-- [ ] Better looking performance overlay, with customisation.
-- [x] All settings in the game's own options page.
+- [ ] More languages for the game: translations of its own texts into languages it does not have.
+- [ ] Better looking performance overlay, with customisation, in the game's own font.
+- [ ] From the launcher to the game without a return to the desktop in between: one continuous picture.
+- [x] All settings in the game's own menus, the main menu and the pause menu, with the level selector and Quit Game. The launcher shows the same list.
 - [x] The level selector goes to a level directly, without the game's menus.
 - [ ] Show the Mods tab again, once there is a mod of this game to test it with.
 - [ ] Better UI/UX of the options.

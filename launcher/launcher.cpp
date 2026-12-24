@@ -5,7 +5,7 @@
 //
 // Up/down choose (left/right too on the upscaler cards and in a question), A/Enter acts, B/Esc goes one step back. On the
 // settings page LB/RB (Q/E) switch the tabs, which the d-pad never reaches, and left/right change the value; the right
-// stick scrolls the log and the file list. The mouse hovers and clicks all of it, the button prompts included. The look is the game's pause
+// stick scrolls the log and the long lists. The mouse hovers and clicks all of it, the button prompts included. The look is the game's pause
 // menu as a poster, in the game's own fonts when tools/dev_build.py could take them from the dump. KB_LAUNCHER_TEST="DOWN,A,WAIT60,DONE,CLICK:x:y,SHOT=x.bmp,QUIT" acts by
 // itself, one step every ten frames (docs/building.md).
 #include <SDL3/SDL.h>
@@ -31,9 +31,9 @@
 #include <vector>
 
 #include "imgui.h"
-#include "../runtime/window_sizes.h"
 extern "C" {
 #include "../runtime/cfg.h"
+#include "../runtime/platform/platform.h"
 }
 
 // The shared configuration code reports diagnostics through the host it runs in.
@@ -266,7 +266,11 @@ static void text(ImFont *f, float x, float y, ImU32 c, const std::string &s, flo
 static float width(ImFont *f, const std::string &s, float px = 0) { return f->CalcTextSizeA(px_of(f, px), FLT_MAX, 0, s.c_str()).x / S; }
 static float mid(ImFont *f, float cy, float px = 0) { return cy - px_of(f, px) / S / 2; }   // the top of a line centred on cy
 static std::string up(std::string s) {
-    for (char &c : s) c = (char)toupper((unsigned char)c);
+    for (size_t i = 0; i < s.size(); i++) {
+        const unsigned char c = (unsigned char)s[i];
+        if (i && s[i - 1] == '\xc3' && c >= 0xa0 && c <= 0xbe && c != 0xb7) s[i] = (char)(c - 0x20);   // an accented letter of Latin-1
+        else s[i] = (char)toupper(c);
+    }
     return s;
 }
 static std::string big(const std::string &s) { return f_title->FindGlyphNoFallback('a') ? s : up(s); }   // capitals only, perhaps
@@ -342,7 +346,14 @@ static void fonts() {
     static const ImWchar figures[] = {0x20, 0x20, 0x25, 0x25, 0x30, 0x3A, 0};   // the big progress: digits, % and :
     const char *mario = "mario font v3 solid.otf", *bold = "ubigametexttmp3-bold.otf";   // "Ubi Game Text", the menus' font
     f_title = load(mario, "seguibl.ttf", 92), f_num = load(mario, "seguibl.ttf", 34), f_huge = load(mario, "seguibl.ttf", 168, figures);
-    f_menu = load(bold, "seguibl.ttf", 36), f_head = load(bold, "seguisb.ttf", 20);
+    static const ImWchar letters[] = {0x20, 0xFF, 0x400, 0x45F, 0};   // the game's languages are listed under their own names
+    static const ImWchar chinese[] = {0x4E2D, 0x4E2D, 0x4F53, 0x4F53, 0x6587, 0x6587, 0x7B80, 0x7B80, 0x7E41, 0x7E41, 0x9AD4, 0x9AD4, 0};
+    f_menu = load(bold, "seguibl.ttf", 36), f_head = load(bold, "seguisb.ttf", 20, letters);
+    ImFontConfig more;
+    more.MergeMode = true;
+    std::error_code none;
+    if (const fs::path yahei = fs::path(wd) / "Fonts/msyh.ttc"; fs::exists(yahei, none))
+        a->AddFontFromFileTTF((const char *)yahei.u8string().c_str(), 20 * S, &more, chinese);
     f_body = load("ubigametexttmp3.otf", "segoeui.ttf", 19), f_small = load(bold, "seguisb.ttf", 15);
     unsigned char *px;
     int w, h;
@@ -985,106 +996,105 @@ static bool missing_upscaler() {
     return true;
 }
 
-struct Setting {
-    const char *name, *key;
-    const char *choices = nullptr; // use the game's metadata unless the row needs display presets
-};
-struct SettingsGroup { const char *name; std::vector<Setting> rows; };
-static const SettingsGroup groups[] = {
-    {"Display", {
-        {"Fullscreen", "TB_FULLSCREEN"},
-        {"Window size", "TB_WINDOW_SIZE"},
-        {"Frame rate", "TB_FPS"}, {"Above 60 FPS", "TB_FPS_UNLOCK"},
-        {"Presentation", "TB_VK_PRESENT"}, {"Performance overlay", "TB_PERF_OVERLAY"},
-    }},
-    {"Picture", {
-        {"Internal resolution", "TB_OUTPUT_RES", "auto|1920x1080|2560x1440|3200x1800|3840x2160"},
-        {"Picture shape", "TB_ASPECT"},
-        {"HUD area", "TB_HUD_AREA"},
-    }},
-    {"Graphics", {
-        {"Ambient occlusion", "TB_AO"}, {"Ray tracing", "TB_RT"}, {"HDR output", "TB_HDR"},
-        {"Anisotropic filtering", "TB_ANISO"}, {"Shadow resolution scale", "TB_SHADOW_SCALE", "1|2|3|4"},
-        {"Anti-aliasing", "TB_ANTI_ALIASING"}, {"Low latency", "TB_LOW_LATENCY"},
-    }},
-    {"Upscaling", {
-        {"Upscaling", "TB_UPSCALING", "off|auto|dlss|xess|fsr3"}, {"Quality", "TB_UPSCALING_QUALITY"},
-        {"Frame generation", "TB_FRAME_GENERATION"}, {"Generation method", "TB_FRAME_GENERATION_METHOD"},
-    }},
-    {"Controls", {
-        {"Controller layout", "TB_PAD_LAYOUT"}, {"Button prompts", "TB_PROMPTS"},
-        {"Motion controls", "TB_MOTION"}, {"Trigger rumble", "TB_RUMBLE_TRIGGERS"},
-        {"Rumble strength", "TB_RUMBLE_STRENGTH", "0|25|50|75|100|130|150|200|250|300"},
-    }},
-    {"Audio", {
-        {"Master volume", "TB_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "TB_AUDIO_OUTPUT"},
-    }},
-    {"Launcher", {{"Skip intro", "TB_SKIP_INTRO"}, {"Check for updates", "TB_UPDATE_CHECK"}}},
-};
-static constexpr int group_count = sizeof groups / sizeof groups[0];
-static int group_index;
+// ---- settings: the rows of the game's own menu, asked of the game itself (tacticbunnies.exe --settings, runtime/ui/menu.cpp
+// menu_serve), which also changes them, so that there is one list; and the launcher's own two rows
 
-static std::string setting_label(const Setting &row) {
-    std::string value = cfg_value(row.key);
-    if (!strcmp(row.key, "TB_ASPECT")) {
-        if (value == "expand") return "Expand view";
-        return value == "stretch" ? "Stretch to fill" : "Keep aspect ratio";
+struct Setting { std::string key, name, value, note; bool off; };
+struct SettingsGroup { std::string name; std::vector<Setting> rows; };
+static std::vector<SettingsGroup> groups;   // the last one is the launcher's
+static int group_index;
+static struct { std::thread t; std::atomic<bool> done = true; PlatChild *game = nullptr; std::string answer; } R;
+
+// Asks (step 0) or changes a row; the answer without its zero, empty when the game does not answer.
+static std::string ask_game(int page, int row, int step, bool held) {
+    char line[64], b[4096];
+    const int n = snprintf(line, sizeof line, "%d %d %d %d\n", page, row, step, held);
+    std::string r;
+    if (!R.game || !plat_child_write(R.game, line, (size_t)n)) return r;
+    for (long got; r.empty() || r.back();) {
+        if ((got = plat_child_read(R.game, b, sizeof b)) <= 0) return "";
+        r.append(b, (size_t)got);
     }
-    if (!strcmp(row.key, "TB_HUD_AREA")) {
-        if (value == "center") return "Centered 16:9";
-        if (value == "inset") return "Centered 90%";
-        return "Picture edges";
-    }
-    if (value == "gi") return "High + bounce light";
-    if (value == "full" && !strcmp(row.key, "TB_RT")) return "Shadows + light";
-    const char *choices = cfg_meta(row.key)->values;
-    if (choices && !strcmp(choices, "0|1"))
-        return value == "0" ? "Off" : "On";
-    if (value == "fifo") return "VSync";
-    if (value == "dlss") return "DLSS";
-    if (value == "xess") return "XeSS";
-    if (value == "fsr3") return "FSR 3";
-    if (value == "smaa") return "SMAA";
-    if (value == "ultra_performance") return "Ultra performance";
-    if (!value.empty() && value[0] >= 'a' && value[0] <= 'z') value[0] -= 'a' - 'A';
-    return value;
+    r.pop_back();
+    return r;
 }
 
-static void change_setting(const Setting &row, int direction) {
-    if (cfg_from_env(row.key)) return;
-    std::vector<std::string> values;
-    if (!strcmp(row.key, "TB_WINDOW_SIZE")) {
-        for (const auto &size : kWindowSizes)
-            values.push_back(std::to_string(size[0]) + "x" + std::to_string(size[1]));
-    } else {
-        std::string choices = row.choices ? row.choices : cfg_meta(row.key)->values;
-        size_t first = 0;
-        for (;;) {
-            size_t end = choices.find('|', first);
-            values.push_back(choices.substr(first, end - first));
-            if (end == std::string::npos) break;
-            first = end + 1;
+static std::vector<std::string> split(const std::string &s, char end) {   // each part ends with one
+    std::vector<std::string> r;
+    for (size_t i = 0, e; (e = s.find(end, i)) != s.npos; i = e + 1) r.push_back(s.substr(i, e - i));
+    return r;
+}
+
+static void show_settings(const std::string &answer) {
+    groups.clear();
+    for (const std::string &page : split(answer.empty() ? "" : answer.substr(1), 0x1d)) {
+        SettingsGroup g;
+        for (const std::string &row : split(page, 0x1e)) {
+            std::vector<std::string> v = split(row, 0x1f);
+            if (g.name.empty()) { g.name = v[0]; continue; }
+            if (v.size() < 5) continue;
+            std::erase(v[3], '\r');
+            while (!v[3].empty() && v[3].back() == '\n') v[3].pop_back();
+            for (size_t at; (at = v[3].find("\n\n\n")) != v[3].npos;) v[3].erase(at, 1);
+            g.rows.push_back({v[0], v[1], v[2], v[3], v[4] == "1"});
         }
+        groups.push_back(std::move(g));
     }
-    const char *now = cfg_value(row.key);
-    if (!strcmp(row.key, "TB_ASPECT") && !strcmp(now, "wide")) now = "fit";
-    const auto current = std::find(values.begin(), values.end(), now);
-    int count = (int)values.size();
-    int index = current == values.end() ? (direction > 0 ? 0 : count - 1)
-                                       : ((int)(current - values.begin()) + direction + count) % count;
-    cfg_set(row.key, values[index].c_str());
-    if (!cfg_save()) {
-        cfg_init(); // show the on-disk value again
-        ask("Settings could not be saved", "Check write access to tacticbunnies.ini in the launcher folder.",
-            {{"OK", close_question}});
+    auto own = [](const char *key, const char *name, const char *note) {
+        return Setting{key, name, cfg_bool(key) ? "On" : "Off", managed && !strcmp(key, "TB_UPDATE_CHECK") ? "RecompLauncher updates this copy."
+                       : cfg_from_env(key) ? "This value is set by an environment variable and cannot be changed here." : note, cfg_from_env(key) != 0};
+    };
+    groups.push_back({"Launcher", {
+        own("TB_SKIP_INTRO", "Skip intro", "Leaves out the health warning and the Ubisoft and Snowdrop logos at the start of the game. Loading, the title screen and the story scenes stay as they are."),
+        own("TB_UPDATE_CHECK", "Check for updates", "The launcher asks GitHub for a newer version when it opens. Nothing is downloaded before you agree.")}});
+    group_index = std::min(group_index, (int)groups.size() - 1);
+    if (!answer.empty() && answer[0] == '0')
+        ask("Settings could not be saved", "Check write access to tacticbunnies.ini in the game's folder.", {{"OK", close_question}});
+}
+
+static void open_settings() {
+    group_index = focus[SETTINGS] = 0, screen = SETTINGS;
+    if (R.t.joinable()) return;             // left and opened again before the game answered
+    cfg_init(), groups.clear();
+    R.done = false;
+    R.t = std::thread([] {
+        R.game = plat_child_start((const char *)(dir / "tacticbunnies.exe").u8string().c_str(), "--settings", nullptr);
+        R.answer = ask_game(0, 0, 0, false), R.done = true;
+    });
+}
+
+// Every frame: the first answer comes in; the game's program ends with the page, since a build has to replace its file.
+static void settings_tick() {
+    if (R.t.joinable() && R.done) R.t.join(), show_settings(R.answer);
+    if (R.game && R.done && !R.t.joinable() && screen != SETTINGS) plat_child_stop(R.game), R.game = nullptr, cfg_init();
+}
+
+static void change_setting(int row, int step) {   // step: -1, 1, or 2 for the next one and round again
+    static Uint64 since, last;              // a held key: long ranges go faster after a second
+    const Uint64 now = SDL_GetTicks();
+    if (now - last > 250) since = now;
+    last = now;
+    if (group_index >= (int)groups.size() || groups[(size_t)group_index].rows[(size_t)row].off) return;
+    const std::string key = groups[(size_t)group_index].rows[(size_t)row].key;
+    std::string answer;
+    if (group_index + 1 < (int)groups.size()) answer = ask_game(group_index, row, step, now - since > 1000);
+    else {
+        cfg_init();                         // the game has written the file since
+        cfg_set(key.c_str(), cfg_bool(key.c_str()) ? "0" : "1");
+        const bool saved = cfg_save();
+        if (!saved) cfg_init();             // show the on-disk value again
+        answer = ask_game(0, 0, 0, false);
+        if (!saved && !answer.empty()) answer[0] = '0';
     }
+    show_settings(answer);
 }
 
 // What up/down move through on each page. The settings tabs are not in it: LB/RB (Q/E, the mouse) switch them.
 static std::vector<Item> items() {
     if (screen == SETTINGS) {
         std::vector<Item> r;
-        for (const Setting &row : groups[group_index].rows) r.push_back({row.name, [&row] { change_setting(row, 1); }});
+        if (!groups.empty())
+            for (int i = 0; i < (int)groups[(size_t)group_index].rows.size(); i++) r.push_back({"", [i] { change_setting(i, 2); }});
         return r;
     }
     if (screen == FILES) {
@@ -1140,7 +1150,7 @@ static std::vector<Item> items() {
     }
     std::vector<Item> r = {
         {"Play", [] { start_game(L""); }},
-        {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }, 1},
+        {"Settings", open_settings, 1},
         {"Saves", open_saves, 9},
         release ? update : Item{"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }, 2},
         {"Compile build", [] {
@@ -1164,7 +1174,9 @@ static std::vector<Item> items() {
     return r;
 }
 
-static void tab(int d) { group_index = (group_index + d + group_count) % group_count, focus[SETTINGS] = 0; }
+static void tab(int d) {
+    if (const int n = (int)groups.size()) group_index = (group_index + d + n) % n, focus[SETTINGS] = 0;
+}
 
 static void back() {                        // B, Esc and the left prompt: one step back, on every page
     if (screen == HOME) ask_quit();
@@ -1179,7 +1191,7 @@ static void back() {                        // B, Esc and the left prompt: one s
 static std::string info(int i) {
     switch (i) {
     case 0: return "Start the game.\n\nBuild of " + built;
-    case 1: return "Change display, graphics, upscaling, controls and audio. Changes save automatically.\n\nPress F1 in the game for all settings and input remapping.";
+    case 1: return "The same settings as in the game. Changes save automatically.\n\nPress F1 in the game to give keys and buttons other actions.";
     case 2: return "Compile only the source files that changed, for example after an edit or a new copy of the project.\n\n" +
                    (root.empty() ? "Not available: the project folder is not here."
                     : newer ? std::to_string(newer) + (newer == 1 ? " source file is" : " source files are") + " newer than this build."
@@ -1243,7 +1255,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     else if (cache_status == CACHE_UNAVAILABLE)
         head = "Shader cache unavailable", warn = "Both shader cache folders failed a read/write check. Check free space and "
                                                   "folder permissions. Some shaders may fail to compile.";
-    const std::string name = it[(size_t)f].label, body = info(it[(size_t)f].info);
+    const std::string name = it[(size_t)f].label, body = info(it[(size_t)f].info), upscaler = cfg_value("TB_UPSCALING");
     const float bh = para(f_body, 0, 0, 0, body, 426, 17, 1.35f, false);
     const float wh = warn.empty() ? 0 : 28 + para(f_body, 0, 0, 0, warn, 426, 15, 1.35f, false) + 6;
     const float x = 688, h = 120 + bh + wh + 88, cy = std::max(236.f, 612 - h);   // grows upwards, above the prompts
@@ -1262,7 +1274,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     }
     const std::string facts[][2] = {{"1.9.5", "GAME"},
                                     {cache_status == CACHE_PRIMARY ? "OK" : cache_status == CACHE_FALLBACK ? "BACKUP" : "FAILED", "SHADER CACHE"},
-                                    {setting_label({"Upscaling", "TB_UPSCALING"}), missing(cfg_value("TB_UPSCALING")) ? "NOT INSTALLED" : "UPSCALING"}};
+                                    {upscaler == "xess" ? "XeSS" : upscaler == "fsr3" ? "FSR 3" : upscaler == "fsr4" ? "FSR 4" : up(upscaler), missing(upscaler) ? "NOT INSTALLED" : "UPSCALING"}};
     for (int i = 0; i < 3; i++) {
         const float fx = x + 52 + (float)i * 146;
         box(fx, at, 134, 2, IM_COL32(0, 182, 255, 128));
@@ -1272,63 +1284,69 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     if (top) prompts({{Btn::B, "Quit", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Select", it[(size_t)f].act}});
 }
 
-static void settings(int f, bool top) {
+static void settings(int &f, bool top) {
+    static constexpr int ROWS = 7;
+    static int first;
     page_slab("Settings");
     sticker(410, 100, -4, "SAVED AUTOMATICALLY");
     rect(LX, 168, RX - LX, 56, STRIP);      // the tabs: LB/RB (Q/E) or a click, never the d-pad
     rect(LX, 168, RX - LX, 3, CYAN), rect(LX, 223, RX - LX, 1, IM_COL32(255, 255, 255, 30));
-    const float lw = glyph(0, 0, Btn::LB, false), rw = glyph(0, 0, Btn::RB, false), tw = 1060.f / (float)group_count;
+    if (groups.empty()) {
+        text(f_body, 76, 262, SOFT, "Reading the settings...", 0, 19);
+        if (top) prompts({{Btn::B, "Back", back}}, {});
+        return;
+    }
+    const float lw = glyph(0, 0, Btn::LB, false), rw = glyph(0, 0, Btn::RB, false), tw = 1060.f / (float)groups.size();
     glyph(44, 197, Btn::LB), hit(36, 171, lw + 16, 52, -1, [] { tab(-1); });
     glyph(1236 - rw, 197, Btn::RB), hit(1228 - rw, 171, rw + 16, 52, -1, [] { tab(1); });
-    for (int i = 0; i < group_count; i++) {
+    for (int i = 0; i < (int)groups.size(); i++) {
         const float x = 110 + (float)i * tw;
-        const std::string s = up(groups[i].name);
+        const std::string s = up(groups[(size_t)i].name);
         if (i == group_index) {
-            block(x + 12, 180, tw - 24, 34, 4, WHITE, YELLOW, 5);
-            text(f_head, x + (tw - width(f_head, s, 18)) / 2, mid(f_head, 197, 18), NAVY, s, 0, 18);
+            block(x + 4, 180, tw - 8, 34, 4, WHITE, YELLOW, 5);
+            text(f_head, x + (tw - width(f_head, s, 17)) / 2, mid(f_head, 197, 17), NAVY, s, 0, 17);
         } else {
             text(f_head, x + (tw - width(f_head, s, 17)) / 2, mid(f_head, 197, 17), top && over(x, 171, tw, 52) ? WHITE : PALE, s, 0, 17);
         }
         hit(x, 171, tw, 52, -1, [i] { group_index = i, focus[SETTINGS] = 0; });
     }
-    const SettingsGroup &g = groups[group_index];
-    for (int i = 0; i < (int)g.rows.size(); i++) {   // the chosen row white on a yellow shadow, its value between arrows
+    const SettingsGroup &g = groups[(size_t)group_index];
+    const int n = (int)g.rows.size(), step = (int)log_scroll;   // the wheel and the right stick move the choice
+    log_scroll -= (float)step, f = std::clamp(f - step, 0, n - 1);
+    first = std::clamp(first, std::max(0, f - ROWS + 1), f), first = std::clamp(first, 0, std::max(0, n - ROWS));
+    for (int i = first; i < std::min(n, first + ROWS); i++) {   // the chosen row white on a yellow shadow, its value between arrows
         const Setting &row = g.rows[(size_t)i];
-        const bool on = i == f, locked = cfg_from_env(row.key);
-        const float y = 250 + (float)i * 54, cy = y + 24, px = on ? 20 : 18;
-        std::string v = setting_label(row);
-        if (!v.empty() && !isdigit((unsigned char)v[0])) v = up(v);   // 1920x1200 stays as it is
-        if (on) block(48, y - 3, 832, 54, 6, WHITE, YELLOW, 7);
-        else slant(48, y, 832, 48, 5, IM_COL32(4, 20, 66, 204));
-        const ImU32 ink = locked ? MUTED : on ? NAVY : WHITE;
+        const bool on = i == f;
+        const float y = 250 + (float)(i - first) * 54, cy = y + 24, px = on ? 20 : 18;
+        const std::string v = up(row.value);
+        const float vx = fit(f_head, v, px, 236);
+        if (on) block(48, y - 3, 772, 54, 6, WHITE, YELLOW, 7);
+        else slant(48, y, 772, 48, 5, IM_COL32(4, 20, 66, 204));
+        const ImU32 ink = row.off ? MUTED : on ? NAVY : WHITE;
         text(f_head, 76, mid(f_head, cy, px), ink, up(row.name), 0, px);
-        text(f_head, 720 - width(f_head, v, px) / 2, mid(f_head, cy, px), locked || on ? ink : IM_COL32(207, 224, 255, 255), v, 0, px);
-        if (!locked) {
-            if (on) arrow(590, cy, -1, BLUE, 0.7f), arrow(850, cy, 1, BLUE, 0.7f);
-            hit(560, y, 70, 48, i, [&row] { change_setting(row, -1); });
-            hit(810, y, 70, 48, i, [&row] { change_setting(row, 1); });
+        text(f_head, 660 - width(f_head, v, vx) / 2, mid(f_head, cy, vx), row.off || on ? ink : IM_COL32(207, 224, 255, 255), v, 0, vx);
+        if (!row.off) {
+            if (on) arrow(524, cy, -1, BLUE, 0.7f), arrow(796, cy, 1, BLUE, 0.7f);
+            hit(490, y, 60, 48, i, [i] { change_setting(i, -1); });
+            hit(770, y, 50, 48, i, [i] { change_setting(i, 1); });
         }
-        hit(48, y, 832, 48, i, [&row] { change_setting(row, 1); });
+        hit(48, y, 772, 48, i, [i] { change_setting(i, 2); });
     }
-    const Setting &row = g.rows[(size_t)f];  // the chosen setting, large
-    const std::string v = big(setting_label(row));
-    slant(920, 250, 304, 300, 8, CARD);
-    spaced(f_small, 13, 944, 274, CYAN, up(row.name), 0.12f);
-    text(f_num, 944, 302, YELLOW, v, 0, fit(f_num, v, 36, 260));
-    if (const Vendor *m = !strcmp(row.key, "TB_UPSCALING") ? missing(cfg_value(row.key)) : nullptr) {
-        text(f_head, 944, 358, YELLOW, "Not installed", 0, 17);
-        para(f_body, 944, 386, SOFT, std::string(m->name) + " needs a download first: \"Upscaler files\" on the main page. Until then the "
-             "game runs without an upscaler.", 256, 15, 1.35f);
+    if (n > ROWS) {
+        const float h = ROWS * 54 - 6, th = h * ROWS / (float)n, ty = 250 + (h - th) * (float)first / (float)(n - ROWS);
+        box(838, 250, 5, h, IM_COL32(255, 255, 255, 40), 2), box(838, ty, 5, th, CYAN, 2);
     }
-    if (managed && !strcmp(row.key, "TB_UPDATE_CHECK"))
-        para(f_body, 944, 360, SOFT, "RecompLauncher updates this copy.", 256, 15, 1.4f);
-    else if (cfg_from_env(row.key))
-        para(f_body, 944, 360, SOFT, "This value is set by an environment variable and cannot be changed here.", 256, 15, 1.4f);
-    else if (!strcmp(row.key, "TB_SKIP_INTRO"))
-        para(f_body, 944, 360, SOFT, "The warning and the logos at the start pass in a few seconds. The story scenes are not changed.", 256, 15, 1.4f);
-    else if (!strcmp(row.key, "TB_UPDATE_CHECK"))
-        para(f_body, 944, 360, SOFT, "The launcher asks GitHub for a newer version when it opens. Nothing is downloaded before you agree.", 256, 15, 1.4f);
-    else para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
+    const Setting &row = g.rows[(size_t)f];  // the chosen setting: what it does
+    slant(866, 250, 358, 372, 8, CARD);
+    spaced(f_small, 13, 890, 270, CYAN, up(row.name), 0.12f);
+    text(f_head, 890, 292, YELLOW, up(row.value), 0, fit(f_head, up(row.value), 24, 310));
+    std::string note = row.note;
+    if (const Vendor *m = row.key == "TB_UPSCALING" ? missing(cfg_value("TB_UPSCALING")) : nullptr)
+        note = std::string(m->name) + " is not installed: \"Upscaler files\" on the main page downloads it. Until then the game runs without an upscaler.\n\n" + note;
+    if (groups.size() == 1) note += "\n\nThe game did not answer, so only the launcher's own settings are here. \"Compile build\" on the main page can repair it.";
+    float px = 16;                          // a long text gets smaller letters
+    while (px > 11 && para(f_body, 890, 334, SOFT, note, 316, px, 1.3f, false) > 280) px--;
+    para(f_body, 890, 334, SOFT, note, 316, px, 1.3f);
     if (top)
         prompts({{Btn::B, "Back", back}, {Btn::BUMPERS, "Switch tab", [] { tab(1); }}},
                 {{Btn::UPDOWN, "Choose", nullptr}, {Btn::LEFTRIGHT, "Change", nullptr}});
@@ -1611,6 +1629,7 @@ static void key(Key k) {
     }
     const std::vector<Item> it = items();
     const int n = (int)it.size();
+    if (!n) return;
     int &f = focus[screen];
     f = std::clamp(f, 0, n - 1);
     const bool across = screen == FILES;   // the upscaler cards stand side by side
@@ -1618,7 +1637,7 @@ static void key(Key k) {
     else if (k == K_DOWN || (across && k == K_RIGHT)) f = (f + 1) % n;
     else if (k == K_A) it[(size_t)f].act();
     else if (screen == INSTALL && !f) it[0].act();   // left and right change the source too
-    else if (screen == SETTINGS) change_setting(groups[group_index].rows[(size_t)f], k == K_LEFT ? -1 : 1);
+    else if (screen == SETTINGS) change_setting(f, k == K_LEFT ? -1 : 1);
 }
 
 static void mouse(float x, float y, bool click) {
@@ -1794,6 +1813,7 @@ int main(int, char **) {
             }
         }
         pads();
+        settings_tick();
         if (after && !J.running) std::exchange(after, nullptr)();
         SetThreadExecutionState(J.running ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS);   // no sleep in the middle of the work
         int w = 0, h = 0;
@@ -1816,6 +1836,8 @@ int main(int, char **) {
     if (J.group) TerminateJobObject(J.group, 1);
     if (U.group) TerminateJobObject(U.group, 1);
     if (U.t.joinable()) U.t.join();
+    if (R.t.joinable()) R.t.join();
+    plat_child_stop(R.game);
     if (J.reader.joinable()) J.reader.join();
     checker.join();
     SDL_Quit();

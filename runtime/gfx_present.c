@@ -50,6 +50,8 @@ static volatile int32_t g_dirty;               // the window was resized; swapch
 static volatile int32_t g_restart;             // gfx_window_request_restart: closing the window starts the game again
 static volatile int32_t g_focused = 1;
 static volatile int32_t g_focus_msgs;
+static int g_exclusive;                        // the swapchain holds its monitor (exclusive_want)
+static int g_exclusive_lost;                   // the driver refused that or took it away
 static PlatRMutex g_start_lock;       // gfx_window_start / vsync start
 static int g_started;
 
@@ -106,9 +108,17 @@ void gfx_window_request_restart(void) {
     gfx_window_request_close();
 }
 
-// TB_FULLSCREEN=1: borderless window over the monitor. TB_WINDOW_SIZE=<w>x<h>: client area of the window (the
+// TB_FULLSCREEN=1: borderless window over the monitor; exclusive: that, and the swapchain takes the monitor for itself
+// (exclusive_want). TB_WINDOW_SIZE=<w>x<h>: client area of the window (the
 // swapchain follows the window; the game image is scaled to it).
 int gfx_cfg_fullscreen(void) { return cfg_bool("TB_FULLSCREEN"); }
+static int cfg_exclusive(void) { return !strcmp(cfg_value("TB_FULLSCREEN"), "exclusive"); }
+
+void gfx_fullscreen_switched(int on) {
+    static int exclusive;
+    if (!on) exclusive = cfg_exclusive();
+    cfg_set("TB_FULLSCREEN", !on ? "0" : exclusive ? "exclusive" : "1");
+}
 
 void gfx_cfg_window_size(int *w, int *h) {
     int x = 0, y = 0;
@@ -318,7 +328,16 @@ static void flip_locked(void) {
     vk_lowlat_flip_end(g_flip_lid, pid);
     g_flip_lid = 0;
     vk_device_fault_report(r);
+    if (r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) g_exclusive_lost = 1;
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) plat_xchg32(&g_dirty, 1);
+}
+
+// Exclusive fullscreen: only for a focused window that covers its monitor. Once the driver refuses it or takes it away,
+// the swapchain stays an ordinary one until one of these ended, so a driver that always refuses costs one rebuild.
+static int exclusive_want(void) {
+    int can = vk_ctx()->has_exclusive && cfg_exclusive() && g_focused && wsys_exclusive_info();
+    if (!can) g_exclusive_lost = 0;
+    return can && !g_exclusive_lost;
 }
 
 static void free_capture(void) {
@@ -364,8 +383,10 @@ static int create_swapchain(void) {
     vk_queue_lock();
     vkDeviceWaitIdle(c->device);
     VkSwapchainKHR old = g_sc;
+    if (g_exclusive) wsys_exclusive_set(c->device, old, 0), g_exclusive = 0;
+    const void *exclusive = exclusive_want() ? wsys_exclusive_info() : NULL;
     VkSwapchainCreateInfoKHR ci = {
-        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = g_surface, .minImageCount = count,
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .pNext = exclusive, .surface = g_surface, .minImageCount = count,
         .imageFormat = sf.format, .imageColorSpace = sf.colorSpace, .imageExtent = ext, .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                       VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,   // every surface supports it (the menu overlay draws into it)
@@ -377,6 +398,7 @@ static int create_swapchain(void) {
     VkResult r = vkCreateSwapchainKHR(c->device, &ci, NULL, &g_sc);
     if (r != VK_SUCCESS) {
         rt_log("gfx: vkCreateSwapchainKHR failed (%d)", (int)r);
+        if (exclusive) g_exclusive_lost = 1;
         g_sc = old;
         vk_queue_unlock();
         return 0;
@@ -388,6 +410,7 @@ static int create_swapchain(void) {
     }
     vk_lowlat_swapchain(g_sc);   // before the old one goes: the markers name the new one from here on
     if (old) vkDestroySwapchainKHR(c->device, old, NULL);
+    if (exclusive && !(g_exclusive = wsys_exclusive_set(c->device, g_sc, 1))) g_exclusive_lost = 1;
     g_sc_fmt = sf.format;
     g_sc_hdr = hdr;
     vk_hdr_set_active(hdr);
@@ -663,7 +686,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
     VkCtx *c = vk_ctx();
     plat_rmutex_lock(&g_pl);
     flip_locked();
-    if (!g_sc || plat_cas32(&g_dirty, 0, 0)) {
+    if (!g_sc || plat_cas32(&g_dirty, 0, 0) || exclusive_want() != g_exclusive) {
         if (!wsys_minimized() && !create_swapchain() && !g_sc) goto out;
     }
     if (wsys_minimized() || !g_sc) goto out;
@@ -681,6 +704,7 @@ static void present_image(VkImage src, VkImageLayout layout, VkFormat fmt, int w
         r = vkAcquireNextImageKHR(c->device, g_sc, 1000000000ull, g_acquire[slot], VK_NULL_HANDLE, &idx);
     }
     vk_device_fault_report(r);
+    if (r == VK_ERROR_FULL_SCREEN_EXCLUSIVE_MODE_LOST_EXT) g_exclusive_lost = 1;
     if (r != VK_SUCCESS && r != VK_SUBOPTIMAL_KHR) goto out;     // lost, not ready: skip the frame
     if (r == VK_SUBOPTIMAL_KHR) plat_xchg32(&g_dirty, 1);
     vkResetFences(c->device, 1, &g_fence[slot]);

@@ -183,7 +183,7 @@ static void handle(const SDL_Event *e) {
         if (e->key.scancode == SDL_SCANCODE_F12 && !e->key.repeat) gfx_window_f12();
         if (e->key.scancode == SDL_SCANCODE_F11 && !e->key.repeat) {
             set_fullscreen(!is_fullscreen());
-            cfg_set("TB_FULLSCREEN", is_fullscreen() ? "1" : "0");   // the menu shows it; the next start keeps it
+            gfx_fullscreen_switched(is_fullscreen());   // the menu shows it; the next start keeps it
             cfg_save();
             note_applied();
         }
@@ -316,6 +316,9 @@ void wsys_client_size(int *w, int *h) {
     *w = *h = 0;
     if (g_win) SDL_GetWindowSizeInPixels(g_win, w, h);
 }
+
+const void *wsys_exclusive_info(void) { return NULL; }   // TB_FULLSCREEN=exclusive is borderless here
+int wsys_exclusive_set(VkDevice dev, VkSwapchainKHR sc, int on) { return (void)dev, (void)sc, (void)on, 0; }
 
 int wsys_minimized(void) { return g_win && (SDL_GetWindowFlags(g_win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)); }
 

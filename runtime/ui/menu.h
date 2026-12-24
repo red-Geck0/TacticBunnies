@@ -5,7 +5,7 @@
 //
 // F1 or Esc on the keyboard and Minus and Plus held together (consumed in poll_merged, input_menu_gate in input.h) open it;
 // F1, Esc, B or "Continue" close it. While it is open the game gets no input (input_menu, input.h) and is paused
-// (pause.c, TB_MENU_PAUSE); the cursor is released from the mouse camera. Tabs Screen, Game, Sound, Controls, Menu and Levels (L / R or Q / E
+// (pause.c, TB_MENU_PAUSE); the cursor is released from the mouse camera. Tabs Display, Game, Sound, Controls, Menu and Levels (L / R or Q / E
 // switch them) hold option rows (ui/option_rows.h) over the cfg settings; the bottom row has "Continue" and "Quit game".
 // Test hooks (ui/menu.cpp): TB_MENU_TEST=<frame>[:<frames per page>] opens the menu at that presented frame and saves
 // one swapchain shot per tab into TB_MENU_TEST_DIR; TB_MENU_TEST_SET=<frame>:<key>=<value>[,...][;...] sets settings
@@ -72,9 +72,10 @@ int menu_font_usable(const uint8_t *d, uint64_t n);
 // other script (ov_system.c font_substitute).
 const uint8_t *menu_font_roboto(uint64_t *n);
 
-// ---- our pages in the game's own options page (game_menu.c), made from the tabs' rows
-typedef struct MenuRow { char label[96], value[96], note[160]; } MenuRow;
-enum { MENU_PAGES = 7 };
+// ---- our pages in the game's own menus (game_menu.c), made from the tabs' rows
+// desc: as in the menu's right pane; off: it cannot be changed now, desc says why
+typedef struct MenuRow { char key[32], label[96], value[96], desc[2048]; int off; } MenuRow;
+enum { MENU_PAGES = 6 };
 const char *menu_page_name(int page);
 // The page's settings, their number returned. step: -1 or 1 steps the row at first, held as after a second of it.
 // Present path only.

@@ -1,5 +1,5 @@
 // Frame clock of Mario + Rabbids Kingdom Battle. The game presents with interval 2 (30 fps) and steps by the time that
-// passed, so the frame limit only replaces the present interval (TB_FPS 30 keeps the game's own; 60; TB_FPS_UNLOCK above)
+// passed, so the frame limit only replaces the present interval (TB_FPS: 30 keeps the game's own)
 // and nothing here touches guest memory. What the rest of the runtime needs is the world clock (the wall
 // time from the first present, without pauses), on which scripted input and --seconds runs are timed.
 // The interface is the one of the Astral Chain Recomp's frame_rate.c (MIT), whose 60 fps patch, cutscene stepping and
@@ -30,10 +30,8 @@ void frame_step_init(void) {}
 #define SCENE_DRAWS 100
 static _Atomic int scene_now;
 static int limit_hz(void) {
-    if (cfg_int("TB_FPS") < 60) return 0;
-    const char *u = cfg_value("TB_FPS_UNLOCK");
-    if (!u || !strcmp(u, "off") || !atomic_load_explicit(&scene_now, memory_order_relaxed)) return 60;
-    return !strcmp(u, "uncapped") ? 1000 : atoi(u);
+    int hz = !strcmp(cfg_value("TB_FPS"), "uncapped") ? 1000 : cfg_int("TB_FPS");
+    return hz < 60 ? 0 : atomic_load_explicit(&scene_now, memory_order_relaxed) ? hz : 60;
 }
 int frame_step_realtime(void) { return limit_hz() > 0; }
 uint64_t frame_step_cap_ns(void) { int hz = limit_hz(); return 1000000000ull / (uint64_t)(hz > 0 ? hz : 60); }
@@ -49,20 +47,6 @@ int rt_movie_showing(void) { return 0; }
 void rt_movie_list(char *buf, size_t cap) { if (cap) buf[0] = 0; }
 int64_t frame_step_world_us(void) { return atomic_load_explicit(&world_us, memory_order_relaxed); }
 uint64_t frame_step_ticks(void) { return atomic_load_explicit(&game_us, memory_order_relaxed) * 60 / 1000000; }
-
-// TB_SKIP_INTRO=1: until the first 3D scene (the title screen) every present moves the game's clock on by INTRO_JUMP_MS
-// more, so the warning and the logos, which the game shows for a set time, pass in a moment. Waits keep the real time.
-#define INTRO_JUMP_MS 100
-static void skip_intro(void) {
-    static int on = -1, scenes;
-    if (on < 0) on = cfg_bool("TB_SKIP_INTRO");
-    scenes = atomic_load_explicit(&scene_now, memory_order_relaxed) ? scenes + 1 : 0;
-    if (on && scenes >= 20) {   // a single frame of the start has many draws too
-        on = 0;
-        rt_log("frame step: intro over at present %llu", (unsigned long long)presents);
-    }
-    if (on) __atomic_fetch_sub(&kern_clock_lost, plat_counter_hz() * INTRO_JUMP_MS / 1000, __ATOMIC_RELAXED);
-}
 
 // TB_TRACE=perf: a line per 120 presents
 static void speed_report(uint64_t now, int interval) {
@@ -91,7 +75,6 @@ void frame_step_present(uint64_t display_ns, int interval) {
     uint64_t draws = vk_exec_frame.draws;   // a running total of the replay (a frame or so behind)
     atomic_store_explicit(&scene_now, draws >= draws0 ? draws - draws0 >= SCENE_DRAWS : 1, memory_order_relaxed);
     draws0 = draws;
-    skip_intro();
     atomic_store_explicit(&last_interval, interval, memory_order_relaxed);
     if (dt > STEP_MAX_S) dt = STEP_MAX_S;
     atomic_fetch_add_explicit(&game_us, (uint64_t)(dt * 1e6 + 0.5), memory_order_relaxed);

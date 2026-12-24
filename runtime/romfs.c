@@ -56,7 +56,7 @@ typedef struct { uint64_t offset, size; uint32_t name, len; } Entry;
 _Static_assert(sizeof(Entry) == 24, "index entry layout");
 
 typedef struct { uint32_t volume, pad; uint64_t file_id, size, write_time, create_time; } Identity;   // no padding
-// prio: which overlay serves a path two of them give (the higher); romfs-patches 0, the TB_ROMFS_MODS manifest 1, a
+// prio: which overlay serves a path two of them give (the higher); romfs-patches-menu -1, romfs-patches 0, the TB_ROMFS_MODS manifest 1, a
 // player mod 2 + its distance from the bottom of the order. mod: its index in mods_at + 1, 0 for any other overlay.
 typedef struct { uint64_t index, size; char *path, *name; Identity id; int prio, mod; } Overlay;
 
@@ -472,7 +472,7 @@ static int contest_order(const void *a, const void *b) {
 }
 
 static const char *owner_name(const Overlay *o) {
-    return o->mod ? mods_at(o->mod - 1)->name : o->prio ? "romfs_mods" : "the port's patches";
+    return o->mod ? mods_at(o->mod - 1)->name : o->prio > 0 ? "romfs_mods" : "the port's patches";
 }
 
 // One overlay per path: the highest prio serves it; the others are dropped and counted on their mod.
@@ -863,8 +863,10 @@ static void overlay_init(void) {
     if (plain_ok) plain[strlen(plain) - strlen("/manifest.tsv")] = 0;
     if (!patches && !prompts_loaded && plain_ok) patches = plain;
     if (patches && *patches && strcmp(patches, "0")) overlay_load(patches, 0, 0);
-    // Our rows in the game's own options page (tools/make_menu.py, runtime/game_menu.c)
-    if (snprintf(path, sizeof path, "%s/romfs-patches-menu", index_dir) < (int)sizeof path) overlay_load(path, 1, 0);
+    // Our settings in the game's own menus (tools/make_menu.py, runtime/game_menu.c)
+    if (snprintf(path, sizeof path, "%s/romfs-patches-menu", index_dir) < (int)sizeof path) overlay_load(path, 1, -1);
+    if (cfg_bool("TB_SKIP_INTRO") && snprintf(path, sizeof path, "%s/romfs-patches-intro", index_dir) < (int)sizeof path)
+        overlay_load(path, 1, 0);   // the same archive, without the warning and the logos too
     size_t mods_first = noverlay;
     if (mods && *mods && strcmp(mods, "0")) overlay_load(mods, 0, 1);
     mods_overlay_init();

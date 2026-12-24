@@ -529,6 +529,18 @@ int probe_cfg(void) {
     plat_setenv("TB_FREE_CORES", "1");
     CHECK(cfg_bool("TB_FREE_CORES") == 1, "free_cores 1: on");
     plat_setenv("TB_FREE_CORES", NULL);
+    // The fps_unlock of 0.1.0 and before (cfg.c migrate): the rate goes into fps, except where fps was below 60
+    static const struct { const char *file, *fps; } rates[] = {
+        {"[frame rate]\r\nfps = 60\r\nfps_unlock = 144\r\n", "144"}, {"[frame rate]\r\nfps_unlock = uncapped\r\n", "uncapped"},
+        {"[frame rate]\r\nfps = 30\r\nfps_unlock = 120\r\n", "30"}, {"[frame rate]\r\nfps = 60\r\nfps_unlock = off\r\n", "60"}};
+    for (int i = 0; i < 4; i++) {
+        uint64_t n = 0;
+        CHECK(plat_file_write(path, rates[i].file, strlen(rates[i].file)) && cfg_load(path) == 1 && EQ(cfg_get("TB_FPS"), rates[i].fps),
+              "fps_unlock reads as fps");
+        char *text = cfg_save_to(path) == 1 ? (char *)plat_file_read(path, &n) : NULL;
+        CHECK(text && !strstr(text, "fps_unlock"), "fps_unlock leaves the file");
+        free(text);
+    }
     // 0.1.9's pad_layout = xbox_prompts (cfg.c migrate): read as the Nintendo layout with the Xbox prompts, saved so
     plat_setenv("TB_PAD_LAYOUT", NULL);
     plat_setenv("TB_PROMPTS", NULL);

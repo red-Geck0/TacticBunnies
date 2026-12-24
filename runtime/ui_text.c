@@ -48,15 +48,20 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     SWKBD("Text entry", "Enter a name", "Horse", "OK", "Cancel", "Controller: A = OK, B = Cancel"),
 
     [UI_MENU_TITLE] = "Settings",
-    [UI_MENU_TAB_SCREEN] = "Screen", [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
+    [UI_MENU_TAB_SCREEN] = "Display", [UI_MENU_TAB_GAME] = "Game", [UI_MENU_TAB_MODS] = "Mods", [UI_MENU_TAB_SOUND] = "Sound",
     [UI_MENU_TAB_CONTROLS] = "Controls", [UI_MENU_TAB_MENU] = "Menu", [UI_MENU_TAB_ADVANCED] = "Advanced",
     [UI_MENU_CONTINUE] = "Continue", [UI_MENU_PLAY] = "Play", [UI_MENU_QUIT] = "Quit game",
+    [UI_MENU_CONFIRM] = "Confirm", [UI_MENU_BACK] = "Back",
+    [UI_MENU_QUIT_CONFIRM] = "Close the game? Progress since your last save will be lost.",
     [UI_MENU_ON] = "On", [UI_MENU_OFF] = "Off", [UI_MENU_AUTO] = "Automatic", [UI_MENU_DEFAULT_MARK] = "default",
     [UI_MENU_AFTER_RESTART] = "after restart", [UI_MENU_SET_BY_ENV] = "set by environment variable",
     [UI_MENU_SAVE_FAILED] = "could not save settings",
     [UI_MENU_VERSION] = "TacticBunnies %s, game %s",
 
-    [UI_MENU_FULLSCREEN] = "Fullscreen", [UI_MENU_FULLSCREEN_DESC] = "Fills the screen with the game; F11 toggles it.",
+    [UI_MENU_FULLSCREEN] = "Fullscreen",
+    [UI_MENU_FULLSCREEN_DESC] = "Off: a window. Borderless: a window over the whole screen, quick to switch away from. "
+                                "On (exclusive): the game has the display to itself, which can shorten the delay. F11 toggles it.",
+    [UI_MENU_FULLSCREEN_BORDERLESS] = "Borderless", [UI_MENU_FULLSCREEN_EXCLUSIVE] = "On (exclusive)",
     [UI_MENU_WINDOW_SIZE] = "Window size", [UI_MENU_WINDOW_SIZE_DESC] = "Size of the game window when not fullscreen.",
     [UI_MENU_WINDOW_SIZE_CUSTOM] = "Custom",
     [UI_MENU_PRESENT] = "Presentation", [UI_MENU_PRESENT_DESC] = "How finished frames reach the screen.",
@@ -78,7 +83,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     // printf format of the overlay line in FPS mode: the frame rate
     [UI_PERF_LINE_FPS] = "%.0f fps",
     [UI_PERF_LINE_FPS_FG] = "%.0f fps (%.0f x%d FG)",
-    [UI_MENU_GRAPHICS] = "Picture",
+    [UI_MENU_GRAPHICS] = "Graphic",
     [UI_MENU_OUTPUT_RES] = "Internal resolution",
     [UI_MENU_OUTPUT_RES_DESC] = "The size of the 16:9 picture before it is scaled to your window. Larger sizes use "
                                 "more GPU time and memory. Takes effect after a restart.",
@@ -105,7 +110,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_ANISO_AUTO] = "Auto",
     [UI_MENU_SHARPNESS] = "FSR sharpness",
     [UI_MENU_SHARPNESS_DESC] = "Sharpening after FSR scaling; 0 turns it off.",
-    [UI_MENU_COLOR] = "Colour",
+    [UI_MENU_COLOR] = "HDR & colour",
     [UI_MENU_COLOR_PRESET] = "Colour profile",
     [UI_MENU_COLOR_PRESET_DESC] = "Sets the four values below. Vivid: more contrast and saturation, shadows opened a "
                                   "little (made for OLED screens). Clarity: a little more contrast, saturation and "
@@ -120,11 +125,10 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_COLOR_SATURATION_DESC] = "Colour strength against grey; 100 % leaves it.",
     [UI_MENU_COLOR_GAMMA] = "Gamma",
     [UI_MENU_COLOR_GAMMA_DESC] = "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them.",
-    [UI_MENU_HDR_GROUP] = "HDR",
     [UI_MENU_HDR] = "HDR output",
     [UI_MENU_HDR_DESC] = "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a "
                          "Wayland compositor with colour management; without it the picture stays SDR. Applies after a "
-                         "restart. The colour profile above is for SDR and is not used in HDR.",
+                         "restart. The colour profile is for SDR and is not used in HDR.",
     [UI_MENU_HDR_PEAK] = "Peak brightness",
     [UI_MENU_HDR_PEAK_DESC] = "Your display's peak in nits; the brightest highlights stop there.",
     [UI_MENU_HDR_GAME] = "Game brightness",
@@ -204,21 +208,16 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_OUTPUT_RES_NEXT] = ", %s after restart",
 
     [UI_MENU_FPS_LIMIT] = "Frame rate",
-    [UI_MENU_FPS_LIMIT_DESC] = "The game runs at 30 FPS on the Switch; 60 FPS draws twice the frames at the same game "
-                               "speed. Read live.",
-    [UI_MENU_FPS_30] = "30 FPS", [UI_MENU_FPS_60] = "60 FPS",
-    [UI_MENU_FPS_UNLOCK] = "Above 60 FPS",
-    [UI_MENU_FPS_UNLOCK_DESC] = "Lets the game run above 60 FPS, up to the chosen rate, at the same game speed. "
-                                "Loading screens stay at 60. Read live.",
-    [UI_MENU_FPS_UNLOCK_UNCAPPED] = "Uncapped", [UI_MENU_FPS_UNLOCK_WIP] = "experimental, WIP",
-    [UI_MENU_FPS_UNLOCK_NEEDS_60] = "Needs 60 FPS",
+    [UI_MENU_FPS_LIMIT_DESC] = "The game runs at 30 FPS on the Switch. A higher rate draws more frames at the same game "
+                               "speed. Loading screens stay at 60.",
+    [UI_MENU_FPS_UNCAPPED] = "Uncapped",
     [UI_MENU_REALTIME] = "Game speed follows the clock",
     [UI_MENU_REALTIME_DESC] = "Steps the game by real time, so a slow frame does not slow the game down.",
     [UI_MENU_CLOTH_REALTIME] = "Cloth on the clock",
     [UI_MENU_CLOTH_REALTIME_DESC] = "Steps cloth and hair by real time as well.",
     [UI_MENU_HIGHFPS_FIX] = "High frame rate fixes",
     [UI_MENU_HIGHFPS_FIX_DESC] = "Corrects physics that misbehave above 30 frames per second, and objects that stay see-through or invisible above 60.",
-    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices.",
+    [UI_MENU_GAME_LANG] = "Game language", [UI_MENU_GAME_LANG_DESC] = "Language of the game's text and voices. A change takes effect within about ten seconds.",
     [UI_MENU_GAME_LANG_AUTO] = "Automatic",
     [UI_MENU_OPERATION_MODE] = "Console mode",
     [UI_MENU_OPERATION_MODE_DESC] = "Whether the game thinks it runs docked or handheld.",
@@ -518,6 +517,7 @@ static const char *const text_en[UI_TEXT_COUNT] = {
     [UI_MENU_CHEAT_UNSUPPORTED] = "not supported",
     [UI_MENU_CHEAT_UNSUPPORTED_DESC] = "This cheat cannot be used with this version of the game:",
     [UI_MENU_TAB_LEVELS] = "Levels",
+    [UI_MENU_LEVELS_SELECT] = "Level Select (testing only)",
     [UI_MENU_LEVELS_NONE] = "The list of levels is missing. Build the game again to make it.",
     [UI_MENU_LEVELS_NO_SAVE] = "A level starts from your saved game: start a new game and play to its first save.",
     [UI_MENU_LEVELS_INTRO] = "Start the game at any level. Your own save stays as it is.",

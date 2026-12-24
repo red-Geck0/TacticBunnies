@@ -128,13 +128,13 @@ static int row_text(const char *key, const char *label, const char *desc, const 
         OptList &l = *g_list;
         if (l.n == l.cap || (l.group >= 0 && l.group != l.heading)) return 0;
         MenuRow &r = l.rows[l.n];
+        r.off = off;
+        snprintf(r.key, sizeof r.key, "%s", key);
         snprintf(r.label, sizeof r.label, "%s", label);
         snprintf(r.value, sizeof r.value, "%s", v.value);
-        snprintf(r.note, sizeof r.note, "%s", disabled         ? disabled
-                                              : off            ? menu_text(UI_MENU_SET_BY_ENV)
-                                              : v.note         ? v.note
-                                              : m && !m->live ? menu_text(UI_MENU_AFTER_RESTART)
-                                                              : "");
+        static Desc d;
+        desc_set(d, desc, key, m, disabled);
+        snprintf(r.desc, sizeof r.desc, "%s%s%s", d.text, v.note ? "\n\n" : "", v.note ? v.note : "");
         g_held = l.held;
         return l.n++ == l.at && !off ? l.step : 0;
     }

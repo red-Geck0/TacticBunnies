@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fs.h"
 #include "host.h"
 #include "levels.h"
 #include "input_map.h"
@@ -317,8 +318,21 @@ static volatile int64_t pulse;
 static uint64_t started, next_press;
 static int direct, opened, quitting;   // direct: the game may still go there itself
 static volatile int32_t activated, activate_request;
+static const char *volatile ask_unit;
+static volatile int32_t ask_state;
+
+void level_ask(const char *unit) {
+    ask_unit = unit;
+    __atomic_store_n(&ask_state, 1, __ATOMIC_RELEASE);
+}
+
+int level_asked(void) { return __atomic_load_n(&ask_state, __ATOMIC_ACQUIRE); }
 
 void level_pause_tick(void) {
+    if (level_asked() == 1 && !fs_save_busy() && kern_pause()) {
+        plat_xchg32(&ask_state, level_switch(ask_unit) ? 0 : -1);
+        kern_resume();
+    }
     if (!__atomic_load_n(&activate_request, __ATOMIC_ACQUIRE) || !level_pending() || !kern_pause()) return;
     int status = fs_level_activate();
     if (status < 0) level_cancel();
@@ -411,6 +425,8 @@ void level_frame(void) {
         if ((screen.logo && screen.prompt) || screen.story || screen.slots) {
             if (!activated) plat_xchg32(&activate_request, 1);
             if (activated) press(B_A, tick);
+        } else if (screen.logo) {
+            press(B_UP, tick);   // the title's list on another row: up to the story
         } else if (direct && screen.pause && tick - started < 300) {
             press(B_B, tick);   // the pause menu would stay open in the new level
         } else if (direct) {

@@ -1566,17 +1566,27 @@ static int storage_rewritten(const Tex *e, uint32_t since, uint32_t *now) {
     return 0;
 }
 
+// The storage whose writes ask for a new upload of e. Of an image a shader wrote (vk_texture_storage_bound_locked) only
+// the pages it fills: the CPU's write to a neighbour in its first or last page replaced the game's light volume with
+// the storage's stale bytes for a frame (black or garish ambient light).
+static uint64_t upload_range(const Tex *e, uint64_t *size) {
+    uint64_t a = e->pub.addr, end = a + e->t.L.size;
+    if (e->wr_fence && !fills_no_page(e)) a = (a + 0xfff) & ~0xfffull, end &= ~0xfffull;
+    *size = end - a;
+    return a;
+}
+
 // A mirrored texture is uploaded on first use and again when its storage pages carry a newer write generation.
 static void make_fresh(Tex *e) {
     if (!e->pub.mirrored || e->pub.gpu_owned) return;
-    uint64_t size = e->t.L.size;
+    uint64_t size, addr = upload_range(e, &size);
     if (!e->uploaded) {
-        vk_mem_changed(e->pub.addr, size, 0, &e->wgen);   // resets the write bits before the storage is read
+        vk_mem_changed(addr, size, 0, &e->wgen);   // resets the write bits before the storage is read
         upload(e);
         return;
     }
     uint32_t now;
-    int ch = vk_mem_changed(e->pub.addr, size, e->wgen, &now);
+    int ch = vk_mem_changed(addr, size, e->wgen, &now);
     e->wgen = now;
     e->last_ch = ch;
     if (ch) upload(e);   // 1 written, -1 not tracked: both upload again
@@ -1589,7 +1599,8 @@ static void make_fresh_snap(Tex *e) {
     if (!e->pub.mirrored || e->pub.gpu_owned) return;
     uint32_t now;
     n_checks++;
-    int ch = vk_mem_changed_snap(e->pub.addr, e->t.L.size, e->uploaded ? e->wgen : 0, submit_epoch, &now);
+    uint64_t size, addr = upload_range(e, &size);
+    int ch = vk_mem_changed_snap(addr, size, e->uploaded ? e->wgen : 0, submit_epoch, &now);
     e->wgen = now;
     if (!e->uploaded) { upload(e); return; }
     e->last_ch = ch;

@@ -391,6 +391,7 @@ int probe_latency(void);                                  // vk_lowlat.c
 int probe_nvn(void), probe_nvn_tex(void);                  // nvn_probe.c, nvn_tex_probe.c
 int probe_window(void);                                    // gfx_window_probe.c
 int launcher_run(void);                                    // the same: --launcher
+int menu_serve(void);                                     // --settings: the launcher's settings page asks here for the menu's rows (ui/menu.cpp)
 struct PlatThread;
 void prepare_run(struct PlatThread *warm);                 // the same: joins the boot prewarm, a long one behind a screen
 int probe_shader(void);                                    // gfx_shader.c

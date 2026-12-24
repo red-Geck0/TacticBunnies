@@ -42,6 +42,7 @@ typedef struct VkCtx {
         has_astc_ldr,                       // textureCompressionASTC_LDR (enabled when reported)
         has_calibrated,                     // VK_KHR/EXT_calibrated_timestamps (GPU idle split in the perf line)
         has_hdr_metadata,                   // VK_EXT_hdr_metadata (vk_hdr.c vk_hdr_metadata)
+        has_exclusive,                      // VK_EXT_full_screen_exclusive (gfx_present.c exclusive_want)
         has_nv_low_latency2,                // VK_NV_low_latency2 + VK_KHR_present_id (vk_lowlat.c, Reflex)
         has_amd_anti_lag;                   // VK_AMD_anti_lag (vk_lowlat.c, Anti-Lag 2)
     // Feedback loops (maxwell.md 1.9, vk_exec_draw.c feedback_prepare): a draw samples a target of its open pass that

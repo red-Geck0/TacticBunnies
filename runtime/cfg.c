@@ -65,7 +65,7 @@ static const char *const known[] = {
 
 // The tacticbunnies.ini section a key cfg_set may write goes to when the file lacks it (tacticbunnies.ini.example's sections).
 static const struct { const char *key, *section; } sections[] = {
-    {"FPS", "frame rate"}, {"FPS_UNLOCK", "frame rate"},
+    {"FPS", "frame rate"},
     {"REALTIME", "frame rate"}, {"CLOTH_REALTIME", "frame rate"}, {"HIGHFPS_FIX", "frame rate"},
     {"HUD", "display"}, {"HUD_AREA", "display"},
     {"FULLSCREEN", "display"}, {"WINDOW_SIZE", "display"}, {"PERF_OVERLAY", "display"}, {"VK_PRESENT", "display"},
@@ -119,8 +119,8 @@ static const struct { const char *key, *section; } sections[] = {
 #define LIVE 1
 #define RESTART 0
 static const CfgMeta metas[] = {
-    // Screen
-    {"FULLSCREEN", "1", "0|1", LIVE}, {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
+    // Display
+    {"FULLSCREEN", "1", "0|1|exclusive", LIVE}, {"WINDOW_SIZE", "1920x1080", NULL, LIVE},
     {"VK_PRESENT", "mailbox", "mailbox|fifo|immediate", LIVE}, {"GPU_INDEX", "", NULL, RESTART},
     {"LOW_LATENCY", "off", "off|on|boost", RESTART},   // vk_lowlat.c: the extensions are chosen when the device is made
     {"PERF_OVERLAY", "off", "off|fps|full", LIVE},
@@ -160,13 +160,11 @@ static const CfgMeta metas[] = {
     // ray tracing (vk_rt.c): the sun's shadows, or all of them with the ambient light and one bounce
     {"RT", "off", "off|shadows|full", RESTART},
     // Game
-    {"FPS", "60", "30|60", LIVE},
-    // frame_rate.c: experimental frame rates above 60 in gameplay, on the 60 fps patch (TB_FPS=60); off by default
-    {"FPS_UNLOCK", "off", "off|90|120|144|165|240|uncapped", LIVE},
+    {"FPS", "60", "30|60|90|120|144|165|240|uncapped", LIVE},   // frame_rate.c
     {"REALTIME", "1", "0|1", RESTART}, {"CLOTH_REALTIME", "1", "0|1", RESTART},
     {"MODS_REBUILD", "auto", "auto|off", RESTART},
     {"HIGHFPS_FIX", "1", "0|1", RESTART},
-    {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", RESTART},
+    {"LANG", "", "ja|en-US|fr|de|it|es|zh-CN|ko|nl|pt|ru|zh-TW|en-GB|fr-CA|es-419|zh-Hans|zh-Hant|pt-BR", LIVE},
     {"OPERATION_MODE", "docked", "docked|handheld", RESTART},
     {"ASSUME_FOCUS", "1", "0|1", LIVE},   // 0: the game stands still out of focus (pause.c)
     {"MENU_PAUSE", "1", "0|1", LIVE},     // the game stands still while the menu is open (pause.c)
@@ -190,7 +188,7 @@ static const CfgMeta metas[] = {
     {"TRIGGER_THRESHOLD", "5", "0..95", LIVE},
     {"MOUSE_SENS", "1", "0..10", LIVE},
     {"WALK_KEY", "none", NULL, LIVE}, {"WALK_SCALE", "0.51", "0.2..0.9", LIVE},
-    {"SKIP_INTRO", "0", "0|1", RESTART},   // frame_rate.c; only the launcher offers it
+    {"SKIP_INTRO", "0", "0|1", RESTART},   // romfs.c; only the launcher offers it
     {"UPDATE_CHECK", "1", "0|1", LIVE},   // the launcher asks GitHub for a newer release at its start
     {"MENU_LANG", "", NULL, LIVE}, {"LANG_DIR", "", NULL, RESTART},
     {"AMIIBO_DIR", "", NULL, LIVE},
@@ -374,6 +372,10 @@ static void migrate(void) {
     migrate_ssaa();
     migrate_aa();
     migrate_upscaling();
+    // up to 0.1.0 the rates above 60 were a setting of their own, for fps = 60
+    CfgEntry *unlock = entry("FPS_UNLOCK"), *fps = entry("FPS");
+    if (unlock && strcmp(unlock->value, "off") && (!fps || atoi(fps->value) >= 60)) put_value("FPS", unlock->value);
+    drop(unlock);
     CfgEntry *layout = NULL, *prompts = NULL;
     for (int i = 0; i < n_entries; i++) {
         if (!strcmp(entries[i].key, "PAD_LAYOUT")) layout = &entries[i];

@@ -16,6 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <thread>
 
 #include "imgui.h"
 #include "imgui_internal.h"   // SetFocusID, NavCursorVisible
@@ -549,7 +550,8 @@ static void test_apply_sets(uint64_t frame) {
 // ---- the lists the Screen and Game tabs build
 enum { MAX_GPUS = 8 };
 static char g_gpu_names[MAX_GPUS][VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
-static int g_gpu_n = -1;   // -1: not listed yet
+static std::atomic<int> g_gpu_n = -1;   // -1: not listed yet
+static bool g_nvidia, g_amd;   // one of them is NVIDIA's, AMD's
 static int g_save_pending;   // a changed setting still waits for its write to tacticbunnies.ini (opt_save_tick)
 
 // The Vulkan devices in vkEnumeratePhysicalDevices order, which TB_GPU_INDEX counts in (vk_device.c pick_device).
@@ -562,6 +564,7 @@ static void list_gpus(VkInstance inst) {
         VkPhysicalDeviceProperties p;
         vkGetPhysicalDeviceProperties(pd[i], &p);
         snprintf(g_gpu_names[i], sizeof g_gpu_names[i], "%s", p.deviceName);
+        g_nvidia |= p.vendorID == 0x10de, g_amd |= p.vendorID == 0x1002;
     }
     g_gpu_n = (int)n;
 }
@@ -663,7 +666,7 @@ static void rows_upscaling(void) {
     const int N = sizeof vals / sizeof *vals;
     const char *up = cfg_upscaling(), *runs = vk_dlaa_upscaler_name();
     // FSR 4, the last entry, only on a GPU it can run on (vk_fsr4.c), or while it is the setting (to say it cannot)
-    const int n = vk_fsr4_offered() || !strcmp(up, "fsr4") ? N : N - 1;
+    const int n = vk_fsr4_offered() || (menu_launcher && g_amd) || !strcmp(up, "fsr4") ? N : N - 1;
     int cur = -1;
     for (int i = 0; i < n; i++)
         if (!strcmp(up, vals[i])) cur = i;
@@ -701,14 +704,14 @@ static void rows_upscaling(void) {
     {
         static const char *const av[] = {"off", "smaa"};
         const char *an[] = {menu_text(UI_MENU_AA_OFF), "FXAA"};
-        if (vk_dlaa_running()) opt_disable_next(UI_MENU_AA_BY_UPSCALER);
+        if (menu_launcher ? strcmp(up, "off") != 0 : vk_dlaa_running() != nullptr) opt_disable_next(UI_MENU_AA_BY_UPSCALER);
         opt_choice_list("TB_ANTI_ALIASING", UI_MENU_AA, av, an, 2, UI_MENU_AA_DESC, cfg_smaa() ? 1 : 0);
     }
     {   // frame generation (vk_dlssg.c): 3x and 4x where NVIDIA DLSS makes that many (the RTX 50 series), 2x with FSR 3
         static const char *const fv[] = {"off", "auto", "2x", "3x", "4x"};
         const char *fn[] = {menu_text(UI_MENU_UPSCALING_OFF), menu_text(UI_MENU_UPSCALING_AUTO), "2x", "3x", "4x"};
         const char *fg = cfg_value("TB_FRAME_GENERATION");
-        int max = menu_launcher ? 4 : vk_dlssg_max_multiplier(), n = 3 + (max >= 3) + (max >= 4), fcur = -1;
+        int max = menu_launcher ? g_nvidia ? 4 : 2 : vk_dlssg_max_multiplier(), n = 3 + (max >= 3) + (max >= 4), fcur = -1;
         for (int i = 0; i < 5; i++)
             if (fg && !strcmp(fg, fv[i])) fcur = i;
         if (fcur >= n) n = fcur + 1;   // the setting asks for more than this GPU makes: shown, and clamped when it runs
@@ -757,21 +760,22 @@ static void row_gpu(void) {
     char idx[MAX_GPUS][4];
     vals[0] = "";
     names[0] = menu_text(UI_MENU_GPU_AUTO);
-    for (int i = 0; i < g_gpu_n; i++) {
+    const int n = g_gpu_n < 0 ? 0 : (int)g_gpu_n;
+    for (int i = 0; i < n; i++) {
         snprintf(idx[i], sizeof idx[i], "%d", i);
         vals[i + 1] = idx[i];
         names[i + 1] = g_gpu_names[i];
     }
-    opt_choice_list("TB_GPU_INDEX", UI_MENU_GPU, vals, names, g_gpu_n + 1, UI_MENU_GPU_DESC);
+    opt_choice_list("TB_GPU_INDEX", UI_MENU_GPU, vals, names, n + 1, UI_MENU_GPU_DESC);
 }
 
 // The game language: one entry per language of the list below (a Switch code that names it), each under its own name.
+// These nine are what the game has, in the order of its own LANGUAGE page.
 static void row_game_lang(void) {
     static const struct { const char *code; UiTextId name; } langs[] = {
-        {"en-US", UI_MENU_LANGNAME_EN}, {"ja", UI_MENU_LANGNAME_JA}, {"fr", UI_MENU_LANGNAME_FR},
-        {"de", UI_MENU_LANGNAME_DE}, {"it", UI_MENU_LANGNAME_IT}, {"es", UI_MENU_LANGNAME_ES},
-        {"nl", UI_MENU_LANGNAME_NL}, {"ru", UI_MENU_LANGNAME_RU},
-        {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS}, {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT}, {"ko", UI_MENU_LANGNAME_KO},
+        {"en-US", UI_MENU_LANGNAME_EN}, {"fr", UI_MENU_LANGNAME_FR}, {"it", UI_MENU_LANGNAME_IT},
+        {"de", UI_MENU_LANGNAME_DE}, {"es", UI_MENU_LANGNAME_ES}, {"nl", UI_MENU_LANGNAME_NL},
+        {"ru", UI_MENU_LANGNAME_RU}, {"zh-Hans", UI_MENU_LANGNAME_ZH_HANS}, {"zh-Hant", UI_MENU_LANGNAME_ZH_HANT},
     };
     enum { N = sizeof langs / sizeof *langs + 1 };
     const char *vals[N], *names[N];
@@ -787,34 +791,18 @@ static void row_game_lang(void) {
     opt_choice_list("TB_LANG", UI_MENU_GAME_LANG, vals, names, N, UI_MENU_GAME_LANG_DESC, cur);
 }
 
-// The game's frame rate (frame_rate.c): 30 keeps the game's own present interval, 60 halves it; it takes effect on the
-// next frame.
-static void row_fps_limit() {
-    static const char *const vals[] = {"30", "60"};
-    static const UiTextId ids[] = {UI_MENU_FPS_30, UI_MENU_FPS_60};
-    enum { N = sizeof vals / sizeof *vals };
-    const char *names[N];
-    for (int i = 0; i < N; i++) names[i] = menu_text(ids[i]);
-    const char *set = cfg_get("TB_FPS");
-    int cur = set && !strcmp(set, "30") ? 0 : 1;
-    opt_choice_list("TB_FPS", UI_MENU_FPS_LIMIT, vals, names, N, UI_MENU_FPS_LIMIT_DESC, cur);
-}
-
-// Experimental frame rates above 60 in gameplay (frame_rate.c, TB_FPS_UNLOCK): off by default, flagged under its value
-// as experimental work in progress, and greyed out at 30 FPS.
-static void row_fps_unlock() {
-    static const char *const vals[] = {"off", "90", "120", "144", "165", "240", "uncapped"};
+// The game's frame rate (frame_rate.c): 30 keeps the game's own present interval; it takes effect on the next frame.
+static void row_fps() {
+    static const char *const vals[] = {"30", "60", "90", "120", "144", "165", "240", "uncapped"};
     enum { N = sizeof vals / sizeof *vals };
     static char nums[N][8];
     const char *names[N];
-    names[0] = menu_text(UI_MENU_OFF);
-    for (int i = 1; i < N - 1; i++) {
+    for (int i = 0; i < N - 1; i++) {
         snprintf(nums[i], sizeof nums[i], "%s FPS", vals[i]);
         names[i] = nums[i];
     }
-    names[N - 1] = menu_text(UI_MENU_FPS_UNLOCK_UNCAPPED);
-    if (cfg_int("TB_FPS") < 60) opt_disable_next(UI_MENU_FPS_UNLOCK_NEEDS_60);
-    opt_choice_list("TB_FPS_UNLOCK", UI_MENU_FPS_UNLOCK, vals, names, N, UI_MENU_FPS_UNLOCK_DESC);
+    names[N - 1] = menu_text(UI_MENU_FPS_UNCAPPED);
+    opt_choice_list("TB_FPS", UI_MENU_FPS_LIMIT, vals, names, N, UI_MENU_FPS_LIMIT_DESC);
 }
 
 // The menu's name of a TB_VK_PRESENT mode (gfx_window_present_mode); NULL for another.
@@ -855,7 +843,6 @@ static void rows_color(void) {
         {"default", "0", "100", "100", "1"}, {"vivid", "0", "115", "135", "0.95"}, {"clarity", "2", "110", "115", "1"}};
     static const UiTextId names[] = {UI_MENU_COLOR_DEFAULT, UI_MENU_COLOR_VIVID, UI_MENU_COLOR_CLARITY,
                                      UI_MENU_COLOR_CUSTOM};
-    opt_group(UI_MENU_COLOR);
     if (opt_choice("TB_COLOR_PRESET", UI_MENU_COLOR_PRESET, names, 4, UI_MENU_COLOR_PRESET_DESC)) {
         const char *p = cfg_value("TB_COLOR_PRESET");
         for (const auto &e : presets)
@@ -879,7 +866,8 @@ static void rows_color(void) {
 
 static void tab_screen(float scale) {
     opt_begin("##screen", scale);
-    opt_toggle("TB_FULLSCREEN", UI_MENU_FULLSCREEN, UI_MENU_FULLSCREEN_DESC);
+    static const UiTextId full[] = {UI_MENU_OFF, UI_MENU_FULLSCREEN_BORDERLESS, UI_MENU_FULLSCREEN_EXCLUSIVE};
+    opt_choice("TB_FULLSCREEN", UI_MENU_FULLSCREEN, full, 3, UI_MENU_FULLSCREEN_DESC);
     row_window_size();
     static const char *const aspects[] = {"fit", "stretch", "expand"};
     const char *shape_names[] = {menu_text(UI_MENU_ASPECT_FIT), menu_text(UI_MENU_ASPECT_STRETCH), menu_text(UI_MENU_ASPECT_WIDE)};
@@ -895,6 +883,7 @@ static void tab_screen(float scale) {
     static const UiTextId perf[] = {UI_MENU_PERF_OFF, UI_MENU_PERF_FPS, UI_MENU_PERF_FULL};
     opt_choice("TB_PERF_OVERLAY", UI_MENU_PERF_OVERLAY, perf, 3, UI_MENU_PERF_OVERLAY_DESC);
     opt_group(UI_MENU_GRAPHICS);
+    row_fps();
     row_output_res();
     rows_upscaling();
     static const UiTextId up[] = {UI_MENU_UPSCALER_FSR, UI_MENU_UPSCALER_BILINEAR};
@@ -912,21 +901,19 @@ static void tab_screen(float scale) {
     static const int rt_first = !strcmp(rv, rt_modes[2]) ? 2 : !strcmp(rv, rt_modes[1]) ? 1 : 0;
     opt_choice("TB_RT", UI_MENU_RT, rt, 3, UI_MENU_RT_DESC,
                strcmp(rv, rt_modes[rt_first]) ? menu_text(UI_MENU_AFTER_RESTART) : nullptr);
-    rows_color();
-    opt_group(UI_MENU_HDR_GROUP);
+    opt_group(UI_MENU_COLOR);
     opt_toggle("TB_HDR", UI_MENU_HDR, UI_MENU_HDR_DESC);
     opt_slider("TB_HDR_PEAK_NITS", UI_MENU_HDR_PEAK, 400, 10000, UI_MENU_HDR_PEAK_DESC, 50, "%.0f");
     opt_slider("TB_HDR_GAME_NITS", UI_MENU_HDR_GAME, 80, 500, UI_MENU_HDR_GAME_DESC, 1, "%.0f");
     opt_slider("TB_HDR_UI_NITS", UI_MENU_HDR_UI, 80, 500, UI_MENU_HDR_UI_DESC, 1, "%.0f");
     opt_slider("TB_HDR_HUE", UI_MENU_HDR_HUE, 0, 100, UI_MENU_HDR_HUE_DESC, 5, "%.0f %%");
+    rows_color();
     opt_end();
     restart_confirm();
 }
 
 static void tab_game(float scale) {
     opt_begin("##game", scale);
-    row_fps_limit();
-    row_fps_unlock();
     row_game_lang();
     static const UiTextId mode[] = {UI_MENU_MODE_DOCKED, UI_MENU_MODE_HANDHELD};
     opt_choice("TB_OPERATION_MODE", UI_MENU_OPERATION_MODE, mode, 2, UI_MENU_OPERATION_MODE_DESC);
@@ -1253,7 +1240,7 @@ static void tab_sound(float scale) {
     bool warn;
     if (const char *line = audio_output_line(&warn)) opt_text_str(line, warn);
     // The output is fixed when the game opens it: while the one asked for differs, offer the restart right here.
-    const int nmix = audout_mix_channels(), want = audio_output_wanted();
+    const int want = audio_output_wanted(), nmix = menu_launcher && opt_listing() ? want : audout_mix_channels();
     restart_row(nmix && want && want != nmix, UI_MENU_AUDIO_RESTART_DESC);
 
     if (nmix) {
@@ -1337,11 +1324,10 @@ static void tab_menu(float scale) {
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
                                               UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU, UI_MENU_TAB_LEVELS};
 
-// ---- our pages in the game's own options page (game_menu.c): the tabs' rows, the Screen tab's by its headings
+// ---- our pages in the game's own options page (game_menu.c): the tabs' rows, the Display tab's by its headings
 static const struct { UiTextId name; void (*tab)(float); int group; } kPages[MENU_PAGES] = {
     {UI_MENU_TAB_SCREEN, tab_screen, 0}, {UI_MENU_GRAPHICS, tab_screen, 1}, {UI_MENU_COLOR, tab_screen, 2},
-    {UI_MENU_HDR_GROUP, tab_screen, 3},  {UI_MENU_TAB_GAME, tab_game, -1},  {UI_MENU_TAB_SOUND, tab_sound, -1},
-    {UI_MENU_TAB_CONTROLS, tab_controls, -1}};
+    {UI_MENU_TAB_GAME, tab_game, -1},    {UI_MENU_TAB_SOUND, tab_sound, -1}, {UI_MENU_TAB_CONTROLS, tab_controls, -1}};
 
 extern "C" const char *menu_page_name(int page) { return menu_text(kPages[page].name); }
 
@@ -1355,6 +1341,43 @@ extern "C" int menu_page_rows(int page, MenuRow *rows, int cap, int at, int step
     }
     if (step) g_save_pending = 1;
     return l.n;
+}
+
+// The launcher shows these rows on its settings page and has them changed here, so the two never differ. It writes a line
+// "<page> <row> <step> <held>" (step 0 only asks). The answer: 1 when tacticbunnies.ini could be written, then every page as
+// its name and its rows; a field ends with \x1f, a row with \x1e, a page with \x1d, the answer with a zero.
+extern "C" int menu_serve(void) {
+    menu_launcher = 1;
+    plat_setenv("TB_MENU_LANG", "en");   // the launcher is in English
+    std::thread gpus([] {                // the drivers take seconds to load; only these rows wait for them
+        VkInstance inst;
+        const VkInstanceCreateInfo ci = {VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+        if (vkCreateInstance(&ci, nullptr, &inst) == VK_SUCCESS) list_gpus(inst), vkDestroyInstance(inst, nullptr);
+    });
+    static MenuRow rows[48];
+    const int cap = sizeof rows / sizeof *rows;
+    char line[64];
+    while (fgets(line, sizeof line, stdin)) {
+        int page = 0, at = 0, step = 0, held = 0;
+        sscanf(line, "%d %d %d %d", &page, &at, &step, &held);
+        cfg_init();   // the launcher and a running game write the file too
+        if (step && (page < 0 || page >= MENU_PAGES || at < 0 || at >= menu_page_rows(page, rows, cap, 0, 0, 0))) step = 0;
+        const char *key = step ? rows[at].key : "";
+        if (gpus.joinable() && (*cfg_value("TB_GPU_INDEX") || !strcmp(key, "TB_GPU_INDEX") || !strcmp(key, "TB_UPSCALING") ||
+                                !strcmp(key, "TB_FRAME_GENERATION"))) gpus.join();
+        if (step) menu_page_rows(page, rows, cap, at, step, held), opt_save_tick(1);
+        putchar(cfg_last_save_ok() ? '1' : '0');
+        for (int p = 0; p < MENU_PAGES; p++) {
+            printf("%s\x1f\x1e", menu_page_name(p));
+            for (int i = 0, n = menu_page_rows(p, rows, cap, 0, 0, 0); i < n; i++)
+                printf("%s\x1f%s\x1f%s\x1f%s\x1f%d\x1f\x1e", rows[i].key, rows[i].label, rows[i].value, rows[i].desc, rows[i].off);
+            putchar(0x1d);
+        }
+        putchar(0);
+        fflush(stdout);
+    }
+    if (gpus.joinable()) gpus.join();
+    return 0;
 }
 
 static std::atomic<int> g_tab;               // the tab shown

@@ -7,11 +7,9 @@
 # upscaling = fsr4, frame_generation_method = fsr3.
 
 [frame rate]
-# Frame rate: the game runs at 30 on the Switch; 60 (the default) draws twice the frames at the same game speed. Changes
-# while the game runs take effect at once.
+# Frame rate: 30 as on the Switch, 60 (the default), 90, 120, 144, 165, 240 or uncapped, at the same game speed; loading
+# screens stay at 60. Changes while the game runs take effect at once.
 # fps = 60
-# Above 60 FPS (with fps = 60): 90, 120, 144, 165, 240 or uncapped, at the same game speed; loading screens stay at 60.
-# fps_unlock = off
 # Real-time frame step: game speed follows the clock instead of the frame count.
 # realtime = 1
 # Cloth simulation on the real-time clock. Needs realtime = 1.
@@ -152,7 +150,8 @@
 # on with it whatever this says.
 # low_latency = off
 # Window client area in physical pixels (640x360 to 7680x4320). On Windows, a window that would exceed
-# the desktop work area scales down proportionally. Borderless fullscreen uses the monitor's current mode.
+# the desktop work area scales down proportionally. fullscreen: 0 a window; 1 a borderless window over the monitor;
+# exclusive: the game has the monitor to itself (Windows; elsewhere as 1). Both use the monitor's current mode.
 # F11 switches fullscreen and saves the choice. Both settings take effect during play.
 # window_size = 1920x1080
 # fullscreen = 1
@@ -335,7 +334,8 @@
 
 [launcher]
 
-# 1: the warning and the logos at the start of the game pass quickly.
+# 1: the game starts without the health warning and the Ubisoft and Snowdrop logos. Loading, the title screen and the
+# story scenes stay as they are.
 # skip_intro = 0
 
 # 1: the launcher asks GitHub for a newer version when it opens (releases only); 0: only when you choose it there.

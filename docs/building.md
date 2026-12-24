@@ -24,7 +24,7 @@ translator's identity, and every stored shader is then translated again.
    `build/logs/build.log`. The build refuses to run while the game is running.
 
 Besides the game, the build writes into `build/mrkb/` from your own dump: the button prompts (`tools/make_prompts.py`),
-our rows in the game's own options page (`tools/make_menu.py`, `runtime/game_menu.c`), the level list (`levels.tsv`,
+our settings in the game's own menus and the start without logos (`tools/make_menu.py`, `runtime/game_menu.c`), the level list (`levels.tsv`,
 `tools/level_save.py`) and the launcher's fonts (`fonts/`). An installation, an update or "Compile build" (`--progress`)
 ends with every shader of the game translated and built (`tools/prepare_shaders.py`, about three minutes on an SSD,
 350 MB); a developer's build leaves them to the game. None of it goes into the repository.
@@ -47,7 +47,7 @@ The prompts show the buttons of what was used last (Xbox, PlayStation or Nintend
 |---|---|
 | Install game | `tools/install.py`; only while there is no build. Its `!! ` line is what the launcher tells the player |
 | Play | `tacticbunnies.exe` |
-| Settings | Display, picture, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
+| Settings | The pages and rows of the game's own settings menu, then the launcher's two (Skip intro, Check for updates). The launcher asks `tacticbunnies.exe --settings` for them and has them changed there (`menu_serve`, `runtime/ui/menu.cpp`), so there is one list. Changes save immediately to the game's `tacticbunnies.ini`. |
 | Saves | The game's save, its three automatic backups (`save-backup/`) and those made here (`backups/`). A restored or imported save goes in with the steps of the game's own commit (`runtime/fs_host.c`), and the one it replaces becomes a backup |
 | Check for updates | In a release only. `tools/update.py check` at the launcher's start (`UPDATE_CHECK=0` turns that off) and on request; `tools/update.py install` once the player agreed |
 | Update build / Compile build | `tools/dev_build.py` (only in a copy of the repository) / `tools/dev_build.py --full` |
@@ -70,8 +70,8 @@ all of this. To test the screen, `TB_SHADER_CACHE` names a folder with only an `
 Checks: `python tools/upscaler_files.py test`, and `KB_LAUNCHER_TEST` (keys, `CLICK:x:y` and `HOVER:x:y` in 1280x720
 layout units, `SHOT=`, for the launcher, `launcher.cpp`). Run it from a copy of `build/mrkb/`: a changed setting is saved.
 
-In Settings, Display controls the window dimensions. Fullscreen uses the monitor's current mode.
-Picture controls how the 16:9 game image is presented. Keep aspect ratio centres it with bars.
+In Settings, Display controls the window dimensions. Fullscreen, borderless or exclusive, uses the monitor's current mode.
+Picture shape controls how the 16:9 game image is presented. Keep aspect ratio centres it with bars.
 Stretch to fill stretches the original image. Expand view adjusts the camera projection to reveal
 more scenery at the sides on ultrawide screens and above and below on taller screens. The internal
 render targets stay 16:9. The game still decides which objects to draw using its original view,
@@ -190,9 +190,9 @@ A change to the host's texts (`runtime/ui_text.*`, `lang/*.po`, `tools/ui_text_c
 files) and `tacticbunnies.exe --probe-services`, which needs the
 compiled catalogs beside the executable (`build_game.py` puts them there; "Texts and translations").
 
-A change to the rows in the game's options page (`tools/make_menu.py`, `runtime/game_menu.c`) is checked by hand: the
-OPTIONS page of the pause menu and every page behind "TacticBunnies settings", with a value changed on each, and
-`tacticbunnies.ini` looked at after the page is closed. The rows come from the F1 menu (`menu_page_rows`), so a new row
+A change to our settings in the game's menus (`tools/make_menu.py`, `runtime/game_menu.c`) is checked by hand, in the pause
+menu and in the main menu: the game's own rows still do what they say, every page behind "TacticBunnies settings", with a
+value changed on each, Level Select, Quit Game, and `tacticbunnies.ini` looked at after the page is closed. The rows come from the F1 menu (`menu_page_rows`), so a new row
 there needs nothing here; one that is only drawn there (a button, a text) does not appear in the game's page.
 
 A change to `tools/prepare_shaders.py`, or to the inputs or keys of `runtime/gfx_shader.c` (raise the script's `VERSION`),
@@ -201,7 +201,7 @@ is checked by a first start with only the prepared shaders (no `pipeline-keys.bi
 
 A change to the button prompts (`tools/make_prompts.py`, `runtime/romfs.c` overlay_init) passes
 `tacticbunnies.exe --probe-cfg`, which checks the prompts pick and folders (input_map.c); a change to the settings
-passes it too.
+passes it too, and `tests/settings_pages_test.py` (what the launcher is told by `--settings`).
 
 The lifter (`recomp/`) and the CPU headers (`runtime/cpu.h`, `runtime/simd.h`) are checked against Unicorn. Every lifter
 change passes these, all run with `.venv`:

@@ -212,8 +212,10 @@ static void refresh_rate_update(HWND h, int force) {
 }
 
 int gfx_window_monitor_size(int *w, int *h) {
+    // Before the window exists (resolution.c, output_res = auto; --settings): the primary monitor, where CreateWindowEx with
+    // CW_USEDEFAULT opens it. The process is per-monitor DPI aware from its manifest, so these are physical pixels.
     MONITORINFO mi = {sizeof mi};
-    if (!g_hwnd || !GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) return 0;
+    if (!GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) return 0;
     *w = mi.rcMonitor.right - mi.rcMonitor.left;
     *h = mi.rcMonitor.bottom - mi.rcMonitor.top;
     return 1;
@@ -221,14 +223,7 @@ int gfx_window_monitor_size(int *w, int *h) {
 
 int gfx_display_height(void) {
     int w, h;
-    if (gfx_window_monitor_size(&w, &h)) return h;
-    // Before the window exists (resolution.c res_size, output_res = auto, from mem_init): the primary monitor, where
-    // CreateWindowEx with CW_USEDEFAULT opens it. The process is per-monitor DPI aware from its manifest, so these are
-    // physical pixels.
-    MONITORINFO mi = {sizeof mi};
-    POINT origin = {0, 0};
-    if (!GetMonitorInfoW(MonitorFromPoint(origin, MONITOR_DEFAULTTOPRIMARY), &mi)) return 0;
-    return mi.rcMonitor.bottom - mi.rcMonitor.top;
+    return gfx_window_monitor_size(&w, &h) ? h : 0;
 }
 
 static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
@@ -242,7 +237,7 @@ static LRESULT CALLBACK wnd_proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             input_cursor_suspend(1);
             toggle_fullscreen(h);
             input_cursor_suspend(0);
-            cfg_set("TB_FULLSCREEN", is_fullscreen(h) ? "1" : "0");   // the menu shows it; the next start keeps it
+            gfx_fullscreen_switched(is_fullscreen(h));   // the menu shows it; the next start keeps it
             cfg_save();
             note_applied();   // what cfg_get reads now (the environment may still override it)
         }
@@ -399,6 +394,25 @@ void wsys_client_size(int *w, int *h) {
     RECT rc = {0};
     GetClientRect(g_hwnd, &rc);
     *w = rc.right, *h = rc.bottom;
+}
+
+const void *wsys_exclusive_info(void) {
+    static VkSurfaceFullScreenExclusiveWin32InfoEXT mon = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_WIN32_INFO_EXT};
+    static VkSurfaceFullScreenExclusiveInfoEXT info = {.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT, .pNext = &mon,
+                                                       .fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_APPLICATION_CONTROLLED_EXT};
+    int w, h, mw, mh;
+    wsys_client_size(&w, &h);
+    if (!is_fullscreen(g_hwnd) || !gfx_window_monitor_size(&mw, &mh) || w != mw || h != mh) return NULL;
+    mon.hmonitor = MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY);
+    return &info;
+}
+
+int wsys_exclusive_set(VkDevice dev, VkSwapchainKHR sc, int on) {
+    PFN_vkAcquireFullScreenExclusiveModeEXT f = (PFN_vkAcquireFullScreenExclusiveModeEXT)vkGetDeviceProcAddr(
+        dev, on ? "vkAcquireFullScreenExclusiveModeEXT" : "vkReleaseFullScreenExclusiveModeEXT");   // the same signature
+    VkResult r = f ? f(dev, sc) : VK_ERROR_EXTENSION_NOT_PRESENT;
+    rt_log("gfx: exclusive fullscreen %s (%d)", on ? r ? "refused, borderless instead" : "on" : "off", (int)r);
+    return r == VK_SUCCESS;
 }
 
 int wsys_minimized(void) { return IsIconic(g_hwnd) != 0; }

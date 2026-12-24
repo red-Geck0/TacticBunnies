@@ -24,6 +24,8 @@ int fs_level_activate(void);
 int level_sync(const char *current, const char *target);
 void level_pause_tick(void);
 int level_switch(const char *unit);
+void level_ask(const char *unit);               // level_switch at the next present, from any thread
+int level_asked(void);                         // 1 not done yet, 0 done, -1 it was refused
 int level_pending(void);
 int level_stopped(void);
 void level_cancel(void);

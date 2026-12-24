@@ -918,6 +918,8 @@ void vk_dlaa_viewport(VkExec *ex, VkViewport *v) {
     D.ux = D.jx, D.uy = D.jy, D.jit_used = 1;
 }
 
+void vk_dlaa_jitter(float j[2]) { j[0] = D.jit_used ? D.ux : 0.0f, j[1] = D.jit_used ? D.uy : 0.0f; }
+
 // A backend runs and the AA point can use the motion image (otherwise the objects' motion would have no consumer).
 int vk_dlaa_available(void) { return dl_active() && D.mv_ok != 0 && D.blit_ok != 0; }
 
@@ -1264,7 +1266,7 @@ int vk_dlaa_fg_inputs(VkFgFrame *f) {
     f->depth = D.fg_z, f->depth_view = D.fg_zv, f->depth_format = D.fg_zf;
     f->mv = e->mv, f->mv_view = e->mv_view;
     f->rw = e->w, f->rh = e->h;
-    f->jitter[0] = D.jit_used ? D.ux : 0.0f, f->jitter[1] = D.jit_used ? D.uy : 0.0f;
+    vk_dlaa_jitter(f->jitter);
     f->reset = D.fg_reset;
     return 1;
 }

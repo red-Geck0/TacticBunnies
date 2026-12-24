@@ -86,7 +86,7 @@ def build(log):
     source = ROOT / 'launcher/launcher.cpp'   # a release has only the finished launcher
     inputs = [source, runtime / 'cfg.o', runtime / 'platform/win32.o',
               *sorted((runtime / 'third_party/imgui').glob('*.o'))]
-    dependencies = [inputs[0], *(ROOT / 'runtime' / f for f in ('window_sizes.h', 'cfg.h', 'cfg.c', 'platform/win32.c')), ROOT / 'VERSION']
+    dependencies = [inputs[0], *(ROOT / 'runtime' / f for f in ('cfg.h', 'cfg.c', 'platform/win32.c')), ROOT / 'VERSION']
     if source.exists() and (not LAUNCHER.exists() or any(f.stat().st_mtime > LAUNCHER.stat().st_mtime for f in dependencies)):
         rc, new, old = ROOT / 'build/launcher.rc', LAUNCHER.with_name('launcher.new.exe'), LAUNCHER.with_name('launcher.old.exe')
         rc.write_text('1 ICON "runtime/tacticbunnies.ico"\n')
@@ -106,7 +106,7 @@ def build(log):
     made, script = OUT / 'romfs-patches-playstation/manifest.tsv', ROOT / 'tools/make_prompts.py'
     if not made.exists() or made.stat().st_mtime <= script.stat().st_mtime:
         run(log, 'Making the button prompts', py, script, 'targets/romfs/romfs.bin', OUT / 'romfs-index.bin', OUT)
-    made, script = OUT / 'romfs-patches-menu/manifest.tsv', ROOT / 'tools/make_menu.py'   # our rows in the game's options page
+    made, script = OUT / 'romfs-patches-intro/manifest.tsv', ROOT / 'tools/make_menu.py'   # our settings in the game's menus
     if not made.exists() or made.stat().st_mtime <= script.stat().st_mtime:
         run(log, "Adding our rows to the game's options", py, script, 'targets/romfs/romfs.bin', OUT / 'romfs-index.bin', OUT)
     levels, script = OUT / 'levels.tsv', ROOT / 'tools/level_save.py'

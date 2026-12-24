@@ -32,6 +32,8 @@
 #include "sd_rt_spv.h"
 #include "sd_temporal_spv.h"
 #include "sd_up_spv.h"
+#include "tex.h"
+#include "vk_dlaa.h"
 #include "vk_exec.h"
 
 #define CAM_BYTES 320u         // c3 rows 0-19: view, projection, their product, inverse view, inverse projection
@@ -57,7 +59,8 @@ enum { IM_Z, IM_NEW, IM_SUN, IM_HIST0, IM_HIST1, IM_AUX0, IM_AUX1, IM_BLUR0, IM_
 typedef struct {   // sd_common.glsl Frame
     float view[16], inv_view[16], prev[16], prev_view[16];
     float zc[4], proj[4], size[4], ao[4], gi[4], misc[4], sun[4], sun_color[4], rt[4];
-    uint64_t rta[4];
+    uint64_t rta[3];
+    float jitter[2];
 } FrameBlock;
 
 VkImage vk_ao_swap_img;
@@ -316,8 +319,8 @@ static void run(VkExec *ex, int pipe, uint32_t w, uint32_t h) {
     if (vk_gpuprof_on()) vk_gpuprof_mark(ex, 6, (uint64_t)pipe + 1);
 }
 
-static VkImageView color_view(const VkTexImage *t) {
-    return vk_exec_target_view(t, t->format, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
+static VkImageView color_view(const VkTexImage *t, VkFormat f) {
+    return vk_exec_target_view(t, f, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1, 0);
 }
 
 static VkImageView depth_view(void) {
@@ -375,6 +378,7 @@ static int frame_block(const float *cam, const float *sun, const uint64_t rta[3]
         for (int i = 0; i < 3; i++) b.sun[i] = len > 0 ? sun[i] / len : 0, b.sun_color[i] = sun[4 + i];
         b.sun[3] = SUN_SIZE, b.sun_color[3] = len > 0.5f && len < 2.0f ? 1.0f : 0.0f;
         b.rt[0] = RT_REACH, b.rt[1] = vk_rt_mode() == 2 ? RT_RAYS : 0.0f, b.rt[2] = RT_ALBEDO;
+        vk_dlaa_jitter(b.jitter);
         b.rta[0] = rta[0], b.rta[1] = rta[1], b.rta[2] = rta[2];
     }
     uint32_t s = A.ubo_slot++ % UBO_SLOTS;
@@ -459,15 +463,21 @@ int vk_ao_lighting(VkExec *ex, const GfxShader *fs) {
         return 0;
     const GfxShaderRes *r;
     const VkTexImage *ao = NULL, *normal = NULL, *albedo = NULL, *props = NULL;
+    const VkFormat fn = VK_FORMAT_A2B10G10R10_UNORM_PACK32, fa = VK_FORMAT_R8G8B8A8_SRGB, fp = VK_FORMAT_R8G8B8A8_UNORM;
     for (int i = 0, n = gfx_shader_resources(fs, GFX_RES_TEX, &r); i < n; i++) {
         uint64_t h = r[i].slot >= 0 && r[i].slot < 128 ? ex->tex[FS][r[i].slot] : 0;
-        const VkTexImage *t = h ? vk_texture_by_id(NVN_HANDLE_TEX(h), NULL, NULL) : NULL;
+        view_t v;
+        int hv = 0;
+        const VkTexImage *t = h ? vk_texture_by_id(NVN_HANDLE_TEX(h), &v, &hv) : NULL;
         if (!t || t->type != VK_IMAGE_TYPE_2D || t->samples > 1) continue;
+        // as the shader reads it: the game takes its targets from a pool, one level's properties are in an sRGB texture
+        TexVkFormat tf;
+        VkFormat f = hv && v.set_format && !t->format_list && tex_vk_format(v.format, &tf) ? tf.vk : t->format;
         int full = t->width == c->width && t->height == c->height;
         if (t->image == A.game_ao) ao = t;
-        else if (full && t->format == VK_FORMAT_A2B10G10R10_UNORM_PACK32) normal = t;
-        else if (full && t->format == VK_FORMAT_R8G8B8A8_SRGB) albedo = t;
-        else if (full && t->format == VK_FORMAT_R8G8B8A8_UNORM) props = t;
+        else if (full && f == fn) normal = t;
+        else if (full && f == fa) albedo = t;
+        else if (full && f == fp) props = t;
     }
     const p_bind_buf *b = &ex->ubo[FS][0];   // c3
     if (!ao || !normal || !albedo || !props || b->size < CAM_BYTES || !b->addr) return 0;
@@ -494,8 +504,8 @@ int vk_ao_lighting(VkExec *ex, const GfxShader *fs) {
     if (rt && l2 > 0.25f && l2 < 4.0f) vk_rt_lit(fs);
     const VkPipelineBindPoint C = VK_PIPELINE_BIND_POINT_COMPUTE;
     VkCommandBuffer cb = ex->cb;
-    VkImageView nv = color_view(normal), zv = depth_view();
-    A.albedo = color_view(albedo), A.props = color_view(props);
+    VkImageView nv = color_view(normal, fn), zv = depth_view();
+    A.albedo = color_view(albedo, fa), A.props = color_view(props, fp);
     int cur = A.cur, old = cur ^ 1;
     bind_comp(ex, P_PREP);
     push(cb, C, VIEWS(zv), -1, VIEWS(IM(IM_Z)));

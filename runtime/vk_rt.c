@@ -181,8 +181,8 @@ static int patch_light(const uint32_t *w, uint64_t n, Out *o) {
         else if (op == OP_LOAD && var && a[2] == var && !loaded) loaded = i;
         else if (op == OP_SAMPLE_LOD) tex[a[1]] = 1;
         else if (op == OP_EXTRACT && len == 5 && a[3] == 0 && tex[a[2]]) from[a[1]] = a[2];
-        else if (op == OP_EXTINST && len == 7 && a[3] == 37 && (from[a[5]] || from[a[4]]) && stored && !loaded)
-            sample = from[a[5]] ? from[a[5]] : from[a[4]], at = i + len, glsl = a[2];   // FMin(material, occlusion.x)
+        else if (op == OP_EXTINST && len == 7 && (a[3] == 37 || a[3] == 79) && (from[a[5]] || from[a[4]]) && stored && !loaded)
+            sample = from[a[5]] ? from[a[5]] : from[a[4]], at = i + len, glsl = a[2];   // min(material, occlusion.x): NMin since gfx_shader.c nan_safe
     }
     free(sum), free(from), free(tex);
     if (!var || !stored || !loaded || !at || at > loaded) return 0;
@@ -275,13 +275,13 @@ static void free_all(void) {   // the device is idle
     R.cap = 0, R.vi = 0, R.nmove[0] = R.nmove[1] = 0;
 }
 
-static VkAccelerationStructureGeometryKHR geo_tris(int cut) {
+static VkAccelerationStructureGeometryKHR geo_tris(int cut, VkDeviceAddress verts) {
     return (VkAccelerationStructureGeometryKHR){
         .sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR, .geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR,
         .flags = cut ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR,   // the sun's rays pass over what is not opaque
         .geometry.triangles = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR,
                                .vertexFormat = VK_FORMAT_R32G32B32_SFLOAT, .vertexStride = 16, .maxVertex = R.cap * 3 - 1,
-                               .vertexData.deviceAddress = R.verts[R.vi].at, .indexType = VK_INDEX_TYPE_NONE_KHR}};
+                               .vertexData.deviceAddress = verts, .indexType = VK_INDEX_TYPE_NONE_KHR}};
 }
 
 static VkAccelerationStructureGeometryKHR geo_inst(void) {
@@ -302,7 +302,7 @@ static VkAccelerationStructureBuildGeometryInfoKHR build_info(int top, const VkA
 
 static int as_make(int top, uint32_t prims, Buf *mem, VkAccelerationStructureKHR *as, VkDeviceSize *scratch) {
     VkDevice d = vk_ctx()->device;
-    VkAccelerationStructureGeometryKHR g[2] = {top ? geo_inst() : geo_tris(0), geo_tris(1)};
+    VkAccelerationStructureGeometryKHR g[2] = {top ? geo_inst() : geo_tris(0, R.verts[0].at), geo_tris(1, R.verts[0].at)};
     VkAccelerationStructureBuildGeometryInfoKHR bi = build_info(top, g);
     uint32_t most[2] = {top ? 1 : prims - CUT(prims), CUT(prims)};
     VkAccelerationStructureBuildSizesInfoKHR sz = {.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
@@ -507,7 +507,7 @@ void vk_rt_draw_end(VkExec *ex, int taken) {
     vkCmdSetScissorWithCount(ex->cb, 1, &r);
 }
 
-typedef struct { uint32_t tris[2]; } BuildArg;
+typedef struct { uint32_t tris[2]; VkDeviceAddress verts; } BuildArg;   // verts: the recorder may run this when R.vi is the next frame's
 static void barrier_cmd(VkCommandBuffer cb) {
     VkMemoryBarrier2 mb = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                            .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
@@ -520,7 +520,7 @@ static void build_cmd(VkCommandBuffer cb, const void *p) {
     const BuildArg *a = p;
     barrier_cmd(cb);
     for (int top = 0; top < 2; top++) {
-        VkAccelerationStructureGeometryKHR g[2] = {top ? geo_inst() : geo_tris(0), geo_tris(1)};
+        VkAccelerationStructureGeometryKHR g[2] = {top ? geo_inst() : geo_tris(0, a->verts), geo_tris(1, a->verts)};
         VkAccelerationStructureBuildGeometryInfoKHR bi = build_info(top, g);
         bi.dstAccelerationStructure = top ? R.tlas : R.blas;
         bi.scratchData.deviceAddress = ALIGN(R.scratch.at, R.scratch_align);
@@ -557,7 +557,7 @@ int vk_rt_build(VkExec *ex, uint64_t *tlas, uint64_t verts[2]) {
     if (!R.nv[0]) return 0;
     VkCommandBuffer cb = ex->cb;
     place(ex);
-    BuildArg a = {{R.nv[0] / 3, R.nv[1] / 3}};
+    BuildArg a = {{R.nv[0] / 3, R.nv[1] / 3}, R.verts[R.vi].at};
     rec_call(build_cmd, cb, &a, sizeof a);
     if (vk_gpuprof_on()) vk_gpuprof_mark(ex, 6, 9);
     ex->recorded += 4;

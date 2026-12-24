@@ -45,7 +45,8 @@ HOW TO INSTALL
 IN THE GAME
 
   F1 opens the settings, F2 the level selector.
-  The settings are also in the game's own pause menu, under OPTIONS.
+  The settings are also in the game itself: TacticBunnies Settings, in the
+  main menu and in the pause menu.
   Saves are in the folder "saves". "Saves" in the launcher backs up,
   restores, imports and deletes them.
 

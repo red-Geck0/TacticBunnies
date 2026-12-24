@@ -56,7 +56,8 @@ void main() {
     }
     seed = uint(p.x) * 1973u + uint(p.y) * 9277u + uint(f.misc.x) * 26699u | 1u;
     rnd();
-    vec3 Pv = view_pos((vec2(full_of(p)) + 0.5) / f.size.xy, z), P = (f.inv_view * vec4(Pv, 1)).xyz, eye = f.inv_view[3].xyz;
+    // exactly the surface: half a pixel aside, one seen at a shallow angle lies in its own shadow
+    vec3 Pv = view_pos((vec2(full_of(p)) + 0.5 - f.jitter) / f.size.xy, z), P = (f.inv_view * vec4(Pv, 1)).xyz, eye = f.inv_view[3].xyz;
     vec3 N = unpack_normal(texelFetch(normal_tex, full_of(p), 0)), V = normalize(eye - P);
     vec3 O = P + (N + V) * (0.002 + 0.0003 * abs(z));
 

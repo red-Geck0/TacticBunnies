@@ -194,7 +194,7 @@
     {
       "id": "fullscreen",
       "label": "Fullscreen",
-      "help": "A borderless window over the whole screen, or a window.",
+      "help": "A window, a borderless window over the whole screen, or the display for the game alone.",
       "group": "Display",
       "choices": [
         {
@@ -204,9 +204,15 @@
           }
         },
         {
-          "label": "On",
+          "label": "Borderless",
           "set": {
             "display/fullscreen": "1"
+          }
+        },
+        {
+          "label": "On (exclusive)",
+          "set": {
+            "display/fullscreen": "exclusive"
           }
         }
       ],
@@ -218,7 +224,7 @@
       "id": "output_res",
       "label": "Internal resolution",
       "help": "The size the game draws its picture at.",
-      "group": "Display",
+      "group": "Graphic",
       "choices": [
         {
           "label": "1920 × 1080",
@@ -256,7 +262,7 @@
       "group": "Display",
       "choices": [
         {
-          "label": "Keep aspect ratio",
+          "label": "16:9 (original)",
           "set": {
             "display/aspect": "fit"
           }
@@ -281,8 +287,8 @@
     {
       "id": "fps",
       "label": "Frame rate",
-      "help": "30 is the rate of the original.",
-      "group": "Display",
+      "help": "30 is the rate of the original. The game speed stays the same at every rate.",
+      "group": "Graphic",
       "choices": [
         {
           "label": "60 FPS",
@@ -295,6 +301,42 @@
           "set": {
             "frame rate/fps": "30"
           }
+        },
+        {
+          "label": "90 FPS",
+          "set": {
+            "frame rate/fps": "90"
+          }
+        },
+        {
+          "label": "120 FPS",
+          "set": {
+            "frame rate/fps": "120"
+          }
+        },
+        {
+          "label": "144 FPS",
+          "set": {
+            "frame rate/fps": "144"
+          }
+        },
+        {
+          "label": "165 FPS",
+          "set": {
+            "frame rate/fps": "165"
+          }
+        },
+        {
+          "label": "240 FPS",
+          "set": {
+            "frame rate/fps": "240"
+          }
+        },
+        {
+          "label": "Uncapped",
+          "set": {
+            "frame rate/fps": "uncapped"
+          }
         }
       ],
       "defaults": {
@@ -302,63 +344,10 @@
       }
     },
     {
-      "id": "fps_unlock",
-      "label": "Above 60 FPS",
-      "help": "Experimental. Needs the frame rate at 60 FPS.",
-      "group": "Display",
-      "choices": [
-        {
-          "label": "Off",
-          "set": {
-            "frame rate/fps_unlock": "off"
-          }
-        },
-        {
-          "label": "90",
-          "set": {
-            "frame rate/fps_unlock": "90"
-          }
-        },
-        {
-          "label": "120",
-          "set": {
-            "frame rate/fps_unlock": "120"
-          }
-        },
-        {
-          "label": "144",
-          "set": {
-            "frame rate/fps_unlock": "144"
-          }
-        },
-        {
-          "label": "165",
-          "set": {
-            "frame rate/fps_unlock": "165"
-          }
-        },
-        {
-          "label": "240",
-          "set": {
-            "frame rate/fps_unlock": "240"
-          }
-        },
-        {
-          "label": "Uncapped",
-          "set": {
-            "frame rate/fps_unlock": "uncapped"
-          }
-        }
-      ],
-      "defaults": {
-        "frame rate/fps_unlock": "off"
-      }
-    },
-    {
       "id": "hdr",
       "label": "HDR output",
       "help": "Needs a screen with HDR, switched on in Windows.",
-      "group": "Display",
+      "group": "HDR & colour",
       "choices": [
         {
           "label": "Off",
@@ -408,9 +397,9 @@
     },
     {
       "id": "upscaling",
-      "label": "Upscaling",
+      "label": "Upscaler",
       "help": "DLSS, XeSS and FSR 4 need their files (Set Up Again). FSR 3 is built in.",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
           "label": "Off",
@@ -425,25 +414,25 @@
           }
         },
         {
-          "label": "DLSS",
+          "label": "NVIDIA DLSS",
           "set": {
             "display/upscaling": "dlss"
           }
         },
         {
-          "label": "XeSS",
+          "label": "Intel XeSS",
           "set": {
             "display/upscaling": "xess"
           }
         },
         {
-          "label": "FSR 3",
+          "label": "AMD FSR 3",
           "set": {
             "display/upscaling": "fsr3"
           }
         },
         {
-          "label": "FSR 4",
+          "label": "AMD FSR 4",
           "set": {
             "display/upscaling": "fsr4"
           }
@@ -455,9 +444,9 @@
     },
     {
       "id": "upscaling_quality",
-      "label": "Upscaling quality",
+      "label": "Upscaler mode",
       "help": "Native keeps the full resolution, the others draw fewer pixels.",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
           "label": "Native",
@@ -498,7 +487,7 @@
       "id": "frame_generation",
       "label": "Frame generation",
       "help": "NVIDIA DLSS where the graphics card offers it, else AMD FSR 3 (2x).",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
           "label": "Off",
@@ -537,12 +526,12 @@
     },
     {
       "id": "anti_aliasing",
-      "label": "Anti-aliasing",
+      "label": "Game anti-aliasing",
       "help": "Used when upscaling is off.",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
-          "label": "SMAA",
+          "label": "FXAA",
           "set": {
             "display/anti_aliasing": "smaa"
           }
@@ -562,7 +551,7 @@
       "id": "ao",
       "label": "Ambient occlusion",
       "help": "Soft shadows in corners and under things.",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
           "label": "Off",
@@ -597,7 +586,7 @@
       "id": "rt",
       "label": "Ray tracing",
       "help": "Needs a graphics card with ray tracing.",
-      "group": "Graphics",
+      "group": "Graphic",
       "choices": [
         {
           "label": "Off",
@@ -660,7 +649,7 @@
     {
       "id": "skip_intro",
       "label": "Skip intro",
-      "help": "The warning and the logos at the start pass in a few seconds.",
+      "help": "Leaves out the health warning and the Ubisoft and Snowdrop logos at the start. Loading, the title screen and the story scenes stay.",
       "group": "Game",
       "choices": [
         {

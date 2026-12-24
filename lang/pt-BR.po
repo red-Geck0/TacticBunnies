@@ -34,7 +34,7 @@ msgid "Settings"
 msgstr "Configurações"
 
 msgctxt "UI_MENU_TAB_SCREEN"
-msgid "Screen"
+msgid "Display"
 msgstr "Tela"
 
 msgctxt "UI_MENU_TAB_GAME"
@@ -72,6 +72,18 @@ msgstr "Jogar"
 msgctxt "UI_MENU_QUIT"
 msgid "Quit game"
 msgstr "Sair do jogo"
+
+msgctxt "UI_MENU_QUIT_CONFIRM"
+msgid "Close the game? Progress since your last save will be lost."
+msgstr "Fechar o jogo? O progresso desde o último salvamento será perdido."
+
+msgctxt "UI_MENU_CONFIRM"
+msgid "Confirm"
+msgstr "Confirmar"
+
+msgctxt "UI_MENU_BACK"
+msgid "Back"
+msgstr "Voltar"
 
 msgctxt "UI_MENU_ON"
 msgid "On"
@@ -111,9 +123,18 @@ msgctxt "UI_MENU_FULLSCREEN"
 msgid "Fullscreen"
 msgstr "Tela cheia"
 
+#, fuzzy
 msgctxt "UI_MENU_FULLSCREEN_DESC"
-msgid "Fills the screen with the game; F11 toggles it."
-msgstr "O jogo ocupa a tela inteira; F11 alterna."
+msgid "Off: a window. Borderless: a window over the whole screen, quick to switch away from. On (exclusive): the game has the display to itself, which can shorten the delay. F11 toggles it."
+msgstr "Desligado: uma janela. Sem bordas: uma janela sobre a tela inteira, fácil de alternar. Exclusivo: o jogo fica com a tela só para si, o que pode reduzir o atraso. F11 alterna."
+
+msgctxt "UI_MENU_FULLSCREEN_BORDERLESS"
+msgid "Borderless"
+msgstr "Sem bordas"
+
+msgctxt "UI_MENU_FULLSCREEN_EXCLUSIVE"
+msgid "On (exclusive)"
+msgstr "Exclusivo"
 
 msgctxt "UI_MENU_WINDOW_SIZE"
 msgid "Window size"
@@ -216,8 +237,8 @@ msgid "%.0f fps (%.0f x%d FG)"
 msgstr "%.0f fps (%.0f x%d FG)"
 
 msgctxt "UI_MENU_GRAPHICS"
-msgid "Picture"
-msgstr "Imagem"
+msgid "Graphic"
+msgstr "Gráficos"
 
 #, fuzzy
 #| msgid "Game resolution"
@@ -308,8 +329,8 @@ msgid "Sharpening after FSR scaling; 0 turns it off."
 msgstr "Aumento de nitidez após a ampliação do FSR; 0 desliga."
 
 msgctxt "UI_MENU_COLOR"
-msgid "Colour"
-msgstr "Cor"
+msgid "HDR & colour"
+msgstr "HDR e cor"
 
 msgctxt "UI_MENU_COLOR_PRESET"
 msgid "Colour profile"
@@ -367,17 +388,13 @@ msgctxt "UI_MENU_COLOR_GAMMA_DESC"
 msgid "Below 1 brightens dark and middle tones, above 1 darkens them; 1 leaves them."
 msgstr "Abaixo de 1 clareia os tons escuros e médios, acima de 1 os escurece; 1 não muda nada."
 
-msgctxt "UI_MENU_HDR_GROUP"
-msgid "HDR"
-msgstr "HDR"
-
 msgctxt "UI_MENU_HDR"
 msgid "HDR output"
 msgstr "Saída HDR"
 
 msgctxt "UI_MENU_HDR_DESC"
-msgid "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a Wayland compositor with colour management; without it the picture stays SDR. Applies after a restart. The colour profile above is for SDR and is not used in HDR."
-msgstr "Realces brilhantes em uma tela HDR. Precisa do HDR ligado no Windows (\"Usar HDR\") ou num compositor Wayland com gerenciamento de cor; sem isso a imagem continua SDR. Vale após reiniciar. O perfil de cor acima é para SDR e não é usado em HDR."
+msgid "Bright highlights on an HDR display. Needs HDR turned on in Windows (\"Use HDR\") or in a Wayland compositor with colour management; without it the picture stays SDR. Applies after a restart. The colour profile is for SDR and is not used in HDR."
+msgstr "Realces brilhantes em uma tela HDR. Precisa do HDR ligado no Windows (\"Usar HDR\") ou num compositor Wayland com gerenciamento de cor; sem isso a imagem continua SDR. Vale após reiniciar. O perfil de cor é para SDR e não é usado em HDR."
 
 msgctxt "UI_MENU_HDR_PEAK"
 msgid "Peak brightness"
@@ -601,43 +618,13 @@ msgctxt "UI_MENU_FPS_LIMIT"
 msgid "Frame rate"
 msgstr "Taxa de quadros"
 
-#, fuzzy
-#| msgid "60 FPS runs the game's 60 fps patch; 30 FPS switches it off. Read live."
 msgctxt "UI_MENU_FPS_LIMIT_DESC"
-msgid "The game runs at 30 FPS on the Switch; 60 FPS draws twice the frames at the same game speed. Read live."
-msgstr "60 FPS usa o patch de 60 fps do jogo; 30 FPS o desliga. Lido na hora."
+msgid "The game runs at 30 FPS on the Switch. A higher rate draws more frames at the same game speed. Loading screens stay at 60."
+msgstr "No Switch o jogo roda a 30 FPS. Uma taxa maior desenha mais quadros na mesma velocidade de jogo. As telas de carregamento ficam em 60."
 
-msgctxt "UI_MENU_FPS_30"
-msgid "30 FPS"
-msgstr "30 FPS"
-
-msgctxt "UI_MENU_FPS_60"
-msgid "60 FPS"
-msgstr "60 FPS"
-
-#, fuzzy
-#| msgid "Above 60 FPS (experimental, WIP)"
-msgctxt "UI_MENU_FPS_UNLOCK"
-msgid "Above 60 FPS"
-msgstr "Acima de 60 FPS (experimental, em desenvolvimento)"
-
-#, fuzzy
-#| msgid "Experimental, work in progress. Lets gameplay run above 60 FPS, up to the chosen rate; cutscenes stay at 60. Many timings are still wrong above 60 FPS: interface animations, game logic, boss patterns, NPC behaviour and input windows (the opening movie cannot be skipped). Read live."
-msgctxt "UI_MENU_FPS_UNLOCK_DESC"
-msgid "Lets the game run above 60 FPS, up to the chosen rate, at the same game speed. Loading screens stay at 60. Read live."
-msgstr "Experimental, em desenvolvimento. Permite que a jogabilidade passe de 60 FPS, até a taxa escolhida; as cenas continuam a 60. Muitos tempos ainda estão errados acima de 60 FPS: animações da interface, lógica do jogo, padrões de chefes, comportamento de NPCs e janelas de entrada (o vídeo de abertura não pode ser pulado). Lido em tempo real."
-
-msgctxt "UI_MENU_FPS_UNLOCK_UNCAPPED"
+msgctxt "UI_MENU_FPS_UNCAPPED"
 msgid "Uncapped"
 msgstr "Sem limite"
-
-msgctxt "UI_MENU_FPS_UNLOCK_WIP"
-msgid "experimental, WIP"
-msgstr "experimental, em desenvolvimento"
-
-msgctxt "UI_MENU_FPS_UNLOCK_NEEDS_60"
-msgid "Needs 60 FPS"
-msgstr "Requer 60 FPS"
 
 msgctxt "UI_MENU_REALTIME"
 msgid "Game speed follows the clock"
@@ -668,8 +655,8 @@ msgid "Game language"
 msgstr "Idioma do jogo"
 
 msgctxt "UI_MENU_GAME_LANG_DESC"
-msgid "Language of the game's text and voices."
-msgstr "Idioma dos textos e das vozes do jogo."
+msgid "Language of the game's text and voices. A change takes effect within about ten seconds."
+msgstr "Idioma dos textos e das vozes do jogo. A mudança leva cerca de dez segundos."
 
 msgctxt "UI_MENU_GAME_LANG_AUTO"
 msgid "Automatic"
@@ -2264,6 +2251,10 @@ msgstr "Este cheat não pode ser usado com esta versão do jogo:"
 msgctxt "UI_MENU_TAB_LEVELS"
 msgid "Levels"
 msgstr ""
+
+msgctxt "UI_MENU_LEVELS_SELECT"
+msgid "Level Select (testing only)"
+msgstr "Seleção de fase (somente para teste)"
 
 msgctxt "UI_MENU_LEVELS_NONE"
 msgid "The list of levels is missing. Build the game again to make it."
