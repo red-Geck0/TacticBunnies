@@ -15,15 +15,15 @@ This project is not affiliated with or endorsed by Nintendo or Ubisoft. All trad
 
 Menus, cutscenes, saving and loading, exploration and battles work; levels of worlds 1 to 4 were started and checked.
 Not checked: a complete playthrough, the Donkey Kong story and the versus mode. The network is always offline. This is an
-early version that ran on few PCs so far: expect some graphics bugs, and short stutters where a place is seen for the
-first time.
+early version that ran on few PCs so far: expect some graphics bugs.
 
 ## Features
 
 - 30, 60 or uncapped frames per second
 - Upscaling with NVIDIA DLSS, Intel XeSS or AMD FSR 3, and DLSS or FSR 3 frame generation
 - Ambient occlusion, indirect light, ray-traced shadows and light, HDR10 output
-- A launcher that also looks for updates, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
+- All settings in the game's own options page as well (pause menu, OPTIONS)
+- A launcher that also manages saves and looks for updates, an in-game settings menu (F1) and a level selector (F2), all usable with a controller
 - Xbox or PlayStation button prompts
 
 ## Installing
@@ -41,7 +41,7 @@ copy of the game, **version 1.9.5**. Nothing else has to be installed.
    | Extracted folder | the folder that holds `exefs` and `romfs`, extracted with the update 1.9.5 applied | none |
    | XCI or NSP file | the game file, the update 1.9.5 if it is a file of its own, and `prod.keys` | from your own console |
 
-3. **Install** checks the PC and the game, then translates and compiles it: 10 to 20 minutes, once. It can be stopped and
+3. **Install** checks the PC and the game, then translates and compiles it: 15 to 25 minutes, once. It can be stopped and
    continued. After that the menu has **Play**.
 
 The base game without the update 1.9.5 is not enough, and compressed NSZ and XCZ files have to be unpacked first. Your
@@ -50,11 +50,18 @@ files are only read. All of it works with a controller, a mouse or the keyboard.
 `TacticBunnies.exe` has no digital signature, so Windows may warn about an unknown publisher. The release page shows the
 SHA-256 of the zip to compare with.
 
+### With RecompLauncher
+
+Releases after 0.1.0 have a `recomplauncher.json`, with which [RecompLauncher](https://recomplauncher.com) can install, set up,
+update and start them. It then replaces the launcher's own check for updates.
+
 ## Updating, saves and removing
 
 - The launcher looks for a newer release when it opens and asks before it downloads one. Settings > Launcher turns the
   check off.
-- Saves are in `build\profile-mrkb`, settings in `build\mrkb\tacticbunnies.ini`. An update keeps both.
+- **Saves** in the launcher backs up, restores, imports and deletes saves. They are in the folder `saves`, settings in
+  `build\mrkb\tacticbunnies.ini`. An update keeps both. (Version 0.1.0 had the saves in `build\profile-mrkb`; the first
+  start of a newer version moves them.)
 - To remove TacticBunnies, copy your saves if you want to keep them, then delete its folder and the desktop shortcut.
 
 ## Reporting a problem

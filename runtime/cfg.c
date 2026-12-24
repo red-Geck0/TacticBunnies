@@ -54,7 +54,7 @@ static const char *const known[] = {
     "REPLAY_CHECK", "RES", "RES1062", "RESOLVE_CHECK", "RESTART_WAIT", "ROMFS", "ROMFS_INDEX", "ROMFS_MMAP", "ROMFS_MODS", "ROMFS_PATCHES",
     "ROMFS_PROOF_DIR", "ROMFS_VERIFY", "RSTICK_DEADZONE", "RT", "RUMBLE", "RUMBLE_CURVE", "RUMBLE_STRENGTH", "RUMBLE_TRIGGERS", "SHADER_CACHE",
     "SHADER_MEMO", "SHADOW", "SHADOW_RANGE", "SHADOW_RES", "SHADOW_SCALE", "SHADOW_SNAP", "SHARED_FONTS", "SHARPNESS", "SHOTS", "SHOTS_DIR",
-    "SHOTS_FULL", "SKIP_FS", "SKIP_VS", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPIN_SLEEP_US", "SPLIT_DRAWS", "SPLIT_US", "STICK_DEADZONE",
+    "SHOTS_FULL", "SKIP_FS", "SKIP_INTRO", "SKIP_VS", "SPEED_PROBE", "SPIN", "SPIN_HANDOFF_US", "SPIN_SLEEP_US", "SPLIT_DRAWS", "SPLIT_US", "STICK_DEADZONE",
     "SWKBD_ANSWER",
     "SWKBD_TEST", "TARGET_COMPRESSION", "TEST_AUDIO_STALL", "TEST_FREEZE", "TEST_HITCH", "TEST_PAD", "TEST_PREPARE_SHADERS", "TEX_ALIAS", "TEX_CACHE_MB", "TEX_MEMO", "TEX_MIP_SKIP", "TEX_PREFETCH", "TEX_VRAM_PRESSURE", "TIMER_1MS", "TRACE", "TRIGGER_THRESHOLD", "UBO_DEDUPE", "UBO_SNAPSHOT", "UPDATE_CHECK", "UPSCALER", "UPSCALER_PREWARM", "UPSCALING", "UPSCALING_FAIL",
     "UPSCALING_QUALITY", "VERIFY_MIB", "VK_DYN_A2C", "VK_DYN_VERTEX", "VK_NO_FLOAT64",
@@ -86,7 +86,7 @@ static const struct { const char *key, *section; } sections[] = {
     {"SHADOW_SCALE", "display"}, {"SHADOW_RANGE", "display"}, {"CONTACT_SHADOWS", "display"}, {"AO", "display"}, {"RT", "display"},
     {"PCSS", "display"},
     {"MODS_DIR", "mods"}, {"MODS_ORDER", "mods"}, {"MODS_DISABLED", "mods"}, {"MODS_REBUILD", "mods"},
-    {"UPDATE_CHECK", "launcher"}, {"MENU_LANG", "language"}, {"LANG", "language"}, {"LANG_DIR", "language"}, {"OPERATION_MODE", "language"},
+    {"SKIP_INTRO", "launcher"}, {"UPDATE_CHECK", "launcher"}, {"MENU_LANG", "language"}, {"LANG", "language"}, {"LANG_DIR", "language"}, {"OPERATION_MODE", "language"},
     {"VOLUME", "audio"}, {"AUDIO_OUTPUT", "audio"}, {"AUDIO_MIX_PRESET", "audio"}, {"AUDIO_FRONT_LEFT", "audio"},
     {"AUDIO_FRONT_RIGHT", "audio"}, {"AUDIO_CENTER", "audio"}, {"AUDIO_SURROUND_LEFT", "audio"},
     {"AUDIO_SURROUND_RIGHT", "audio"}, {"AUDIO_SUBWOOFER", "audio"}, {"AUDIO_BASS", "audio"},
@@ -190,6 +190,7 @@ static const CfgMeta metas[] = {
     {"TRIGGER_THRESHOLD", "5", "0..95", LIVE},
     {"MOUSE_SENS", "1", "0..10", LIVE},
     {"WALK_KEY", "none", NULL, LIVE}, {"WALK_SCALE", "0.51", "0.2..0.9", LIVE},
+    {"SKIP_INTRO", "0", "0|1", RESTART},   // frame_rate.c; only the launcher offers it
     {"UPDATE_CHECK", "1", "0|1", LIVE},   // the launcher asks GitHub for a newer release at its start
     {"MENU_LANG", "", NULL, LIVE}, {"LANG_DIR", "", NULL, RESTART},
     {"AMIIBO_DIR", "", NULL, LIVE},

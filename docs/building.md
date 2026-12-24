@@ -24,11 +24,15 @@ translator's identity, and every stored shader is then translated again.
    `build/logs/build.log`. The build refuses to run while the game is running.
 
 Besides the game, the build writes into `build/mrkb/` from your own dump: the button prompts (`tools/make_prompts.py`),
-the level list (`levels.tsv`, `tools/level_save.py`) and the launcher's fonts (`fonts/`). None of it goes into the
-repository.
+our rows in the game's own options page (`tools/make_menu.py`, `runtime/game_menu.c`), the level list (`levels.tsv`,
+`tools/level_save.py`) and the launcher's fonts (`fonts/`). An installation, an update or "Compile build" (`--progress`)
+ends with every shader of the game translated and built (`tools/prepare_shaders.py`, about three minutes on an SSD,
+350 MB); a developer's build leaves them to the game. None of it goes into the repository.
 
 Settings live in `tacticbunnies.ini` next to `tacticbunnies.exe` ([tacticbunnies.ini.example](../tacticbunnies.ini.example)
-lists them). Saves go to `build/profile-mrkb` (`TB_PROFILE_DIR` names another folder: test on a copy of it).
+lists them). Saves go to `saves/` (`TB_PROFILE_DIR` names another folder: test on a copy of it). A start that finds
+only the `build/profile-mrkb` of version 0.1.0 renames it to that (`move_old_saves`, `runtime/main.c`). The default folders are
+baked in relative to the exe, so the project folder can be moved.
 
 ## Launcher and first start (Kingdom Battle)
 
@@ -44,15 +48,21 @@ The prompts show the buttons of what was used last (Xbox, PlayStation or Nintend
 | Install game | `tools/install.py`; only while there is no build. Its `!! ` line is what the launcher tells the player |
 | Play | `tacticbunnies.exe` |
 | Settings | Display, picture, graphics, upscaling, controls and audio in the launcher window. Changes save immediately to the game's `tacticbunnies.ini`. F1 in the game opens the full settings menu. |
+| Saves | The game's save, its three automatic backups (`save-backup/`) and those made here (`backups/`). A restored or imported save goes in with the steps of the game's own commit (`runtime/fs_host.c`), and the one it replaces becomes a backup |
 | Check for updates | In a release only. `tools/update.py check` at the launcher's start (`UPDATE_CHECK=0` turns that off) and on request; `tools/update.py install` once the player agreed |
 | Update build / Compile build | `tools/dev_build.py` (only in a copy of the repository) / `tools/dev_build.py --full` |
 | Compile shaders | `tacticbunnies.exe --compile-shaders`: every stored shader, for the GPU of the settings |
 | Upscaler files | `tools/upscaler_files.py nvidia|intel|amd`, after the player accepted the licence |
 
+[RecompLauncher](https://recomplauncher.com) reads `recomplauncher.json`: it runs `tools/install.py` with `RECOMPLAUNCHER=1` as the
+build step, again after every new release and then without the game, and starts `tacticbunnies.exe` itself. `build/files.txt` is the file
+list of the release the game was last built from; with it the step sees what changed. A setting that is renamed or gets
+another default or value in `runtime/cfg.c` has to change there too. The launcher and `tools/update.py` leave updates to it.
+
 Translated shaders belong to one kind of GPU. A start that misses some of those met in earlier play shows the "Compiling
 shaders" screen (`prepare_run`, `runtime/gfx_window_probe.c`; `layout_prepare`, `runtime/ui/menu.cpp`) until they are
-done; its "Play now" (A, Enter, B, Esc or a click) starts the game at once and the rest is translated behind it. Shaders
-never met in play are not known ahead, so the very first start of a fresh install has nothing to show. Timed runs
+done; its "Play now" (A, Enter, B, Esc or a click) starts the game at once and the rest is translated behind it. The
+installation prepares every shader for the GPU in use, so the screen comes only after a change of GPU. Timed runs
 (`--seconds`) have no screen and wait at most ten seconds (`WARM_WAIT_MS`, `runtime/gfx_shader.c`); `--shot` runs skip
 all of this. To test the screen, `TB_SHADER_CACHE` names a folder with only an `in` folder of stored inputs, and
 `TB_PIPELINE_CACHE` a file beside a copy of `pipeline-keys.bin`.
@@ -99,11 +109,11 @@ must refuse.
 
 ## Level selector (Kingdom Battle)
 
-F2, or Minus + L + R held for a moment, opens the menu at its Levels tab: 196 explorations and battles by world and
-chapter. D-pad and A choose, B goes back to the chapters, then closes. After confirmation, the selector uses the game's
-pause and title menus to load the level in the same process. Choose a level from the title screen or when the game
-can be paused. B stops automatic navigation. If a screen is unavailable, navigation stops after 20 seconds of game
-time. The session stays temporary even if navigation stops. To start directly from a command line:
+F2, or Minus + L + R held for a moment, opens the menu at its Levels tab: 191 explorations and battles by world and
+chapter. D-pad and A choose, B goes back to the chapters, then closes. After confirmation the game goes to the level
+itself, in the same process and with its own loading screen. From the title screen there is no level to leave yet, so the
+selector presses A through the title menus; B stops that, and it stops after 20 seconds of game time. The session stays
+temporary even then. To start directly from a command line:
 
     tacticbunnies.exe --levels [text]               the names, e.g. W02_C05_B01_MidBoss
     tacticbunnies.exe --level W02_C05_B01_MidBoss
@@ -115,7 +125,7 @@ Without a started game there is nothing to copy and the game starts as usual.
 The game keeps checkpoints in explorations only, so a battle starts at the end of the exploration before it, scenes have
 no row, and neither have the battles that directly follow another one (W04_C05_B02, W04_C08_B03 and B04). Challenges,
 co-op maps and the Donkey Kong story are not listed. `tools/dev_build.py` makes `levels.tsv` from the player's own game
-(`tools/level_save.py export`); `runtime/levels.c` reads it and edits the copy.
+(`tools/level_save.py export`); `runtime/levels.c` reads it, sets the game's checkpoint and edits the copy.
 
 ## Texts and translations
 
@@ -179,6 +189,15 @@ A change to the host's texts (`runtime/ui_text.*`, `lang/*.po`, `tools/ui_text_c
 `.venv\Scripts\python tools\ui_text_catalogs.py --check`, `tests\ui_text_catalogs_test.py` (the tool's rules, no game
 files) and `tacticbunnies.exe --probe-services`, which needs the
 compiled catalogs beside the executable (`build_game.py` puts them there; "Texts and translations").
+
+A change to the rows in the game's options page (`tools/make_menu.py`, `runtime/game_menu.c`) is checked by hand: the
+OPTIONS page of the pause menu and every page behind "TacticBunnies settings", with a value changed on each, and
+`tacticbunnies.ini` looked at after the page is closed. The rows come from the F1 menu (`menu_page_rows`), so a new row
+there needs nothing here; one that is only drawn there (a button, a text) does not appear in the game's page.
+
+A change to `tools/prepare_shaders.py`, or to the inputs or keys of `runtime/gfx_shader.c` (raise the script's `VERSION`),
+is checked by a first start with only the prepared shaders (no `pipeline-keys.bin`, `shader-answers.bin`): its log has no
+"translated" line in a battle. A change to `tools/pack_shader_cache.py` passes `tests/pack_shader_cache_test.py`.
 
 A change to the button prompts (`tools/make_prompts.py`, `runtime/romfs.c` overlay_init) passes
 `tacticbunnies.exe --probe-cfg`, which checks the prompts pick and folders (input_map.c); a change to the settings

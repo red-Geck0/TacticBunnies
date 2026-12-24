@@ -1,182 +1,164 @@
-"""Prepare the variants the game met and a default variant of every shader for a build, once, before play.
+"""Prepare every shader of the player's game before play, so no picture waits for one to be translated.
 
-The recorded answers (a shader-answers.bin the runtime writes in play, collected over several sessions and shipped as
-metadata in data/shader-answers.bin) name the shaders and bind states players actually met: a code hash (the runtime's
-sha256 over stage, the NVN control section, the code and c1) and the 152-byte packed answers it was translated for.
-This tool reads the shaders from the extracted RomFS (tools/shader_census.py inventory), keeps the recorded variants
-whose shader is in this game version, adds each shader's default variant (every texture slot a 2D texture, as the
-translator's default bind state), and writes them next to tacticbunnies.exe in the record layouts of runtime/gfx_shader.c:
+    python tools/prepare_shaders.py <romfs.bin> <romfs-index.bin> <build dir>
+
+The game keeps its 11,368 compiled shaders in moria/shadercache/nvn. Each .mcache file is a 20-byte header (magic, kind,
+0, size, packed size) and a zlib stream; in it stands, for every stage, an NVN control section of 0x838 bytes with the
+code right behind it. They are written next to tacticbunnies.exe in the record layouts of runtime/gfx_shader.c, each with
+the bind states play most often has (the textures a shader asks the kind of are buffers, or all 2D in a fragment or
+compute shader, and the vertex attributes floats, or uints where int_attrs in gfx_shader.c finds them; a shader met in
+another state is translated in play):
 
     seed-programs.bin  "ACSPRG": stage, length, c1 length, code hash, control section, code, c1
     seed-answers.bin   "ACSANS": stage, code hash, input id (zero: the runtime computes it), answers, priority
 
-Then it runs `tacticbunnies.exe --prepare-shaders`, which translates every record into the build's shader cache, writes
-shader-prepared.bin and builds every variant's stage library or compute pipeline once, so the GPU driver's own disk cache
-holds them (vk_pipeline.c "stage library prebuild"). The seed files can be deleted afterwards.
-
-A driver whose shader compiler crashes on a variant crashes on it in every run. The translations and shader-prepared.bin
-are written by then, and the journal the run leaves names the variants the driver was building (vk_pipeline.c skip_init),
-so only the driver step runs again (`tacticbunnies.exe --warm-shaders`), up to RETRIES times, and skips them.
-
-Game-derived output stays in the build directory (ignored). Needs Python 3.14 (compression.zstd), so run it in
-.venv-py314 or the embeddable 3.14:
-
-    .venv-py314\\Scripts\\python tools\\prepare_shaders.py build\\v101 [--version v101] [--answers <bin>] [--no-run]
-                                                     [--romfs DIR]     # instead of build\\extracted\\<version>
-
---recordings turns the runtime's own recording into the shippable metadata (a zero input id and the priority byte the
-prepare reads; the recording is written by play, kept in generated/):
-
-    .venv-py314\\Scripts\\python tools\\prepare_shaders.py --recordings C:\\...\\aa\\shader-answers.bin --out generated
-"""
-import argparse
+Then `tacticbunnies.exe --prepare-shaders` translates them into the shader cache, writes shader-prepared.bin and builds
+each once, so the graphics driver's own cache holds them (vk_pipeline.c "stage library prebuild"). A driver whose shader
+compiler crashes on a shader crashes on it in every run: the journal the run leaves names what it was building
+(vk_pipeline.c skip_init), so the driver step runs again (`--warm-shaders`), up to RETRIES times, and skips it. In the
+end the cache's 48,000 files are folded into one (tools/pack_shader_cache.py). It prints "N of 100" as it goes on."""
+import ctypes
+import hashlib
 import os
+import re
+import shutil
 import struct
 import subprocess
 import sys
-import time
+import zlib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-while not (ROOT / 'tools' / 'shader_census.py').is_file() and ROOT != ROOT.parent:
-    ROOT = ROOT.parent
-sys.path.insert(0, str(ROOT / 'tools'))
-from shader_census import code_hash, inventory  # noqa: E402
+import pack_shader_cache
+from sdf_list import Sdf
 
-STAGES = {'vs': 0, 'ps': 4, 'cs': 5}                       # runtime/gfx.h GFX_STAGE_*
-CONTROL = 0x880                                            # runtime/gfx_shader.c CONTROL_SIZE
-ANS_PACKED = 152                                           # pack_answers' size
-ANS_REC = 4 + 32 + 32 + ANS_PACKED + 1                     # 221: stage, code hash, input id, answers, priority
-PRG_REC = 12 + 32 + CONTROL                                # program header before code + c1
-JOURNAL = 'shader-prepare-journal.bin'                     # vk_pipeline.c skip_init
+STAGES = {0: 0, 1: 4, 5: 5}          # NVN's stage at control + 0x714 -> runtime/gfx.h GFX_STAGE_*
+CONTROL = 0x838                      # runtime/gfx_shader.c CONTROL_SIZE
+MAGIC = bytes.fromhex('34127698')    # of a control section
+ANS_VERSION, ANS_REC, PRG_VERSION = 3, 221, 2
 RETRIES = 3
-DEFAULT_PRIORITY = 2                                       # no warm-row list for this port: every variant is "rest"
-
-BUNDLED = ROOT / 'data' / 'shader-answers.bin'             # release folder layout
-if not BUNDLED.is_file():
-    BUNDLED = ROOT / 'generated' / 'shader-answers.bin'    # dev: generated from a recording
+VERSION = 1                          # raise it to prepare again: the seeds, or gfx_shader.c's IN_VERSION or KEY_VERSION changed
+TRANSLATED, DRIVER = 60, 75          # percent of the work after which these are done
 
 
-def read_answers(path):
-    """(code hash, stage, answers, priority) records of a shader-answers.bin (ACSANS)."""
-    data = Path(path).read_bytes()
-    if data[:8] != b'ACSANS\x00\x00':
-        sys.exit(f'{path}: not an ACSANS shader-answers.bin')
-    version, rec = struct.unpack_from('<II', data, 8)
-    if version != 2 or rec != ANS_REC:
-        sys.exit(f'{path}: ACSANS version {version}, record {rec}; expected 2, {ANS_REC}')
-    return [(data[o + 4:o + 36], data[o], data[o + 68:o + 68 + ANS_PACKED], data[o + ANS_REC - 1])
-            for o in range(16, len(data) - ANS_REC + 1, ANS_REC)]
+def programs(data):
+    """(stage, control section, code) of every program in an unpacked .mcache file."""
+    for m in re.finditer(re.escape(MAGIC), data):
+        control = data[m.start():m.start() + CONTROL]
+        size, = struct.unpack_from('<I', control, 0x20)
+        length, = struct.unpack_from('<I', control, 0x704)
+        code = data[m.start() + CONTROL:m.start() + CONTROL + length]
+        assert size == CONTROL and len(code) == length > 0, 'the shader files are not as expected'
+        yield STAGES[struct.unpack_from('<I', control, 0x714)[0]], control, code
 
 
-def default_answer():
-    """The default bind state (152 packed bytes): every texture slot a 2D texture, everything else zero. A compute
-    shader's workgroup size then comes from its control section (runtime/gfx_shader.c build_request), so it needs no
-    local size here."""
-    a = bytearray(ANS_PACKED)
-    a[:32] = b'\x04' * 32   # tex_type = 2d
-    return bytes(a)
-
-
-def program_record(s):
-    """The ACSPRG record of a shader: (code hash, body)."""
-    control, code = s['control'][:CONTROL], s['code']
-    c1_off, length = struct.unpack_from('<II', control, 0x700)
-    c1 = code[c1_off:length] if c1_off <= length else b''
-    stage = STAGES[s['stage']]
-    h = code_hash(stage, control, length, code, c1)
-    return h, struct.pack('<III', stage, length, len(c1)) + h + control + code[:length] + c1
-
-
-def answer_record(stage, code_hash, answers, priority):
-    rec = struct.pack('<I', stage) + code_hash + bytes(32) + answers + bytes([priority])
-    assert len(rec) == ANS_REC
-    return rec
+def seed(romfs, index, out):
+    """Writes the two seed files; returns the number of shaders."""
+    s = Sdf(romfs, index)
+    seen = set()
+    with open(out / 'seed-programs.bin', 'wb') as prg, open(out / 'seed-answers.bin', 'wb') as ans:
+        prg.write(b'ACSPRG\0\0' + struct.pack('<II', PRG_VERSION, 0))
+        ans.write(b'ACSANS\0\0' + struct.pack('<II', ANS_VERSION, ANS_REC))
+        for name in sorted(k for k in s.files if k.startswith('moria/shadercache/nvn/') and k.endswith('.mcache')):
+            packed = b''.join(s.data(name))
+            for stage, control, code in programs(zlib.decompress(packed[20:])):
+                c1 = code[struct.unpack_from('<I', control, 0x700)[0]:]
+                h = hashlib.sha256(struct.pack('<I', stage) + control + struct.pack('<Q', len(code)) + code
+                                   + struct.pack('<I', len(c1)) + c1).digest()
+                if h in seen:
+                    continue
+                seen.add(h)
+                prg.write(struct.pack('<III', stage, len(code), len(c1)) + h + control + code + c1)
+                local = [max(1, n) for n in struct.unpack_from('<3I', control, 0x748)] if stage == 5 else [0, 0, 0]
+                for kind in (3, 4) if stage else (3,):   # tex_names: buffer, 2d
+                    answers = bytes([kind] * 32) + bytes(104) + struct.pack('<3H', *local) + bytes(10)
+                    record = struct.pack('<I', stage) + h + bytes(32) + answers + bytes(1)
+                    assert len(record) == ANS_REC
+                    ans.write(record)
+    assert len(seen) > 5000, f'only {len(seen)} shaders found'
+    return len(seen)
 
 
 def driver_crashed(out):
-    """tacticbunnies.exe died while the graphics driver built variants: the journal it left names at least one."""
-    p = out / JOURNAL
+    """tacticbunnies.exe died while the graphics driver built shaders: the journal it left names at least one."""
+    p = out / 'shader-prepare-journal.bin'
     data = p.read_bytes() if p.is_file() else b''
     return any(any(data[i:i + 32]) for i in range(0, len(data), 64))
 
 
-def recordings(path, out):
-    """Turn the runtime's shader-answers.bin (written in play) into the shippable metadata: zero input id, priority."""
-    records = read_answers(path)
-    body = b''.join(answer_record(stage, h, answers, DEFAULT_PRIORITY) for h, stage, answers, _ in records)
-    Path(out).mkdir(parents=True, exist_ok=True)
-    target = Path(out) / 'shader-answers.bin'
-    target.write_bytes(b'ACSANS\x00\x00' + struct.pack('<II', 2, ANS_REC) + body)
-    print(f'{target}: {len(records)} recorded variants')
+def ready(out):
+    """Whether the shaders were prepared with this translator and this script's VERSION."""
+    mark = out / 'shader-prepared.id'
+    return mark.is_file() and mark.read_text() == identity(out)
+
+
+def identity(out):
+    return f'{(out / "ac_xlate.id").read_text().strip()} {VERSION}\n'
+
+
+def drop_old(out):
+    """Version 0.1.0 named every shader anew at each start: what it stored is never found again."""
+    programs = out / 'shader-programs.bin'
+    if programs.is_file():
+        with open(programs, 'rb') as f:
+            head = f.read(12)
+        if head[8:] < struct.pack('<I', PRG_VERSION):
+            shutil.rmtree(out / 'shader-cache', ignore_errors=True)
+            programs.unlink()
+
+
+def room(out, n):
+    """Whether the drive holds the n shaders' files until they are one: each fills whole clusters (128 KiB on exFAT cards)."""
+    sectors, size, free, total = (ctypes.c_ulong() for _ in range(4))
+    if not ctypes.windll.kernel32.GetDiskFreeSpaceW(out.anchor, *(ctypes.byref(v) for v in (sectors, size, free, total))):
+        return True
+    cluster = sectors.value * size.value
+    return shutil.disk_usage(out).free > n * (4 * cluster + 64 * 1024) + (1 << 29)
+
+
+def run(out, mode):
+    """Runs tacticbunnies.exe; its counts become ours. Returns the exit code and the cache's folder."""
+    env = {'TB_PREWARM_XLATE': str(max(1, (os.cpu_count() or 4) - 2)), **os.environ}   # no game runs beside it
+    p = subprocess.Popen([str(out / 'tacticbunnies.exe'), mode], cwd=out, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, encoding='utf-8', errors='replace')
+    cache = None
+    for line in p.stdout:
+        if m := re.search(r'(\d+) of (\d+) (pairs|variants)', line):
+            lo, hi = (0, TRANSLATED) if m[3] == 'pairs' else (TRANSLATED, DRIVER)
+            tell(lo + (hi - lo) * int(m[1]) / int(m[2]))
+        elif m := re.match(r'gfx_shader: prepared .*; cache (.+)', line):
+            cache = Path(m[1])
+        if not line.startswith('[host]'):
+            print(line, end='', flush=True)
+    return p.wait(), cache
+
+
+def tell(percent):
+    print(f'{percent:.0f} of 100', flush=True)
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('build', type=Path, nargs='?', help='build directory holding tacticbunnies.exe (build\\v101)')
-    ap.add_argument('--version', default='v101', help='build/extracted/<version>')
-    ap.add_argument('--romfs', type=Path, help='RomFS directory (default build/extracted/<version>/romfs)')
-    ap.add_argument('--answers', help='a shader-answers.bin of recorded variants (default data/ or generated/)')
-    ap.add_argument('--no-run', action='store_true', help='write the seed files only')
-    ap.add_argument('--recordings', type=Path, help='turn a play recording into shader-answers.bin in --out and exit')
-    ap.add_argument('--out', type=Path, help='with --recordings: output directory (default generated/)')
-    a = ap.parse_args()
-    if a.recordings:
-        recordings(a.recordings, a.out or ROOT / 'generated')
-        return 0
-    if not a.build:
-        sys.exit('a build directory is required (unless --recordings)')
-    t0 = time.monotonic()
-    answers_path = Path(a.answers) if a.answers else BUNDLED
-    recorded = read_answers(answers_path)
-    extracted = ROOT / 'build' / 'extracted' / a.version
-    shaders = inventory(a.romfs or extracted / 'romfs')
-    if not shaders:
-        sys.exit(f'no shaders found in {a.romfs or extracted / "romfs"}: extract the game files first')
-    t1 = time.monotonic()
-    progs, recs, covered, missing = {}, [], set(), 0
-    for code_hash, stage, answers, _ in recorded:
-        s = shaders.get(code_hash)
-        if not s:
-            missing += 1
-            continue
-        if code_hash not in progs:
-            progs[code_hash] = program_record(s)
-        recs.append((DEFAULT_PRIORITY, answer_record(stage, code_hash, answers, DEFAULT_PRIORITY)))
-        covered.add(code_hash)
-    for code_hash, s in shaders.items():
-        if code_hash in covered:
-            continue
-        if code_hash not in progs:
-            progs[code_hash] = program_record(s)
-        recs.append((DEFAULT_PRIORITY, answer_record(STAGES[s['stage']], code_hash, default_answer(),
-                                                     DEFAULT_PRIORITY)))
-    recs.sort(key=lambda r: r[0])   # stable: recorded first, then the defaults, within a priority
-    out = a.build.resolve()
-    with open(out / 'seed-programs.bin', 'wb') as f:
-        f.write(b'ACSPRG\x00\x00' + struct.pack('<II', 1, 0))
-        for _, body in progs.values():
-            f.write(body)
-    with open(out / 'seed-answers.bin', 'wb') as f:
-        f.write(b'ACSANS\x00\x00' + struct.pack('<II', 2, ANS_REC))
-        for _, rec in recs:
-            f.write(rec)
-    n_default = len(shaders) - len(covered)
-    print(f'{len(recorded)} recorded variants and {n_default} default ones: {len(recs)} variants of {len(progs)} shaders '
-          f'in {a.version} ({missing} recorded shaders not in it); inventory {t1 - t0:.1f} s, seed written in '
-          f'{time.monotonic() - t0:.1f} s', flush=True)
-    if a.no_run:
-        return 0
-    exe = out / ('tacticbunnies.exe' if os.name == 'nt' else 'tacticbunnies')
-    r = subprocess.run([str(exe), '--prepare-shaders'], cwd=str(out))
+    romfs, index, out = (Path(a).resolve() for a in sys.argv[1:4])
+    drop_old(out)
+    n = seed(romfs, index, out)
+    print(f'The game has {n} shaders', flush=True)
+    if room(out, n):
+        rc, cache = run(out, '--prepare-shaders')
+    else:
+        rc, cache = 1, None
+        print('not enough free space to prepare the shaders now: the game makes each when it first appears', flush=True)
     for _ in range(RETRIES):
-        if not r.returncode or not driver_crashed(out):
+        if not rc or not driver_crashed(out):
             break
-        print(f'prepare_shaders: the graphics driver crashed while building shaders (rc={r.returncode}); building them '
-              'again without the variants it was building (tacticbunnies.exe --warm-shaders)', flush=True)
-        r = subprocess.run([str(exe), '--warm-shaders'], cwd=str(out))
-    print(f'tacticbunnies.exe --prepare-shaders: rc={r.returncode}; total {time.monotonic() - t0:.1f} s')
-    return r.returncode
+        print('the graphics driver stopped on a shader; going on without it', flush=True)
+        rc, _ = run(out, '--warm-shaders')
+    for name in ('seed-programs.bin', 'seed-answers.bin'):
+        (out / name).unlink(missing_ok=True)
+    if rc:
+        return rc
+    if cache:
+        pack_shader_cache.pack(cache, told=lambda n, total: tell(DRIVER + (100 - DRIVER) * n / total))
+    (out / 'shader-prepared.id').write_text(identity(out), newline='')
+    return 0
 
 
 if __name__ == '__main__':

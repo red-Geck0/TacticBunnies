@@ -35,7 +35,7 @@ HOW TO INSTALL
                         console. NSZ and XCZ files have to be
                         unpacked first.
 
-  4. Choose "Install". It takes 10 to 20 minutes, once. It can be
+  4. Choose "Install". It takes 15 to 25 minutes, once. It can be
      stopped and continued.
 
   After that the menu has "Play". Everything works with a controller,
@@ -45,7 +45,9 @@ HOW TO INSTALL
 IN THE GAME
 
   F1 opens the settings, F2 the level selector.
-  Saves are in the folder build\profile-mrkb.
+  The settings are also in the game's own pause menu, under OPTIONS.
+  Saves are in the folder "saves". "Saves" in the launcher backs up,
+  restores, imports and deletes them.
 
 
 GOOD TO KNOW

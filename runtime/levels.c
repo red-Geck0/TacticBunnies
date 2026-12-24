@@ -8,6 +8,7 @@
 #include "host.h"
 #include "levels.h"
 #include "input_map.h"
+#include "layout.h"
 #include "platform/platform.h"
 
 static Level *list;
@@ -238,12 +239,83 @@ int level_sync(const char *current, const char *target) {
     return 1;
 }
 
+// ---- the game's own way to a level: the checkpoint is set in the world of the level, then the game goes on in that world,
+// with its loading screen. It takes the thread that updates the game's state, inside a level: the update of its two states
+// goes through here from the request on.
+#define FLOW_AT 0x3178620        // -> the variable that holds the Game::Flow object
+#define LOGIC_AT 0x3179ad0       // -> the one that holds the world logic
+#define MAY_LEAVE_FN 0x442830    // (world logic): 1 when the pause menu may leave the level for another one
+#define FIND_UNIT_FN 0x435a34    // (region, uid *): its place in the region's list, the list's end when it is not there
+#define CHECKPOINT_FN 0x667ea0   // (progress, region, event, keep one that is there): a story checkpoint
+#define SET_STEP_FN 0x6697e4     // (story step): back to its first value, at +0x20
+#define GO_ON_FN 0x32cf2c        // (flow, region uid *, kind)
+enum { GO_ON_KIND = 4, STATES = 2 };
+static const struct { uint32_t slot, fn; } updates[STATES] = {{0x2e4e710, 0x343770},    // Exploration
+                                                              {0x2e4c710, 0x334d3c}};   // Encounter
+static uint64_t update_hook[STATES], to_region[2], to_unit[2];
+static int to_event;
+static volatile int32_t travel;   // 1 wanted, 2 taken, 3 on the way
+
+static uint64_t *guest(uint64_t a) { return (uint64_t *)(uintptr_t)a; }
+static uint64_t object(uint32_t at) { return **(uint64_t **)guest(MOD_MAIN_BASE + at); }
+
+static void hook(int on) {
+    for (int i = 0; i < STATES; i++) *guest(MOD_MAIN_BASE + updates[i].slot) = on ? update_hook[i] : MOD_MAIN_BASE + updates[i].fn;
+}
+
+static void travel_end(void) {
+    if (plat_xchg32(&travel, 0)) hook(0);
+}
+
+static int go(Cpu *c, uint64_t flow) {
+    uint64_t *logic = guest(object(LOGIC_AT)), *list = logic + 0xa8 / 8, *at = guest(list[0]), *end = guest(list[1]);
+    while (at != end && memcmp(guest(guest(*at)[0x78 / 8] + 8), to_region, sizeof to_region)) at++;
+    if (at == end) return 0;
+    uint64_t *region = guest(*at), progress = region[1];
+    uint64_t unit = rt_call(c, MOD_MAIN_BASE + FIND_UNIT_FN, 2, *at, (uint64_t)(uintptr_t)to_unit);
+    if (unit == region[0x20 / 8]) return 0;
+    rt_call(c, MOD_MAIN_BASE + CHECKPOINT_FN, 4, progress, *at, (uint64_t)to_event, 0ull);
+    guest(guest(progress)[0x20 / 8])[0x10 / 8] = unit;
+    *(int32_t *)guest(region[0]) = 1;   // the visit is the story's, not a return after it
+    int32_t *step = (int32_t *)guest(logic[0x110 / 8] + 0x20), first = *step;
+    *step = (int32_t)(at - guest(list[0])) + 1;   // the story stands in this world, as edit_progress writes it
+    rt_call(c, MOD_MAIN_BASE + SET_STEP_FN, 1, logic[0x110 / 8]);
+    *step = first;
+    rt_call(c, MOD_MAIN_BASE + GO_ON_FN, 3, flow, (uint64_t)(uintptr_t)to_region, (uint64_t)GO_ON_KIND);
+    return 1;
+}
+
+static void update(Cpu *c, uint32_t fn) {
+    uint64_t flow = object(FLOW_AT), self = c->x[0];
+    // no change of state asked for, nor under way
+    if (*(int32_t *)guest(flow + 0x58) == -1 && !*(uint8_t *)guest(flow + 0x88) &&
+        (rt_call(c, MOD_MAIN_BASE + MAY_LEAVE_FN, 1, object(LOGIC_AT)) & 1) && plat_cas32(&travel, 2, 1) == 1) {
+        if (go(c, flow)) {
+            plat_xchg32(&travel, 3);
+            return;
+        }
+        rt_log("level: not one of this story's worlds, over the title then");
+        travel_end();
+    }
+    rt_call(c, MOD_MAIN_BASE + fn, 1, self);
+}
+
+static void update_exploration(Cpu *c) { update(c, updates[0].fn); }
+static void update_encounter(Cpu *c) { update(c, updates[1].fn); }
+
+void levels_init(void) {
+    for (int i = 0; i < STATES; i++)
+        if (*guest(MOD_MAIN_BASE + updates[i].slot) != MOD_MAIN_BASE + updates[i].fn) return;   // not the known game version
+    update_hook[0] = hostfn_register("<level: exploration>", update_exploration);
+    update_hook[1] = hostfn_register("<level: encounter>", update_encounter);
+}
+
 // ---- the title screens
 static volatile int32_t boot_on;
 static volatile int32_t switching;
 static volatile int64_t pulse;
 static uint64_t started, next_press;
-static int opened, quitting;
+static int direct, opened, quitting;   // direct: the game may still go there itself
 static volatile int32_t activated, activate_request;
 
 void level_pause_tick(void) {
@@ -263,6 +335,7 @@ int level_stopped(void) {
 
 void level_cancel(void) {
     if (!plat_xchg32(&switching, 0)) return;
+    travel_end();
     plat_xchg64(&stopped_until, (int64_t)plat_now_ns() + 8000000000ll);
     rt_log("level: automatic loading stopped; save remains isolated");
 }
@@ -288,6 +361,8 @@ int level_switch(const char *unit) {
     plat_xchg64(&stopped_until, 0);
     plat_xchg64(&pulse, 0);
     memset(&screen, 0, sizeof screen);
+    to_event = atoi(level->event);
+    direct = update_hook[0] && region_id(level->region, to_region) && region_id(level->uid, to_unit);
     plat_xchg32(&switching, 1);
     return 1;
 }
@@ -326,12 +401,23 @@ static void press(int button, uint64_t tick) {
 void level_frame(void) {
     if (!level_pending()) return;
     uint64_t tick = frame_step_ticks();
-    if (tick - started > 1200) {
+    if (__atomic_load_n(&travel, __ATOMIC_ACQUIRE) == 3) {
+        rt_log("level: the game goes there itself");
+        travel_end();
+        plat_xchg32(&switching, 0);
+    } else if (tick - started > 1200) {
         level_cancel();
     } else if (tick >= next_press) {
         if ((screen.logo && screen.prompt) || screen.story || screen.slots) {
             if (!activated) plat_xchg32(&activate_request, 1);
             if (activated) press(B_A, tick);
+        } else if (direct && screen.pause && tick - started < 300) {
+            press(B_B, tick);   // the pause menu would stay open in the new level
+        } else if (direct) {
+            direct = 0;
+            next_press = tick + 60;
+            plat_xchg32(&travel, 1);
+            hook(1);
         } else if (screen.pause && screen.rows >= 3 && screen.selected) {
             opened = 1;
             quitting = screen.selected == screen.rows;
@@ -354,8 +440,10 @@ void level_boot_file(const char *path) {
     // Both progress files in the temporary slot point to the selected unit.
     if (!path || (!strstr(path, "_ChapterProgress.SAVE") && !strstr(path, "_WorldProgress.SAVE"))) return;
     if (plat_xchg32(&boot_on, 0)) rt_log("level: the game loads the slot");
-    if (level_pending() && activated && plat_xchg32(&switching, 0))
+    if (level_pending() && activated && plat_xchg32(&switching, 0)) {
+        travel_end();
         rt_log("level: loading the private save via %s without restart", path);
+    }
 }
 
 int level_boot_press(uint64_t tick) {

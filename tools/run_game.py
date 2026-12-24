@@ -137,16 +137,16 @@ def release_gpu_lock(f):
 
 
 def profile_of(exe_dir, given=None):
-    """The profile the build plays with: build_game.py makes build/profile-<version> the default of its exe. --profile
+    """The profile the build plays with: build_game.py makes saves/ the default of its exe. --profile
     names another one, which is copied the same way and never written."""
     if given:
         if given.is_dir():
             return given.resolve()
         sys.exit(f'run_game: no profile at {given}')
-    for p in (ROOT / 'build' / f'profile-{exe_dir.name}', ROOT / 'build' / 'profile'):
+    for p in (ROOT / 'saves', ROOT / 'build' / f'profile-{exe_dir.name}', ROOT / 'build' / 'profile'):
         if p.is_dir():
             return p
-    sys.exit(f'run_game: no profile at build/profile-{exe_dir.name} or build/profile')
+    sys.exit(f'run_game: no profile at saves, build/profile-{exe_dir.name} or build/profile')
 
 
 def profile_copy(src, dest, save):
@@ -164,7 +164,7 @@ def profile_copy(src, dest, save):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('exe_dir', type=Path, help='build directory holding tacticbunnies.exe')
-    ap.add_argument('--profile', type=Path, help='profile to copy; default: build/profile-<exe dir name>, else build/profile')
+    ap.add_argument('--profile', type=Path, help='profile to copy; default: saves, else build/profile-<exe dir name>, else build/profile')
     ap.add_argument('--save', help='directory name under build/save-backup; default: the profile as it is')
     ap.add_argument('--script', type=Path, default=ROOT / 'tools' / 'input' / 'load_save.txt', help='TB_INPUT_SCRIPT')
     ap.add_argument('--seconds', type=float, required=True,

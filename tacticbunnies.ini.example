@@ -335,6 +335,9 @@
 
 [launcher]
 
+# 1: the warning and the logos at the start of the game pass quickly.
+# skip_intro = 0
+
 # 1: the launcher asks GitHub for a newer version when it opens (releases only); 0: only when you choose it there.
 # update_check = 1
 
@@ -436,7 +439,7 @@
 # Folder with the player's mods, one subfolder per mod (<name>/romfs, <name>/exefs, <name>/cheats). Default: mods next
 # to tacticbunnies.exe.
 # mods_dir =
-# Load order, top first, names separated by |. The in-game menu (Mods) writes it; a mod not listed goes to the bottom.
+# Load order, top first, names separated by |. A mod not listed goes to the bottom.
 # mods_order =
 # Mods switched off, names separated by |.
 # mods_disabled =

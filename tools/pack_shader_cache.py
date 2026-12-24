@@ -19,12 +19,14 @@ import os
 import re
 import struct
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 MAGIC = b'TKSPACK1'
 PACK = 'shader-cache.pack'
 KINDS = {'.spv': 1, '.res.json': 2, '.use': 3, '.in': 4}
 NAME = re.compile(r'([0-9a-f]{64})(\.spv|\.res\.json|\.use|\.in)')
+BATCH = 1024
 USE_SIZE = 20   # gfx_shader.c use_store: magic, version, three masks
 
 
@@ -74,7 +76,14 @@ def valid(kind, data):
     return len(data) == USE_SIZE if kind == 3 else len(data) > 0
 
 
-def pack(cache, keep=False):
+def read(path):
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def pack(cache, keep=False, told=lambda done, all: None):
     cache = Path(cache)
     out = cache / PACK
     packed = read_pack(out)
@@ -88,17 +97,17 @@ def pack(cache, keep=False):
     tmp = out.with_name(PACK + '.tmp')
     index, written, skipped, offset = [], [], 0, 16 + 48 * len(keys)
     old = open(out, 'rb') if packed else None
+    pool = ThreadPoolExecutor(8)   # every open and delete waits for the virus scanner
     try:
         with open(tmp, 'wb') as f:
             f.write(bytes(offset))   # header and index, written once the offsets are known
-            for key in keys:
-                data = None
-                if key in loose:   # a valid loose file, else the packed copy, else nothing
-                    try:
-                        data = loose[key].read_bytes()
-                    except OSError:
-                        pass
-                    if data is not None and valid(key[0], data):
+            batches = (keys[i:i + BATCH] for i in range(0, len(keys), BATCH))
+            for n, (key, data) in enumerate(x for b in batches
+                                            for x in zip(b, pool.map(lambda k: k in loose and read(loose[k]) or None, b))):
+                if not n % BATCH:
+                    told(n, len(keys))
+                if data is not None:   # a valid loose file, else the packed copy, else nothing
+                    if valid(key[0], data):
                         written.append(loose[key])
                     else:
                         data = None
@@ -120,8 +129,7 @@ def pack(cache, keep=False):
             old.close()
     os.replace(tmp, out)
     if not keep:
-        for p in written:
-            p.unlink(missing_ok=True)
+        list(pool.map(lambda p: p.unlink(missing_ok=True), written))
         try:
             (cache / 'in').rmdir()   # only when empty
         except OSError:

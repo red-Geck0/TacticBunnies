@@ -12,6 +12,7 @@
 #include "imgui.h"
 
 extern "C" {
+#include "ui/menu.h"
 #include "ui_text.h"
 }
 
@@ -64,6 +65,17 @@ void opt_text_str(const char *text, bool warn = false);
 // while key is unset; the row shows its value then, and a change sets key.
 bool opt_slider(const char *key, UiTextId label, float lo, float hi, UiTextId desc, float step = 1,
                 const char *fmt = "%g", const char *note = nullptr, const char *fallback = nullptr);
+
+// The rows as data, for our pages in the game's own menu (game_menu.c): while a list is given, the calls above draw nothing
+// and use no ImGui. Settings go into the list, buttons and text are left out; group -1 takes every row, else only those
+// after that many headings. The row number at gets step as if it were pressed (-1 left, 1 right; held: fast).
+struct OptList {
+    struct MenuRow *rows;
+    int cap, n, group, at, step, held;
+    int heading;   // headings met so far
+};
+void opt_list(OptList *list);   // NULL: the rows are drawn again
+bool opt_listing(void);
 
 // Binding rows (remapping on the Controls tab): a label and three cells, each selectable on its own (left / right move between them).
 // opt_bind_header: the column titles above them. opt_bind_row: key is the setting's name without TB_ (BIND_A; the

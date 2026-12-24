@@ -34,6 +34,10 @@ static bool g_held;                      // the last row's left / right has been
 static float g_bottom;                   // opt_reserve_bottom: kept free under the panes
 static bool g_disable_next;              // opt_disable_next: the next row is greyed out with g_disable_note
 static const char *g_disable_note;
+static OptList *g_list;                  // opt_list: the rows go there
+
+void opt_list(OptList *list) { g_list = list; }
+bool opt_listing(void) { return g_list != NULL; }
 
 // The description pane: this frame's hovered and selected rows, the page's first row, and the last one shown.
 struct Desc { char text[UI_DESC_BYTES]; };
@@ -66,6 +70,7 @@ void opt_disable_next_text(const char *note) {
 }
 
 void opt_begin(const char *id, float scale) {
+    if (g_list) return;
     g_scale = scale;
     g_take_first = g_focus_req;
     g_focus_req = false;
@@ -79,6 +84,7 @@ void opt_begin(const char *id, float scale) {
 }
 
 void opt_end(void) {
+    if (g_list) return;
     ImGui::PopStyleVar();
     ImGui::EndChild();
     // the hovered row (mouse) wins, else the selected one (controller), else the last shown, else the first row
@@ -118,6 +124,20 @@ static int row_text(const char *key, const char *label, const char *desc, const 
     const char *disabled = g_disable_next ? g_disable_note : NULL;
     g_disable_next = false;
     bool off = disabled || cfg_from_env(key) != 0;
+    if (g_list) {
+        OptList &l = *g_list;
+        if (l.n == l.cap || (l.group >= 0 && l.group != l.heading)) return 0;
+        MenuRow &r = l.rows[l.n];
+        snprintf(r.label, sizeof r.label, "%s", label);
+        snprintf(r.value, sizeof r.value, "%s", v.value);
+        snprintf(r.note, sizeof r.note, "%s", disabled         ? disabled
+                                              : off            ? menu_text(UI_MENU_SET_BY_ENV)
+                                              : v.note         ? v.note
+                                              : m && !m->live ? menu_text(UI_MENU_AFTER_RESTART)
+                                                              : "");
+        g_held = l.held;
+        return l.n++ == l.at && !off ? l.step : 0;
+    }
     ImGui::PushID(key);
     ImVec2 p = ImGui::GetCursorScreenPos();
     // h whole pixels: ImGui truncates cursor positions, which rounds a fractional height the other way above the window's
@@ -228,6 +248,7 @@ static int row(const char *key, UiTextId label, UiTextId desc, const RowView &v)
 
 int opt_text_row(const char *id, const char *label, const char *value, const char *note, const char *desc,
                  bool movable) {
+    if (g_list) return 0;
     RowView v = {value ? value : "", false, false, note};
     return row_text(id, label, desc, v, movable);
 }
@@ -271,17 +292,20 @@ bool opt_toggle(const char *key, UiTextId label, UiTextId desc, bool inverted) {
 }
 
 bool opt_button(const char *id, UiTextId label, UiTextId desc, const char *value) {
+    if (g_list) return false;
     RowView v = {value ? value : "", false, false, NULL};
     return row(id, label, desc, v) == 2;   // A or a click; left and right do nothing
 }
 
 bool opt_toggle_text(const char *id, const char *label, const char *desc, bool on, const char *value) {
+    if (g_list) return false;
     // off is the plain state: its value drawn dim, without the "default" mark
     RowView v = {value ? value : menu_text(on ? UI_MENU_ON : UI_MENU_OFF), !on, false, on ? NULL : ""};
     return row_text(id, label, desc, v, false) != 0;   // any step flips it
 }
 
 void opt_group_text(const char *title) {
+    if (g_list) return;
     ImGui::Dummy(ImVec2(0, 6 * g_scale));
     ImGui::PushTextWrapPos(0);
     ImGui::TextColored(ImVec4(0.93f, 0.76f, 0.33f, 1), "%s", title);
@@ -289,6 +313,7 @@ void opt_group_text(const char *title) {
 }
 
 void opt_text_str(const char *text, bool warn) {
+    if (g_list) return;
     ImGui::PushTextWrapPos(0);
     if (warn) ImGui::TextColored(ImVec4(0.95f, 0.66f, 0.40f, 1), "%s", text);
     else ImGui::TextUnformatted(text);
@@ -296,11 +321,16 @@ void opt_text_str(const char *text, bool warn) {
 }
 
 void opt_group(UiTextId title) {
+    if (g_list) {
+        g_list->heading++;
+        return;
+    }
     ImGui::Dummy(ImVec2(0, 6 * g_scale));
     ImGui::TextColored(ImVec4(0.93f, 0.76f, 0.33f, 1), "%s", menu_text(title));
 }
 
 void opt_text(UiTextId text, bool warn) {
+    if (g_list) return;
     ImGui::PushTextWrapPos(0);
     if (warn) ImGui::TextColored(ImVec4(0.95f, 0.66f, 0.40f, 1), "%s", menu_text(text));
     else ImGui::TextUnformatted(menu_text(text));

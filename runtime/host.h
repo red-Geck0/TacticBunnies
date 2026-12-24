@@ -298,6 +298,7 @@ int res_heapdef_build(const void *in, size_t n, void **out, size_t *out_n);   //
                                                            // the grown heaps, malloc'd; 0 = cannot (logged)
 void res_heapdef_served(void);                             // romfs.c serves the grown table
 void res_init(void);                                       // after rt_patches_init: the patch page and the sets
+void game_menu_init(void);                                 // before hostfn_seal: our rows in the options page of the game (game_menu.c)
 
 // Upscaling on 1.0.1 (the scene set): the scene the game renders (the game resolution unless an upscaling mode reduced
 // it at start), whether it is reduced, and the scene a mode ("native", "quality" ... "ultra_performance") gives at the

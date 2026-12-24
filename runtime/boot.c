@@ -13,6 +13,7 @@
 #include "cheats.h"
 #include "fs.h"
 #include "gfx.h"
+#include "levels.h"
 #include "mods.h"
 #include "nvn_api.h"
 #include "platform/platform.h"
@@ -329,6 +330,8 @@ void rt_boot(void) {
     mods_exefs_switch();   // after the patch sets' settings: an enabled mod's ExeFS patches on
     frame_step_init();
     res_init();
+    game_menu_init();
+    levels_init();
 
     cheats_init();   // after the patch sets: a cheat's set follows its setting
     cb_addr[0] = hostfn_register("<rtld loader_ready>", cb_loader_ready);

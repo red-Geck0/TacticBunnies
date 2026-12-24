@@ -274,9 +274,9 @@ def copy_romfs_patches(version, out):
     """tacticbunnies.exe loads romfs-patches beside romfs-index.bin (runtime/romfs.c overlay_init). tools/make_romfs_patches.py
     writes them into build/<version> only, so a build in another directory ran without the 60 fps overlay (the quick
     menus' captured background turned black). Copies them when their manifest differs; romfs-patches-xbox and
-    romfs-patches-playstation (the button prompts, tools/make_prompts.py) the same way when
-    they were made."""
-    for name in ('romfs-patches', 'romfs-patches-xbox', 'romfs-patches-playstation'):
+    romfs-patches-playstation (the button prompts, tools/make_prompts.py) and romfs-patches-menu (our rows in the
+    game's options page, tools/make_menu.py) the same way when they were made."""
+    for name in ('romfs-patches', 'romfs-patches-xbox', 'romfs-patches-playstation', 'romfs-patches-menu'):
         src = ROOT / 'build' / version / name
         dst = out / name
         if src.resolve() == dst.resolve() or not (src / 'manifest.tsv').is_file():
@@ -852,7 +852,7 @@ def main():
     ap.add_argument('--no-romfs', action='store_true',
                     help='build even when the RomFS directory has no index.json (the exe then stops at start)')
     ap.add_argument('--profile', type=Path, help="tacticbunnies.exe's default profile directory (default "
-                                                 "build/profile-mrkb)")
+                                                 "saves)")
     ap.add_argument('--toolchain', type=Path, help='llvm-mingw directory (with bin/clang.exe) to build with instead of '
                                                    'MSYS2 UCRT64 clang; on Linux an LLVM directory (bin/clang, '
                                                    'bin/llvm-ar) instead of the clang on PATH')
@@ -895,7 +895,7 @@ def main():
     extracted = ROOT / 'targets'
     paths = {'exefs': (args.exefs or extracted / 'exefs').resolve(),
              'romfs': (args.romfs or extracted / 'romfs').resolve(),
-             'profile': (args.profile or ROOT / 'build' / f'profile-{args.version}').resolve()}
+             'profile': (args.profile or ROOT / 'saves').resolve()}
     has_romfs = (paths['romfs'] / 'index.json').is_file()
     if not (has_romfs or args.no_romfs or args.make_runtime_lib or args.compile_only):
         sys.exit(f'{paths["romfs"] / "index.json"} not found: without the RomFS the game stops at start. Run '
@@ -986,7 +986,10 @@ def main():
     missing = [n for n in names if n not in hashes]
     if missing:
         sys.exit(f'{expected}: no exefs_sha256 for {missing}')
-    write_if_changed(out / 'modules.c', module_glue(layout, linked, hashes, paths, args.version))
+    # below the project's folder: relative to the exe, so that the whole folder can be moved
+    baked = {k: Path(os.path.relpath(p, out)) if out.is_relative_to(ROOT) and p.is_relative_to(ROOT) else p
+             for k, p in paths.items()}
+    write_if_changed(out / 'modules.c', module_glue(layout, linked, hashes, baked, args.version))
     if has_romfs:
         count, size, dt = romfs_index.write(paths['romfs'], out)
         print(f'romfs index: {count} files, {mib(size)}, {dt:.1f} s')

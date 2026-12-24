@@ -481,23 +481,39 @@ static int usage(const char *argv0) {
 
 // Paths for a copied folder. Per path: TB_EXEFS, TB_ROMFS, TB_PROFILE_DIR, else the
 // folder next to tacticbunnies.exe (exefs with main.npdm, romfs with romfs.bin, any profile folder) if it is there, else the
-// path baked in at build time. A relative value is relative to tacticbunnies.exe's folder.
+// path baked in at build time. A relative value is relative to tacticbunnies.exe's folder; the baked paths are too when
+// they are in the project's folder, so that it can be moved.
 static char pp_exefs[PLAT_PATH_MAX * 2], pp_romfs[PLAT_PATH_MAX * 2], pp_profile[PLAT_PATH_MAX * 2];
+
+static const char *from_exe(const char *dir, const char *path, char *out, size_t cap) {
+    if (path[0] == '\\' || path[0] == '/' || path[1] == ':') return path;
+    snprintf(out, cap, "%s/%s", dir, path);
+    return out;
+}
 
 static const char *portable_path(const char *dir, const char *var, const char *sub, const char *must, char *out, size_t cap,
                                  const char *fallback) {
     const char *e = cfg_get(var);
-    if (e && *e) {
-        int abs_path = e[0] == '\\' || e[0] == '/' || e[1] == ':';
-        if (abs_path) snprintf(out, cap, "%s", e);
-        else snprintf(out, cap, "%s/%s", dir, e);
-        return out;
-    }
+    if (e && *e) return from_exe(dir, e, out, cap);
     char probe[PLAT_PATH_MAX * 3];
     snprintf(out, cap, "%s/%s", dir, sub);
-    if (!must) return plat_dir_exists(out) ? out : fallback;   // the folder itself is the sign
+    if (!must) return plat_dir_exists(out) ? out : from_exe(dir, fallback, out, cap);   // the folder itself is the sign
     snprintf(probe, sizeof probe, "%s/%s", out, must);
-    return plat_file_exists(probe) ? out : fallback;
+    return plat_file_exists(probe) ? out : from_exe(dir, fallback, out, cap);
+}
+
+// Up to version 0.1.0 the saves were in build/profile-mrkb, which looks like something a player may delete. The folder
+// moves in one rename; when that fails (a file in it is open) this start still plays with the old one.
+static void move_old_saves(RtConfig *c) {
+    static char old[PLAT_PATH_MAX * 2 + 32];
+    static const char now[] = "/../../saves";
+    size_t n = strlen(c->profile), tail = sizeof now - 1;
+    if (n < tail || strcmp(c->profile + n - tail, now) || plat_dir_exists(c->profile)) return;   // another folder was asked for
+    snprintf(old, sizeof old, "%.*s/../profile-mrkb", (int)(n - tail), c->profile);
+    if (!plat_dir_exists(old)) return;
+    int moved = plat_fs_rename(old, c->profile, 1) == PLAT_FS_OK;
+    rt_log("saves: %s %s", moved ? "moved to" : "could not be moved, still in", moved ? c->profile : old);
+    if (!moved) c->profile = old;
 }
 
 static void portable_paths(RtConfig *c) {
@@ -581,6 +597,7 @@ int main(int argc, char **argv) {
     char launched[4];   // "Play" restarted this process with the launcher's own command line
     if (mode && !strcmp(mode, "--launcher") && plat_getenv("TB_LAUNCHED", launched, sizeof launched)) mode = NULL;
     log_open(!mode);
+    move_old_saves(&cfg);
     ui_text_init();
     if (!mode) {
         cfg.boot = cfg.seconds > 0;   // --seconds starts the game like --boot, with its checkpoints

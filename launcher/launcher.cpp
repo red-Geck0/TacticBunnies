@@ -76,6 +76,7 @@ static float made_for;                      // the scale the fonts were made for
 static ImDrawList *dl;
 static fs::path dir, root;                  // the game's folder; the project folder, empty without one
 static bool release;                        // unpacked from a release's zip, not a copy of the repository
+static bool managed;                        // started by RecompLauncher, which updates this copy itself
 static bool quit;
 
 // ---- jobs: one program at a time, its output in lines
@@ -206,6 +207,14 @@ static bool unfinished;                     // an update's files are here, but t
 static int newer;                           // source files newer than what was built from them
 static std::string built;
 
+static std::string stamp(fs::file_time_type t) {   // in this PC's time
+    const time_t tt = std::chrono::system_clock::to_time_t(
+        std::chrono::time_point_cast<std::chrono::system_clock::duration>(fs::file_time_type::clock::to_sys(t)));
+    char b[64];
+    const tm *l = localtime(&tt);
+    return l && strftime(b, sizeof b, "%d %b %Y, %H:%M", l) ? b : "?";
+}
+
 static void look() {
     std::error_code ec;
     const fs::path exe = dir / "tacticbunnies.exe";
@@ -218,11 +227,7 @@ static void look() {
     }
     if (!has_game) return;
     const auto t = fs::last_write_time(exe, ec);
-    const time_t tt = std::chrono::system_clock::to_time_t(
-        std::chrono::time_point_cast<std::chrono::system_clock::duration>(fs::file_time_type::clock::to_sys(t)));
-    char b[64];
-    strftime(b, sizeof b, "%d %b %Y, %H:%M", localtime(&tt));
-    built = b;
+    built = stamp(t);
     if (root.empty()) return;
     for (const char *d : {"runtime", "launcher"})
         for (fs::recursive_directory_iterator it(root / d, ec), end; !ec && it != end; it.increment(ec)) {
@@ -505,7 +510,7 @@ static void prompts(std::initializer_list<Prompt> left, std::initializer_list<Pr
 // ---- screens
 
 struct Item { std::string label; std::function<void()> act; int info = 0; };   // info: the text of the home page's card
-enum Screen { HOME, FILES, JOB, SETTINGS, INSTALL, BROWSE, SCREEN_COUNT };
+enum Screen { HOME, FILES, JOB, SETTINGS, INSTALL, BROWSE, SAVES, SCREEN_COUNT };
 static Screen screen = HOME;
 static int focus[SCREEN_COUNT];
 static float log_scroll;                    // lines up from the end
@@ -606,6 +611,7 @@ static struct {                             // the file list; it does without Wi
     fs::path at;                            // empty: the drives
     fs::path *into = nullptr;
     bool folder = false;
+    Screen back = INSTALL;                  // the page that asked
     std::vector<fs::path> dirs, files;
 } L;
 
@@ -641,13 +647,15 @@ static void browse(fs::path *into, bool folder) {
     std::error_code ec;
     fs::path from = !into->empty() ? *into : !G.game.empty() ? G.game : G.folder;   // where the last choice was
     if (!from.empty()) from = from.parent_path();
-    L.into = into, L.folder = folder;
+    L.into = into, L.folder = folder, L.back = screen;
     list_folder(fs::is_directory(from, ec) ? from : fs::path());
     screen = BROWSE;
 }
+static void ask_import();
 static void choose(const fs::path &p) {
     std::error_code ec;
     *L.into = p;
+    if (L.back == SAVES) return screen = SAVES, ask_import();
     if (G.keys.empty() && L.into == &G.game && fs::exists(p.parent_path() / "prod.keys", ec)) G.keys = p.parent_path() / "prod.keys";
     screen = INSTALL;
 }
@@ -671,7 +679,7 @@ static void begin_install() {
         args = L" --game " + argument(G.game) + L" --keys " + argument(G.keys);
         if (!G.update.empty()) args += L" --update " + argument(G.update);
     }
-    ask("Start the installation?", "It takes 10 to 20 minutes and uses the processor fully: keep the PC plugged in. It can be stopped and "
+    ask("Start the installation?", "It takes 15 to 25 minutes and uses the processor fully: keep the PC plugged in. It can be stopped and "
         "continued. Your game files are only read.", {{"Start", [args] { install(args); }}, {"Cancel", close_question}});
 }
 static void desktop_shortcut() {
@@ -699,10 +707,190 @@ static void installed() {                   // the installation ended, one way o
         return;
     }
     made_for = 0, screen = HOME, focus[HOME] = 0;   // the game's own fonts are there now
-    ask("The game is ready", "New places can stutter for a moment the first time, while their shaders are made. The game remembers them: nothing has to be compiled by hand. NVIDIA DLSS, Intel XeSS and AMD FSR 4 are "
+    ask("The game is ready", "Its shaders are prepared for the graphics card in use. After a change of graphics card or driver, choose \"Compile shaders\". NVIDIA DLSS, Intel XeSS and AMD FSR 4 are "
         "optional downloads under \"Upscaler files\".",
         {{"Play", [] { start_game(L""); }}, {"Desktop shortcut", desktop_shortcut}, {"Close", close_question}});
 }
+
+// ---- saves. The profile folder and the game's own steps to replace a save are in runtime/fs_host.c: save/<owner> is the
+// committed save, a save-tx/ready-<n> beside it is newer, save-backup has the last three the game replaced. The launcher
+// adds backups/. A save is a folder with "user" in it.
+
+struct Save { fs::path at; bool automatic; fs::file_time_type time; uintmax_t size; };
+static struct { Save now; bool any = false; std::vector<Save> kept; } V;
+static fs::path import_from;
+
+static fs::path profile() {                 // as runtime/main.c finds it; the game moves the old folder, the launcher only uses it
+    std::error_code ec;
+    if (const char *p = cfg_get("TB_PROFILE_DIR"); p && *p) return dir / fs::path(reinterpret_cast<const char8_t *>(p));
+    const fs::path top = dir.parent_path().parent_path(), old = top / "build/profile-mrkb";
+    if (fs::is_directory(dir / "profile", ec)) return dir / "profile";
+    return !fs::is_directory(top / "saves", ec) && fs::is_directory(old, ec) ? old : top / "saves";
+}
+static fs::path owner(const fs::path &prof) {   // the committed save's folder, named after the game's local account
+    unsigned long long id[2];
+    FILE *f = _wfopen((prof / "account.uid").c_str(), L"rb");
+    const bool ok = f && fread(id, sizeof id, 1, f) == 1;
+    if (f) fclose(f);
+    char name[40];
+    snprintf(name, sizeof name, "%016llx%016llx", id[1], id[0]);
+    return ok ? prof / "save" / name : fs::path();
+}
+static bool is_save(const fs::path &user) { std::error_code ec; return fs::is_regular_file(user / "RKB_Profile.SAVE", ec); }
+static std::vector<std::pair<unsigned, fs::path>> ready(const fs::path &prof) {   // the newest first
+    std::vector<std::pair<unsigned, fs::path>> r;
+    std::error_code ec;
+    for (fs::directory_iterator it(prof / "save-tx", ec), end; !ec && it != end; it.increment(ec)) {
+        unsigned n;
+        wchar_t more;
+        if (swscanf(it->path().filename().c_str(), L"ready-%u%c", &n, &more) == 1) r.push_back({n, it->path()});
+    }
+    std::sort(r.rbegin(), r.rend());
+    return r;
+}
+static fs::path newest(const fs::path &prof) {   // what the game would load; empty: nothing yet
+    const auto r = ready(prof);
+    const fs::path p = r.empty() ? owner(prof) : r[0].second;
+    return !p.empty() && is_save(p / "user") ? p : fs::path();
+}
+static Save measure(const fs::path &user, bool automatic) {
+    Save s = {user.parent_path(), automatic, fs::file_time_type::min(), 0};
+    std::error_code ec, e2;
+    for (fs::directory_iterator it(user, ec), end; !ec && it != end; it.increment(ec))
+        s.time = std::max(s.time, it->last_write_time(e2)), s.size += it->file_size(e2);
+    return s;
+}
+static void list_saves() {
+    const fs::path prof = profile(), p = newest(prof);
+    V.any = !p.empty(), V.kept.clear();
+    if (V.any) V.now = measure(p / "user", false);
+    std::error_code ec;
+    for (const char *d : {"backups", "save-backup"})
+        for (fs::directory_iterator it(prof / d, ec), end; !ec && it != end; it.increment(ec))
+            if (is_save(it->path() / "user")) V.kept.push_back(measure(it->path() / "user", *d == 's'));
+    std::sort(V.kept.begin(), V.kept.end(), [](const Save &a, const Save &b) { return a.time > b.time; });
+}
+static fs::path new_backup(const fs::path &prof) {   // a name nothing has yet
+    char b[64];
+    const time_t t = time(nullptr);
+    strftime(b, sizeof b, "%Y-%m-%d %H.%M.%S", localtime(&t));
+    std::error_code ec;
+    fs::create_directories(prof / "backups", ec);
+    fs::path p = prof / "backups" / b;
+    for (int i = 2; fs::exists(p, ec); i++) p = prof / "backups" / (std::string(b) + " (" + std::to_string(i) + ")");
+    return p;
+}
+// Copies a save's files to `to`/user. Beside other things (a folder of the player's choice) only the *.SAVE files.
+static bool copy_save(const fs::path &user, const fs::path &to) {
+    std::error_code ec, e2;
+    fs::remove_all(to, e2);
+    fs::create_directories(to / "user", ec);
+    for (fs::directory_iterator it(user, ec), end; !ec && it != end; it.increment(ec))
+        if (it->is_regular_file(e2) && (user.filename() == "user" || it->path().extension() == ".SAVE")) {
+            const fs::path copy = to / "user" / it->path().filename();
+            if (!fs::copy_file(it->path(), copy, ec)) break;
+            fs::last_write_time(copy, it->last_write_time(e2), e2);   // the list shows when the game saved
+        }
+    if (!ec && is_save(to / "user")) return true;
+    fs::remove_all(to, e2);
+    return false;
+}
+// A copy of a save becomes a backup under its final name only when it is whole.
+static bool back_up(const Save &s) {
+    const fs::path prof = profile(), part = prof / "save-tx/launcher.part";
+    std::error_code ec;
+    if (!copy_save(s.at / "user", part)) return false;
+    fs::rename(part, new_backup(prof), ec);
+    return !ec;
+}
+// Moves the game's save to backups/, all of it: a finished commit that waits, the committed save, one on its way out.
+static bool put_away(const fs::path &prof, const fs::path &except = {}) {
+    std::vector<fs::path> all = {prof / "save-tx/old", owner(prof)};
+    for (const auto &r : ready(prof)) all.push_back(r.second);
+    std::error_code ec, e2;
+    fs::remove_all(prof / "save-tx/new", e2);   // an unfinished commit, which the game throws away too
+    for (const fs::path &p : all)
+        if (p != except && is_save(p / "user")) {
+            fs::rename(p, new_backup(prof), ec);
+            if (ec) return false;
+        }
+    return true;
+}
+// The game's own order: the copy becomes a finished commit first, so whatever stops this, the game finds a whole save.
+static bool replace_save(const fs::path &user) {
+    const fs::path prof = profile(), part = prof / "save-tx/launcher.part";
+    if (!copy_save(user, part)) return false;
+    const auto r = ready(prof);
+    const fs::path next = prof / "save-tx" / ("ready-" + std::to_string(r.empty() ? 1 : r[0].first + 1)), to = owner(prof);
+    std::error_code ec;
+    fs::rename(part, next, ec);
+    if (ec) return false;
+    if (put_away(prof, next) && !to.empty()) {   // else the game does it at its next start
+        fs::create_directories(to.parent_path(), ec);
+        fs::remove(to, ec);                 // the empty folder of a game that was never saved
+        fs::rename(next, to, ec);
+    }
+    return true;
+}
+// A save the player's folder holds: the files themselves, "user", a profile, or a TacticBunnies folder.
+static fs::path save_in(const fs::path &p) {
+    for (const fs::path &u : {p, p / "user"})
+        if (is_save(u)) return u;
+    for (const fs::path &prof : {p, p / "saves", p / "build/profile-mrkb"})
+        if (const fs::path n = newest(prof); !n.empty()) return n / "user";
+    return {};
+}
+static bool game_runs() {                   // a program that runs cannot be opened for writing
+    const HANDLE f = CreateFileW((dir / "tacticbunnies.exe").c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    const bool busy = f == INVALID_HANDLE_VALUE && GetLastError() == ERROR_SHARING_VIOLATION;
+    if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+    if (busy) ask("The game is running", "Close it first: it would write its own save over this one.", {{"OK", close_question}});
+    return busy;
+}
+static void saves_done(bool ok, const char *title, const char *body) {
+    list_saves(), focus[SAVES] = 0;
+    if (ok) ask(title, body, {{"OK", close_question}});
+    else ask("That did not work", "Check the free space and that no other program has the save files open. No save was deleted.", {{"OK", close_question}});
+}
+static void ask_current() {
+    if (!V.any) return ask("No save yet", "The game makes one when you start playing. A save from another folder can be imported.", {{"OK", close_question}});
+    ask("Current save", "Last played on " + stamp(V.now.time) + ".",
+        {{"Back up", [] { saves_done(back_up(V.now), "Backup made", "It is in the list and stays there until you delete it."); }},
+         {"Delete", [] {
+              if (!game_runs()) ask("Start from the beginning?", "The game begins with a new save the next time. The current one moves to your backups, "
+                  "where you can restore it or delete it for good.",
+                  {{"Cancel", close_question}, {"Move to backups", [] {
+                       saves_done(put_away(profile()), "The save is with your backups", "The game begins with a new save the next time.");
+                   }}});
+          }},
+         {"Cancel", close_question}});
+}
+static void ask_kept(const Save &s) {
+    ask(s.automatic ? "Automatic backup" : "Backup", "Saved on " + stamp(s.time) + ".",
+        {{"Restore", [s] {
+              if (!game_runs()) saves_done(replace_save(s.at / "user"), "Save restored", "The game continues with it the next time. The save that was "
+                                           "in use before is kept as a backup.");
+          }},
+         {"Delete", [s] {
+              ask("Delete this backup?", "The save of " + stamp(s.time) + " is deleted for good.", {{"Cancel", close_question}, {"Delete", [s] {
+                  std::error_code ec;
+                  fs::remove_all(s.at, ec);
+                  const int f = focus[SAVES];   // the next one of the list, not back to the top
+                  if (ec) saves_done(false, "", "");
+                  else list_saves(), close_question(), focus[SAVES] = f;
+              }}});
+          }},
+         {"Cancel", close_question}});
+}
+static void ask_import() {
+    const fs::path user = save_in(import_from);
+    if (user.empty()) return ask("No save in this folder", "Choose a folder that holds RKB_Profile.SAVE, or the folder of another TacticBunnies.", {{"OK", close_question}});
+    ask("Import this save?", "Saved on " + stamp(measure(user, false).time) + ". The game continues with a copy of it. Your current save, if "
+        "there is one, is kept as a backup.",
+        {{"Import", [user] { if (!game_runs()) saves_done(replace_save(user), "Save imported", "The game continues with it the next time."); }},
+         {"Cancel", close_question}});
+}
+static void open_saves() { list_saves(), screen = SAVES, focus[SAVES] = 0; }
 
 // ---- updates: tools/update.py asks GitHub and does the work; nothing is downloaded before the player agrees
 
@@ -764,14 +952,14 @@ static void start_update() { run("Update", python(L"tools/update.py install"), r
 static void ask_update() {
     if (unfinished) return finish_update();
     ask(("Update to " + U.version + "?").c_str(), "This downloads " + std::to_string(U.mb) + " MB and replaces the program files." +
-        (has_game ? " Then the game is compiled again where it changed, which can take up to 20 minutes: keep the PC plugged in." : "") +
+        (has_game ? " Then the game is compiled again where it changed, which can take up to 25 minutes: keep the PC plugged in." : "") +
         " Your saves, settings and game data are not touched.",
         {{"Update", start_update},
          {"What's new", [] { SDL_OpenURL(U.page.c_str()); }}, {"Later", close_question}});
 }
 static std::string update_info() {
     if (unfinished) return "The files of the new version are in place, but the game has not been compiled with them yet.\n\nThis can take up to "
-                           "20 minutes. It can be stopped and continued.";
+                           "25 minutes. It can be stopped and continued.";
     std::lock_guard l(U.m);
     switch (U.state) {
     case Up::CHECKING: return "Asking GitHub for the newest version...";
@@ -831,7 +1019,7 @@ static const SettingsGroup groups[] = {
     {"Audio", {
         {"Master volume", "TB_VOLUME", "0|10|20|30|40|50|60|70|80|90|100"}, {"Speaker output", "TB_AUDIO_OUTPUT"},
     }},
-    {"Launcher", {{"Check for updates", "TB_UPDATE_CHECK"}}},
+    {"Launcher", {{"Skip intro", "TB_SKIP_INTRO"}, {"Check for updates", "TB_UPDATE_CHECK"}}},
 };
 static constexpr int group_count = sizeof groups / sizeof groups[0];
 static int group_index;
@@ -919,7 +1107,18 @@ static std::vector<Item> items() {
         if (!L.at.empty()) r.push_back({"One folder up", [p = L.at] { list_folder(p == p.parent_path() ? fs::path() : p.parent_path()); }});
         for (const fs::path &p : L.dirs) r.push_back({utf8(p.has_filename() ? p.filename() : p), [p] { list_folder(p); }});
         for (const fs::path &p : L.files) r.push_back({utf8(p.filename()), [p] { choose(p); }});
-        if (r.empty()) r.push_back({"Back", [] { screen = INSTALL; }});
+        if (r.empty()) r.push_back({"Back", [] { screen = L.back; }});
+        return r;
+    }
+    if (screen == SAVES) {
+        std::vector<Item> r = {{"Current save", ask_current}, {"Import a save", [] { browse(&import_from, true); }},
+                               {"Open the folder", [] {
+                                    std::error_code ec;
+                                    const fs::path p = profile();
+                                    fs::create_directories(p, ec);
+                                    ShellExecuteW(nullptr, L"open", p.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                                }}};
+        for (const Save &s : V.kept) r.push_back({s.automatic ? "Automatic backup" : "Backup", [s] { ask_kept(s); }});
         return r;
     }
     const bool found = U.state == Up::FOUND;
@@ -936,12 +1135,13 @@ static std::vector<Item> items() {
             {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }, 5},
             {"Quit", ask_quit, 6},
         };
-        if (release) r.insert(r.begin() + 1, update);
+        if (release && !managed) r.insert(r.begin() + 1, update);
         return r;
     }
-    return {
+    std::vector<Item> r = {
         {"Play", [] { start_game(L""); }},
         {"Settings", [] { cfg_init(); group_index = 0; focus[SETTINGS] = 0; screen = SETTINGS; }, 1},
+        {"Saves", open_saves, 9},
         release ? update : Item{"Update build", [] { if (!no_project()) run("Update build", python(L"tools/dev_build.py --progress"), root); }, 2},
         {"Compile build", [] {
             if (no_project()) return;
@@ -951,7 +1151,7 @@ static std::vector<Item> items() {
         }, 3},
         {"Compile shaders", [] {
             std::error_code ec;
-            if (has_game && !fs::exists(dir / "pipeline-keys.bin", ec))   // the list the game keeps of what it met
+            if (has_game && !fs::exists(dir / "shader-prepared.bin", ec) && !fs::exists(dir / "pipeline-keys.bin", ec))   // the installation's list, the game's list
                 ask("No shaders to compile yet", "The game makes each shader when it first appears and remembers it. Come back here after "
                     "a change of graphics card or driver.", {{"OK", close_question}});
             else if (has_game) run("Compile shaders", quoted(dir / "tacticbunnies.exe") + L" --compile-shaders", dir);
@@ -960,13 +1160,15 @@ static std::vector<Item> items() {
         {"Upscaler files", [] { screen = FILES, focus[FILES] = 0; }, 5},
         {"Quit", ask_quit, 6},
     };
+    if (release && managed) r.erase(r.begin() + 3);
+    return r;
 }
 
 static void tab(int d) { group_index = (group_index + d + group_count) % group_count, focus[SETTINGS] = 0; }
 
 static void back() {                        // B, Esc and the left prompt: one step back, on every page
     if (screen == HOME) ask_quit();
-    else if (screen == BROWSE) screen = INSTALL;
+    else if (screen == BROWSE) screen = L.back;
     else if (screen != JOB) screen = HOME;
     else if (!J.running) look(), screen = HOME;
     else if (J.hold) return;
@@ -984,9 +1186,9 @@ static std::string info(int i) {
                             : std::string("This build is up to date with the source on this PC.")) +
                    "\n\nThis is a copy of the repository: git fetches new versions.";
     case 3: return "Make the whole game again from your dump: translate the game code, then compile all of it. "
-                   "This takes 10 to 20 minutes.\n\nUse it when there is "
+                   "This takes 15 to 25 minutes.\n\nUse it when there is "
                    "no build yet or when a build is broken. It can be stopped and continued.";
-    case 4: return "Prepare every shader met in earlier play for the graphics card in use, so that the game does not do it while you play.\n\n"
+    case 4: return "Prepare every shader of the game for the graphics card in use, so that the game does not do it while you play.\n\n"
                    "A new installation does not need it. Use it after switching to another graphics card. It takes up to ten minutes and "
                    "can be stopped and continued.";
     case 5: {
@@ -995,7 +1197,8 @@ static std::string info(int i) {
         return s;
     }
     case 8: return update_info();
-    case 7: return "Make the game from your own copy of Mario + Rabbids Kingdom Battle, version 1.9.5.\n\nThis takes 10 to 20 minutes, once. "
+    case 9: return "Back up, restore, import and delete saves.\n\nThe game itself keeps the last three saves it replaced.";
+    case 7: return "Make the game from your own copy of Mario + Rabbids Kingdom Battle, version 1.9.5.\n\nThis takes 15 to 25 minutes, once. "
                    "No game files come with TacticBunnies, and none of yours leave this PC.";
     default: return "Close the launcher.";
     }
@@ -1011,6 +1214,7 @@ static void home(const std::vector<Item> &it, int f, bool top) {
     const int from = dl->VtxBuffer.Size;
     hit_deg = -8, hit_px = 70, hit_py = 268;
     float y = 268;
+    const float gap = std::min(50.f, 318.f / (float)it.size());   // eight entries stay clear of the prompts
     for (int i = 0; i < (int)it.size(); i++) {
         const std::string s = up(it[(size_t)i].label);
         if (i == f) {                       // a white block on a yellow shadow, a blue cursor before it
@@ -1019,14 +1223,14 @@ static void home(const std::vector<Item> &it, int f, bool top) {
             dl->AddTriangleFilled(P(98, y + 20), P(112, y + 30), P(98, y + 40), BLUE);
             text(f_menu, 128, mid(f_menu, y + 30, 36), NAVY, s, 0, 36);
             hit(64, y, w + 12, 60, i, it[(size_t)i].act);
-            y += 70;
+            y += gap + 20;
         } else {                            // italic white capitals on a hard shadow
             const int t = dl->VtxBuffer.Size;
             text(f_menu, 99, mid(f_menu, y + 23, 28) + 3, IM_COL32(0, 42, 110, 255), s, 0, 28);
             text(f_menu, 96, mid(f_menu, y + 23, 28), i + 1 == (int)it.size() ? PALE : it[(size_t)i].info == 8 && (unfinished || U.state == Up::FOUND) ? YELLOW : WHITE, s, 0, 28);
             shear(t, 0.14f, y + 23);
-            hit(70, y, width(f_menu, s, 28) + 52, 46, i, it[(size_t)i].act);
-            y += 50;
+            hit(70, y, width(f_menu, s, 28) + 52, gap - 4, i, it[(size_t)i].act);
+            y += gap;
         }
     }
     tilt(from, -8, P(70, 268));
@@ -1116,9 +1320,13 @@ static void settings(int f, bool top) {
         para(f_body, 944, 386, SOFT, std::string(m->name) + " needs a download first: \"Upscaler files\" on the main page. Until then the "
              "game runs without an upscaler.", 256, 15, 1.35f);
     }
-    if (cfg_from_env(row.key))
+    if (managed && !strcmp(row.key, "TB_UPDATE_CHECK"))
+        para(f_body, 944, 360, SOFT, "RecompLauncher updates this copy.", 256, 15, 1.4f);
+    else if (cfg_from_env(row.key))
         para(f_body, 944, 360, SOFT, "This value is set by an environment variable and cannot be changed here.", 256, 15, 1.4f);
-    if (!strcmp(row.key, "TB_UPDATE_CHECK"))
+    else if (!strcmp(row.key, "TB_SKIP_INTRO"))
+        para(f_body, 944, 360, SOFT, "The warning and the logos at the start pass in a few seconds. The story scenes are not changed.", 256, 15, 1.4f);
+    else if (!strcmp(row.key, "TB_UPDATE_CHECK"))
         para(f_body, 944, 360, SOFT, "The launcher asks GitHub for a newer version when it opens. Nothing is downloaded before you agree.", 256, 15, 1.4f);
     else para(f_body, 944, 494, MUTED, "Every setting is also in the game: press F1.", 256, 15, 1.4f);
     if (top)
@@ -1181,7 +1389,7 @@ static void browse_page(const std::vector<Item> &it, int &f, bool top) {
     first = std::clamp(first, std::max(0, f - ROWS + 1), f);
     first = std::clamp(first, 0, std::max(0, n - ROWS));
     page_slab(L.folder ? "Choose a folder" : "Choose a file");
-    sticker(420, 102, -4, L.folder ? "THE FOLDER WITH EXEFS AND ROMFS" : L.into == &G.keys ? "PROD.KEYS" : "XCI OR NSP");
+    sticker(420, 102, -4, L.back == SAVES ? "A SAVE OR A TACTICBUNNIES FOLDER" : L.folder ? "THE FOLDER WITH EXEFS AND ROMFS" : L.into == &G.keys ? "PROD.KEYS" : "XCI OR NSP");
     text(f_body, 76, 174, SOFT, L.at.empty() ? "This PC" : tail(f_body, utf8(L.at), 17, 1100), 0, 17);
     const int fixed = L.at.empty() ? 0 : L.folder ? 2 : 1, dirs = fixed + (int)L.dirs.size();
     for (int i = first; i < std::min(n, first + ROWS); i++) {
@@ -1199,6 +1407,43 @@ static void browse_page(const std::vector<Item> &it, int &f, bool top) {
         box(1210, 208, 5, 426, IM_COL32(255, 255, 255, 40), 2), box(1210, ty, 5, th, CYAN, 2);
     }
     if (top) prompts({{Btn::B, "Cancel", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Open", it[(size_t)f].act}});
+}
+
+static void saves_page(const std::vector<Item> &it, int f, bool top) {
+    static constexpr int ROWS = 8;
+    static int first;
+    const int n = (int)it.size();
+    first = std::clamp(first, std::max(0, f - ROWS + 1), f), first = std::clamp(first, 0, std::max(0, n - ROWS));
+    page_slab("Saves");
+    sticker(410, 100, -4, V.kept.empty() ? "NO BACKUPS YET" : std::to_string(V.kept.size()) + (V.kept.size() == 1 ? " BACKUP" : " BACKUPS"));
+    const Save *chosen = nullptr;
+    for (int i = first; i < std::min(n, first + ROWS); i++) {
+        const bool on = i == f;
+        const Save *s = !i ? V.any ? &V.now : nullptr : i > 2 ? &V.kept[(size_t)i - 3] : nullptr;
+        const float y = 206 + (float)(i - first) * 54, cy = y + 24, px = on ? 20 : 18;
+        if (on) block(48, y - 3, 832, 54, 6, WHITE, YELLOW, 7), chosen = s;
+        else slant(48, y, 832, 48, 5, i < 3 ? CARD : IM_COL32(4, 20, 66, 204));
+        text(f_head, 76, mid(f_head, cy, px), on ? NAVY : i < 3 ? CYAN : WHITE, up(it[(size_t)i].label), 0, px);
+        const std::string v = s ? stamp(s->time) : !i ? "None yet" : "";
+        text(f_body, 852 - width(f_body, v, 17), mid(f_body, cy, 17), on ? NAVY : WHITE, v, 0, 17);
+        hit(48, y, 832, 48, i, it[(size_t)i].act);
+    }
+    if (n > ROWS) {
+        const float th = std::max(20.f, 426.f * ROWS / (float)n), ty = 206 + (426 - th) * (float)first / (float)(n - ROWS);
+        box(893, 206, 5, 426, IM_COL32(255, 255, 255, 40), 2), box(893, ty, 5, th, CYAN, 2);
+    }
+    slant(920, 206, 304, 330, 8, CARD);
+    spaced(f_small, 13, 944, 230, CYAN, up(it[(size_t)f].label), 0.12f);
+    float y = 262;
+    if (chosen) {
+        y += para(f_head, 944, y, YELLOW, stamp(chosen->time), 256, 19, 1.3f) + 4;
+        y += para(f_body, 944, y, MUTED, std::to_string((chosen->size + 1023) / 1024) + " KB", 256, 15, 1.4f) + 14;
+    }
+    para(f_body, 944, y, SOFT, !f ? V.any ? "The game continues with this save. Select it to back it up or to begin again." : "The game makes a save when you start playing."
+         : f == 1 ? "Continue with a save from another folder: a backup you copied, or another TacticBunnies folder.\n\nThe current save is kept as a backup."
+         : f == 2 ? "Shows the save files in Windows Explorer, for example to copy them to another drive."
+         : chosen && chosen->automatic ? "Kept by the game when it wrote a newer save. It keeps the last three." : "Stays here until you delete it.", 256, 16, 1.4f);
+    if (top) prompts({{Btn::B, "Back", back}}, {{Btn::UPDOWN, "Choose", nullptr}, {Btn::A, "Select", it[(size_t)f].act}});
 }
 
 static void files(const std::vector<Item> &it, int f, bool top) {
@@ -1336,6 +1581,7 @@ static void draw() {
     else if (screen == FILES) files(it, f, top);
     else if (screen == INSTALL) install_page(it, f, top);
     else if (screen == BROWSE) browse_page(it, f, top);
+    else if (screen == SAVES) saves_page(it, f, top);
     else job(top);
     if (Q.open) question();
 }
@@ -1513,6 +1759,9 @@ int main(int, char **) {
     ImGui::GetIO().IniFilename = nullptr;
     ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
     look();
+    const char *under = SDL_getenv("RECOMPLAUNCHER");
+    managed = under && !strcmp(under, "1");
+    if (managed) _putenv("TB_UPDATE_CHECK=0");   // the settings page shows it as set from outside
     cfg_init();
     if (release && !root.empty() && strcmp(cfg_value("TB_UPDATE_CHECK"), "0")) check_updates();
     const char *cache = cfg_get("TB_SHADER_CACHE");

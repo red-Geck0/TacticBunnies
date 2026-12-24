@@ -28,7 +28,8 @@
 #define OP_RESERVE 24                       // room always kept at the end of the recording buffer
 #define MIN_COMMAND_SIZE 512                // NVN_DEVICE_INFO_COMMAND_BUFFER_MIN_COMMAND_SIZE (nvn_api_core.c devinfo)
 #define MIN_CONTROL_SIZE 256                // NVN_DEVICE_INFO_COMMAND_BUFFER_MIN_CONTROL_SIZE
-#define CTL_PER_RECORDING 64                // control memory one recording is reported to use
+#define CTL_PER_RECORDING 1024              // control memory one recording is reported to use: 64 to a block of Kingdom Battle's,
+                                            // which are freed at once (1024 took 10 ms)
 #define COPY_PAGE_SHIFT 16                  // recording copy index granularity (release_copies)
 
 static cmd_t *cmd_of(const Cpu *c) { return arg_p(c, 0); }
@@ -36,7 +37,7 @@ static cmd_t *cmd_of(const Cpu *c) { return arg_p(c, 0); }
 // ---------- memory callbacks
 // NVN calls the game's memory callback when a recording needs command or control memory and none is left. Records
 // live in host memory here, so the callback is called only where the hardware certainly would: a recording starts
-// without any command memory, or ends without any control memory. It runs on the calling guest thread through
+// without any command memory, or ends with its control memory used up. It runs on the calling guest thread through
 // rt_call; whatever memory it adds is accounted. Set{Command,Control}MemoryCallbackEnabled(false) suppress it.
 enum { CB_NO_COMMAND = 1, CB_NO_CONTROL = 2 };
 static PlatMutex cb_lock = PLAT_MUTEX_INIT;
@@ -508,7 +509,9 @@ NVN_API(nvnCommandBufferBeginRecording) {
 NVN_API(nvnCommandBufferEndRecording) {
     cmd_t *o = cmd_of(c);
     if (!o->recording || !o->seg) rt_fatal("nvn: EndRecording on command buffer %p, which does not record", (void *)o);
-    if (!o->ctl_size) memory_event(c, o, NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_CONTROL_MEMORY, MIN_CONTROL_SIZE);
+    // [mrkb] The game adds control memory only here: without the event no recording was ever released (40 MB a second).
+    if (o->ctl_used + CTL_PER_RECORDING > o->ctl_size)
+        memory_event(c, o, NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_CONTROL_MEMORY, MIN_CONTROL_SIZE);
     put_hdr(cmd_alloc(o, 8), OP_END, 8);
     o->hw_used -= 8;
     o->recording = 0;

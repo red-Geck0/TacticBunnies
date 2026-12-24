@@ -382,6 +382,16 @@ static void begin(NVNcommandBuffer *c, uint8_t *ctl, uint64_t cmd_off) {
     CALL(nvnCommandBufferBeginRecording, U(c));
 }
 
+// The game's memory callback: gives the same control memory again, as a ring of one block would.
+static uint64_t refill_fn, refill_first;   // refill_first: a recording in the memory given again
+static int refills, refill_kept;
+static void refill(Cpu *c) {
+    refills += (int)c->x[1] == 1;   // NVN_COMMAND_BUFFER_MEMORY_EVENT_OUT_OF_CONTROL_MEMORY
+    c->x[1] = U(ctlmem2), c->x[2] = 0x1000;
+    nvnp_nvnCommandBufferAddControlMemory(c);
+    refill_kept += nvn_handle_live(refill_first), refill_first = 0;
+}
+
 static uint64_t record_all(void) {
     NVNcommandBuffer *c = &cmd;
     begin(c, ctlmem1, 0x32000);
@@ -722,6 +732,16 @@ static void probe_commands(void) {
     // adding the control memory again retires the recordings made in it
     CALL(nvnCommandBufferAddControlMemory, U(&cmd2), U(ctlmem2), 0x1000);
     CHECK(!nvn_handle_live(h2) && nvn_handle_live(h), "reusing control memory retires only the handles recorded in it");
+
+    // used-up control memory asks the game for more, which releases what was recorded in it
+    CALL(nvnCommandBufferSetMemoryCallback, U(&cmd2), refill_fn);
+    for (int i = 0; i < 200; i++) {
+        CALL(nvnCommandBufferBeginRecording, U(&cmd2));
+        h2 = CALL(nvnCommandBufferEndRecording, U(&cmd2));
+        if (!refill_first) refill_first = h2;
+    }
+    CHECK(refills > 2 && !refill_kept && nvn_handle_live(h2), "control memory used up: %d refills in 200 recordings, %d not released",
+          refills, refill_kept);
     CALL(nvnCommandBufferFinalize, U(&cmd2));
     n_objects += 5;
 }
@@ -872,6 +892,7 @@ int probe_nvn(void) {
     ((RtConfig *)rt_config())->gpu = "null";
     rt_fpcr_threshold(&cpu);   // the FP result check threshold of a fresh Cpu (cpu.h): a zeroed one is wrong, not slow
     nvn_procs_register();
+    refill_fn = hostfn_register("probe refill", refill);
     hostfn_seal();
     kern_run_on_guest_main(probe_main);
     probe_proc_table();

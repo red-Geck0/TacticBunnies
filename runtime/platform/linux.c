@@ -954,6 +954,8 @@ static void sync_dir_of(const char *path) {
     }
 }
 
+int plat_file_move(const char *from, const char *to) { return !rename(from, to); }
+
 int plat_file_replace(const char *from, const char *to) {
     if (rename(from, to)) return 0;
     sync_dir_of(to);
@@ -977,14 +979,6 @@ int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     }
     unlink(tmp);
     return 0;
-}
-
-int plat_file_flush(const char *path) {
-    int fd = open(path, O_WRONLY | O_CLOEXEC);
-    if (fd < 0) return 0;
-    int ok = fsync(fd) == 0;
-    close(fd);
-    return ok;
 }
 
 int plat_file_sync(FILE *f) { return !fflush(f) && !fsync(fileno(f)); }

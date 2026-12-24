@@ -17,9 +17,7 @@
 #include "ov.h"
 #include "platform/platform.h"
 
-#define HWOPUS_MAX_SESSIONS 8
 #define HWOPUS_R_INVALID_ARGUMENT 0x1FCD1u   // nn::codec's "invalid argument"
-#define HWOPUS_R_OUT_OF_RESOURCE 0xC401u
 #define HWOPUS_LARGE_FRAME_SAMPLES 5760      // 60 ms at 48 kHz, the largest frame a decoder can produce
 
 // One guest decoder: libopus state plus the parameters it was opened with. A decoder's own lock serialises its libopus
@@ -31,10 +29,6 @@ typedef struct {
     volatile int32_t refs;
     int logged;
 } HwOpusDecoder;
-
-static HwOpusDecoder *g_decoders[HWOPUS_MAX_SESSIONS];
-static PlatMutex g_decoders_lock = PLAT_MUTEX_INIT;
-static volatile int32_t g_decoders_live;
 
 static int valid_format(int rate, int channels) {
     return (rate == 48000 || rate == 24000 || rate == 16000 || rate == 12000 || rate == 8000) &&
@@ -185,11 +179,6 @@ static void decoder_handler(IpcSession *s, const IpcRequest *rq, IpcResponse *rs
 
 static void decoder_close(void *state) {
     HwOpusDecoder *d = state;
-    plat_mutex_lock(&g_decoders_lock);
-    for (int i = 0; i < HWOPUS_MAX_SESSIONS; i++)
-        if (g_decoders[i] == d) g_decoders[i] = NULL;
-    plat_mutex_unlock(&g_decoders_lock);
-    plat_dec32(&g_decoders_live);
     rt_log("hwopus: decoder closed (%d Hz, %d channels)", d->rate, d->channels);
     decoder_unref(d);
 }
@@ -211,11 +200,7 @@ static void open_decoder(const IpcRequest *rq, IpcResponse *rs) {
         rs->result = HWOPUS_R_INVALID_ARGUMENT;
         return;
     }
-    if (plat_cas32(&g_decoders_live, 0, 0) >= HWOPUS_MAX_SESSIONS) {
-        rt_log("hwopus: OpenHardwareOpusDecoder with %d decoders already open", HWOPUS_MAX_SESSIONS);
-        rs->result = HWOPUS_R_OUT_OF_RESOURCE;
-        return;
-    }
+    // no limit on how many are open: the game stops when one is refused, and the first boss battle needs more than 8
     int err = 0;
     OpusDecoder *dec = opus_decoder_create((int)rate, (int)channels, &err);
     if (!dec || err != OPUS_OK) {
@@ -230,18 +215,6 @@ static void open_decoder(const IpcRequest *rq, IpcResponse *rs) {
     d->rate = (int)rate;
     d->channels = (int)channels;
     d->refs = 1;
-    int slot = -1;
-    plat_mutex_lock(&g_decoders_lock);
-    for (int i = 0; i < HWOPUS_MAX_SESSIONS && slot < 0; i++)
-        if (!g_decoders[i]) slot = i;
-    if (slot >= 0) g_decoders[slot] = d;
-    plat_mutex_unlock(&g_decoders_lock);
-    if (slot < 0) {
-        decoder_unref(d);
-        rs->result = HWOPUS_R_OUT_OF_RESOURCE;
-        return;
-    }
-    plat_inc32(&g_decoders_live);
     rs->move[rs->nmove++] = ipc_session_new("IHardwareOpusDecoder", decoder_handler, d, decoder_close);
     rt_log("hwopus: decoder open %u Hz x%u, work buffer %u bytes (libopus keeps its state on the host)", rate, channels,
            work);

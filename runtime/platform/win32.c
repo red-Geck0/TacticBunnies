@@ -504,11 +504,15 @@ int plat_append_write(PlatAppend *f, const void *data, size_t n) {
     return WriteFile((HANDLE)f, data, (DWORD)n, &put, &o) && put == n;
 }
 
-int plat_file_replace(const char *from, const char *to) {
+static int move_file(const char *from, const char *to, DWORD flags) {
     wchar_t a[WPATH], b[WPATH];
     if (!widen(from, a, WPATH) || !widen(to, b, WPATH)) return 0;
-    return MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+    return MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | flags) != 0;
 }
+
+int plat_file_replace(const char *from, const char *to) { return move_file(from, to, MOVEFILE_WRITE_THROUGH); }
+
+int plat_file_move(const char *from, const char *to) { return move_file(from, to, 0); }
 
 int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     char tmp[WPATH + 48];
@@ -523,16 +527,6 @@ int plat_file_write_atomic(const char *path, const void *data, size_t n) {
     if (ok && MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return 1;
     DeleteFileW(a);
     return 0;
-}
-
-int plat_file_flush(const char *path) {
-    wchar_t w[WPATH];
-    if (!widen(path, w, WPATH)) return 0;
-    HANDLE h = CreateFileW(w, GENERIC_WRITE, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    if (h == INVALID_HANDLE_VALUE) return 0;
-    int ok = FlushFileBuffers(h) != 0;
-    CloseHandle(h);
-    return ok;
 }
 
 int plat_file_sync(FILE *f) { return !fflush(f) && !_commit(_fileno(f)); }

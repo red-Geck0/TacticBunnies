@@ -4,7 +4,7 @@
 // Results are cached in memory and on disk (shader-cache/<key>.spv and <key>.res.json next to tacticbunnies), so a shader
 // is translated once per machine and translator.
 //
-// Keys. The code hash is sha256 over stage (u32), the 0x880-byte control section, code_size (u64), the code, the c1
+// Keys. The code hash is sha256 over stage (u32), the 0x838-byte control section, code_size (u64), the code, the c1
 // length (u32) and bytes. Per code hash and translator the cache holds a use mask (<sha256("TKSU", xlate id, code
 // hash)>.use): the texture/image slots the translator queried (.res.json tex_queried, img_queried), the vertex
 // attributes a VS declares and the colour targets an FS declares (SPIR-V Locations). The input id is sha256 over "TKSI",
@@ -44,16 +44,17 @@
 #include "host.h"
 #include "platform/platform.h"
 
-#define CONTROL_SIZE 0x880
+#define CONTROL_SIZE 0x838                                 // the size this game's sections name at +0x20; past it is heap
+                                                           // rubbish, new at every start, that must not reach a key
 #define CODE_SKIP 0x30                                     // graphics code starts after the first 0x30 bytes of the program
 #define BUCKETS 4096
 #define LINE_MAX_LEN 4096
 #define KEY_VERSION 4                                      // in every cache key; bump when the key layout or the use of the
                                                            // output changes here (4: translator identity, input ids);
                                                            // translator changes are covered by its identity
-#define IN_VERSION 2                                       // in every input id and .in file: bump when the answers layout
+#define IN_VERSION 3                                       // in every input id and .in file: bump when the answers layout
                                                            // or the program hash changes (drops every stored input)
-                                                           // (2: alpha test function and reference)
+                                                           // (2: alpha test function and reference; 3: 0x838-byte control section, digest)
 #define USE_MAGIC 0x4d554b54u                              // "TKUM", .use files
 #define USE_VERSION 1
 #define IN_MAGIC 0x49534b54u                               // "TKSI", .in files
@@ -130,6 +131,17 @@ static PlatOnce paths_once = PLAT_ONCE_INIT;
 #define mkdir_p plat_file_mkdir_p
 #define read_file plat_file_read
 #define write_file plat_file_write
+
+// A cache file, whole or not there while the program runs. It does not wait for the disk: a picture does for the caller,
+// 50-200 ms on a memory card. What a power cut tears is found when it is read (spirv_complete, reflection_valid, the
+// masks' magic, the inputs' digest) and made again.
+static int cache_write(const char *path, const void *data, size_t n) {
+    char tmp[PATH_CAP + 120];
+    snprintf(tmp, sizeof tmp, "%s.%u.tmp", path, (unsigned)plat_thread_id());
+    if (write_file(tmp, data, n) && plat_file_move(tmp, path)) return 1;
+    plat_file_delete(tmp);
+    return 0;
+}
 
 // ---- cache pack (<cache>/shader-cache.pack, written by tools/pack_shader_cache.py)
 // Little-endian: "TKSPACK1", u32 count, u32 0, then count entries sorted by (kind, name), then the data. name is the
@@ -992,7 +1004,7 @@ static void use_store(const uint8_t h[32], const UseMask *m) {
     char p[PATH_CAP + 80];
     use_path(h, p);
     uint32_t f[5] = {USE_MAGIC, USE_VERSION, m->slots, m->attrs, m->fouts};
-    plat_file_write_atomic(p, f, sizeof f);
+    cache_write(p, f, sizeof f);
     plat_mutex_lock(&cache_lock);
     use_put(h, 1, m);
     plat_mutex_unlock(&cache_lock);
@@ -1277,6 +1289,7 @@ const GfxShader *gfx_shader_get(int stage, const uint8_t *control, const uint8_t
 
 typedef struct {
     uint32_t magic, version, stage, length, c1_len, answers_size;
+    uint8_t digest[32];                                    // sha256 of what follows
 } InHeader;                                                // then GfxShaderAnswers, control, code[length], c1[c1_len]
 
 typedef struct {
@@ -1296,11 +1309,11 @@ static void in_path(const uint8_t iid[32], char *p) {
 // Stores the inputs of a translation unless they are stored already; the file appears whole (written, then renamed).
 static void in_store(const uint8_t iid[32], int stage, const uint8_t *control, const uint8_t *code, const Req *r,
                      const GfxShaderAnswers *a) {
-    char p[PATH_CAP + 80], tmp[PATH_CAP + 120];
+    char p[PATH_CAP + 80], dir[PATH_CAP + 8];
     in_path(iid, p);
     if (pack_find(PACK_IN, iid) || file_exists(p)) return;
     GfxShaderAnswers zero = {0};
-    InHeader h = {IN_MAGIC, IN_VERSION, (uint32_t)stage, r->length, r->c1_len, sizeof(GfxShaderAnswers)};
+    InHeader h = {IN_MAGIC, IN_VERSION, (uint32_t)stage, r->length, r->c1_len, sizeof(GfxShaderAnswers), {0}};
     size_t n = sizeof h + sizeof zero + CONTROL_SIZE + r->length + r->c1_len;
     uint8_t *buf = malloc(n), *o = buf;
     if (!buf) return;
@@ -1309,9 +1322,10 @@ static void in_store(const uint8_t iid[32], int stage, const uint8_t *control, c
     memcpy(o, control, CONTROL_SIZE), o += CONTROL_SIZE;
     memcpy(o, code, r->length), o += r->length;
     if (r->c1_len) memcpy(o, r->c1, r->c1_len);
-    snprintf(tmp, PATH_CAP + 120, "%s/in", cache_dir);
-    mkdir_p(tmp);
-    plat_file_write_atomic(p, buf, n);
+    rt_sha256(buf + sizeof h, n - sizeof h, buf + offsetof(InHeader, digest));
+    snprintf(dir, sizeof dir, "%s/in", cache_dir);
+    mkdir_p(dir);
+    cache_write(p, buf, n);
     free(buf);
 }
 
@@ -1329,6 +1343,9 @@ static int in_load(const uint8_t iid[32], Inputs *in) {
         n != sizeof h + sizeof(GfxShaderAnswers) + CONTROL_SIZE + (uint64_t)h.length + h.c1_len)
         return free(f), 0;
     const uint8_t *o = f + sizeof h;
+    uint8_t digest[32];
+    rt_sha256(o, n - sizeof h, digest);
+    if (memcmp(digest, h.digest, 32)) return free(f), 0;
     memcpy(&in->a, o, sizeof in->a), o += sizeof in->a;
     in->control = o, o += CONTROL_SIZE;
     in->code = o, o += h.length;
@@ -1378,7 +1395,6 @@ static const GfxShader *translate_one(const Req *r, int stage, const uint8_t *co
         plat_file_delete(spv_path), plat_file_delete(res_path);
         return fail(reply, hex);
     }
-    plat_file_flush(spv_path), plat_file_flush(res_path);   // the translator wrote them; on disk before use or rename
     if (!(s = disk_load(key, r->iid))) return fail("translator output missing or malformed", hex);
     if (!r->final) {                                       // name the files after the cache key, remember the mask
         m = use_of(s);
@@ -1386,9 +1402,9 @@ static const GfxShader *translate_one(const Req *r, int stage, const uint8_t *co
         char mhex[65], to[PATH_CAP + 80];
         key_hex(mk, mhex);
         snprintf(to, PATH_CAP + 80, "%s/%s.spv", cache_dir, mhex);
-        int moved = plat_file_replace(spv_path, to);
+        int moved = plat_file_move(spv_path, to);
         snprintf(to, PATH_CAP + 80, "%s/%s.res.json", cache_dir, mhex);
-        moved = moved && plat_file_replace(res_path, to);
+        moved = moved && plat_file_move(res_path, to);
         if (moved) {
             use_store(r->code_hash, &m);
         } else {                                           // keep the mask for this run only
@@ -1791,10 +1807,10 @@ void gfx_shader_local_size(const GfxShader *s, uint32_t local[3]) { memcpy(local
 //                       code[length], c1. One per code hash; written before the answers that name it. Game content:
 //                       it stays in the ignored pipeline cache directory.
 // A file with another header is rewritten; a torn tail (killed process) is cut off at open.
-#define ANS_VERSION 2
+#define ANS_VERSION 3                                      // 3: code hashes over the 0x838-byte control section
 #define ANS_PACKED 152                                     // pack_answers' size
 #define ANS_REC (4 + 32 + 32 + ANS_PACKED + 1)
-#define PRG_VERSION 1
+#define PRG_VERSION 2
 #define PRG_HEAD (12 + 32 + CONTROL_SIZE)
 typedef struct { char magic[8]; uint32_t version, rec_size; } RecHeader;
 typedef struct { uint64_t *v; uint32_t cap, n; } Set64;    // open addressing, 0 empty
@@ -1993,7 +2009,7 @@ void gfx_shader_record_flush(int force) {
 }
 
 // ---- preparation from record files: the answers met in play (TB_TEST_PREPARE_SHADERS=1) or the seed that
-// tools/prepare_shaders.py writes from the MacNativeGames shader list (tacticbunnies.exe --prepare-shaders). Both use the record
+// tools/prepare_shaders.py writes from the game's own shader files (tacticbunnies.exe --prepare-shaders). Both use the record
 // layouts above; a seed record has a zero input id (the use mask, hence the id, is the translator's to find) and its
 // pad byte holds the list priority (0 title, 1 warm-up, 2 rest).
 typedef struct { const uint8_t *rec; } PrgIdx;
@@ -2011,6 +2027,26 @@ static int prg_cmp(const void *x, const void *y) { return memcmp(((const PrgIdx 
 static void prg_collect(const uint8_t *rec, void *ctx) {
     PrgList *l = ctx;
     l->idx[l->n++].rec = rec;
+}
+
+// The vertex attributes a shader translated with float ones reads as bits only: integers in the game's vertex formats
+// (in World 4's first battle all 57 of 330 shaders that have one, and no other).
+static uint32_t int_attrs(const GfxShader *s) {
+    const uint32_t *w = s->spirv, bound = w[3];
+    uint8_t *loc = calloc(bound, 1);                       // id -> 1 + Location of an input or a pointer into it, 0x80: read
+    uint32_t bits = 0, other = 0;
+    for (uint64_t i = 5, len; loc && i < s->words && (len = w[i] >> 16) && i + len <= s->words; i += len) {
+        const uint32_t op = w[i] & 0xffff, *a = w + i + 1;
+        if (op == 71 && len == 4 && a[1] == 30 && a[0] < bound && a[2] < 32) loc[a[0]] = (uint8_t)(1 + a[2]);   // OpDecorate
+        else if (op == 59 && a[1] < bound && a[2] != 1) loc[a[1]] = 0;                                          // OpVariable
+        else if ((op == 65 || op == 66 || op == 61) && a[1] < bound && a[2] < bound)               // OpAccessChain, OpLoad
+            loc[a[1]] = loc[a[2]] ? loc[a[2]] | (op == 61 ? 0x80 : 0) : 0;
+        else
+            for (uint64_t k = op == 62 ? 0 : 2; k + 1 < len; k++)                                  // OpStore has no result
+                if (a[k] < bound && loc[a[k]] & 0x80) *(op == 124 ? &bits : &other) |= 1u << ((loc[a[k]] & 0x7f) - 1);
+    }
+    free(loc);
+    return bits & ~other;
 }
 
 static void prep_worker(void *arg) {
@@ -2032,6 +2068,9 @@ static void prep_worker(void *arg) {
         GfxShaderAnswers a;
         unpack_answers(r + 68, &a);
         const GfxShader *s = gfx_shader_get((int)st, control, code, len, c1, &a);
+        uint32_t ints = s && p->iid && st == GFX_STAGE_VS ? int_attrs(s) : 0;   // a seed's: play's answers are recorded
+        for (uint32_t m = ints; m; m &= m - 1) a.attr_type[__builtin_ctz(m)] = 2;   // uint
+        if (ints) s = gfx_shader_get((int)st, control, code, len, c1, &a);
         if (!s) plat_inc64(&p->failed);
         else if (p->iid) memcpy(p->iid[i], s->iid, 32);
         plat_inc64(&p->done);
@@ -2125,12 +2164,12 @@ int gfx_shader_prepare_seed(const char *dir, int threads, int procs) {
         memcpy(file, &h, sizeof h), memcpy(file + sizeof h, recs, u * PRP_REC);
         ok = plat_file_write_atomic(out, file, sizeof h + u * PRP_REC);
     }
-    char msg[640];
+    char msg[2 * PATH_CAP + 512];
     snprintf(msg, sizeof msg, "gfx_shader: prepared %zu shader variants (vertex %zu, fragment %zu, compute %zu; title %zu, "
-             "warm-up %zu, other %zu) from %lld seed records, %llu translations failed, in %.0f ms; %s %s", u,
+             "warm-up %zu, other %zu) from %lld seed records, %llu translations failed, in %.0f ms; %s %s; cache %s", u,
              stages[GFX_STAGE_VS], stages[GFX_STAGE_FS], stages[GFX_STAGE_CS], by[0], by[1], by[2], n,
              (unsigned long long)((uint64_t)n_failures - fail0), (double)plat_now_ms() - t0,
-             ok ? "wrote" : "cannot write", out);
+             ok ? "wrote" : "cannot write", out, cache_dir);
     rt_log("%s", msg);
     printf("%s\n", msg);
     free(file), free(recs), free(iid), free(ab);

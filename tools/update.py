@@ -34,7 +34,7 @@ API = os.environ.get('TB_UPDATE_URL')   # a test's own answer (docs/building.md)
 LIST = 'tools/data/files.txt'           # "sha256  path" of every file of a release (tools/make_release.py)
 TOP = 'TacticBunnies/'                  # the folder in the zip
 FULL = ('recomp/', 'toolchain/llvm-mingw/', 'toolchain/deps-mingw/')   # a change here makes every object out of date
-MINE = ('build', 'generated', 'targets')   # never part of a release
+MINE = ('build', 'generated', 'saves', 'targets')   # never part of a release
 NEED = 2 << 30
 
 
@@ -180,6 +180,8 @@ def swap(stage, old, names, gone, last=()):
 def install():
     if not (ROOT / LIST).is_file():
         raise Problem('This copy is not a release. Update it with git.')
+    if os.environ.get('RECOMPLAUNCHER') == '1':
+        raise Problem('RecompLauncher updates this copy.')
     exe, part = ROOT / 'build/mrkb/tacticbunnies.exe', ROOT / 'build/update.part'
     try:
         if exe.exists():

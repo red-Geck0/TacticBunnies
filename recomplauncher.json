@@ -1,0 +1,684 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "TacticBunnies",
+  "repo": "red-Geck0/TacticBunnies",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Mario + Rabbids Kingdom Battle: the extracted folder with exefs and romfs (version 1.9.5), or its XCI or NSP file",
+      "role": "game",
+      "formats": [
+        {
+          "type": "folder"
+        },
+        {
+          "type": "file",
+          "extensions": [
+            "xci",
+            "nsp"
+          ],
+          "requires": [
+            "update",
+            "keys"
+          ]
+        }
+      ],
+      "check": {
+        "ids": [
+          "010067300059A000"
+        ]
+      }
+    },
+    {
+      "id": "update",
+      "label": "The update 1.9.5 (NSP), unless the game file contains it",
+      "role": "update",
+      "optional": true,
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "nsp"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "keys",
+      "label": "Your console's prod.keys",
+      "role": "key",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "keys"
+          ]
+        }
+      ]
+    }
+  ],
+  "prepare": {
+    "program": [
+      "toolchain/python/python.exe"
+    ],
+    "args": [
+      "-u",
+      "{install}/tools/install.py",
+      "--game={input:game}",
+      "--update={input:update}",
+      "--keys={input:keys}"
+    ],
+    "label": "Building the game from your copy",
+    "done": [
+      "{install}/build/mrkb/tacticbunnies.exe"
+    ],
+    "keeps_copy": true,
+    "options": [
+      {
+        "id": "nvidia",
+        "label": "NVIDIA DLSS",
+        "note": "Upscaling on GeForce RTX, and frame generation on RTX 40 and newer. Downloads 63 MB from NVIDIA's GitHub.",
+        "gpu": "nvidia",
+        "os": [
+          "windows"
+        ],
+        "args": [
+          "--upscaler",
+          "nvidia"
+        ],
+        "license": {
+          "name": "NVIDIA RTX SDKs License",
+          "url": "https://github.com/NVIDIA/DLSS/blob/9981c6350dc58c0ce21f024fd65e31e851c31689/LICENSE.txt"
+        }
+      },
+      {
+        "id": "intel",
+        "label": "Intel XeSS",
+        "note": "Upscaling, best on Intel Arc. Downloads 74 MB from Intel's GitHub.",
+        "os": [
+          "windows"
+        ],
+        "args": [
+          "--upscaler",
+          "intel"
+        ],
+        "license": {
+          "name": "Intel Simplified Software License",
+          "url": "https://github.com/intel/xess/blob/8fe81bdbbaf00b3c1b733fd0d830c333dc84e6f0/LICENSE.txt"
+        }
+      },
+      {
+        "id": "amd",
+        "label": "AMD FSR 4",
+        "note": "Only for Radeon RX 6000 and newer. Downloads 35 MB from AMD's GitHub. FSR 3 needs no download.",
+        "gpu": "amd",
+        "os": [
+          "windows"
+        ],
+        "args": [
+          "--upscaler",
+          "amd"
+        ],
+        "license": {
+          "name": "AMD FidelityFX SDK License",
+          "url": "https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/blob/7539ae8b6568ad29ed78a753404351daf3b5cca7/Kits/FidelityFX/docs/license.md"
+        }
+      }
+    ]
+  },
+  "start": {
+    "program": [
+      "build/mrkb/tacticbunnies.exe"
+    ]
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "vulkan": "1.3"
+      }
+    }
+  },
+  "exit_codes": {
+    "0": "ok",
+    "70": "The game stopped on an error, often because the graphics driver stopped answering or the memory ran out. A newer driver or a lower internal resolution can help. The log says what happened.",
+    "71": "The game crashed. The log says where: attach it when you report the problem."
+  },
+  "saves": [
+    "{install}/saves/save",
+    "{install}/saves/account.uid",
+    "{install}/saves/backups"
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{install}/targets"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{install}/saves"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}/build/mrkb/logs"
+      }
+    ]
+  },
+  "actions": [
+    {
+      "id": "saves",
+      "label": "Open the saves folder",
+      "open": "saves"
+    },
+    {
+      "id": "logs",
+      "label": "Open the logs folder",
+      "open": "logs"
+    }
+  ],
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [
+        {
+          "path": "{install}/build/mrkb/tacticbunnies.ini"
+        }
+      ]
+    }
+  ],
+  "settings": [
+    {
+      "id": "fullscreen",
+      "label": "Fullscreen",
+      "help": "A borderless window over the whole screen, or a window.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/fullscreen": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "display/fullscreen": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "display/fullscreen": "1"
+      }
+    },
+    {
+      "id": "output_res",
+      "label": "Internal resolution",
+      "help": "The size the game draws its picture at.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "1920 × 1080",
+          "set": {
+            "display/output_res": "1920x1080"
+          }
+        },
+        {
+          "label": "2560 × 1440",
+          "set": {
+            "display/output_res": "2560x1440"
+          }
+        },
+        {
+          "label": "3200 × 1800",
+          "set": {
+            "display/output_res": "3200x1800"
+          }
+        },
+        {
+          "label": "3840 × 2160",
+          "set": {
+            "display/output_res": "3840x2160"
+          }
+        }
+      ],
+      "defaults": {
+        "display/output_res": "1920x1080"
+      }
+    },
+    {
+      "id": "aspect",
+      "label": "Picture shape",
+      "help": "What a screen that is not 16:9 shows.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Keep aspect ratio",
+          "set": {
+            "display/aspect": "fit"
+          }
+        },
+        {
+          "label": "Expand view",
+          "set": {
+            "display/aspect": "expand"
+          }
+        },
+        {
+          "label": "Stretch to fill",
+          "set": {
+            "display/aspect": "stretch"
+          }
+        }
+      ],
+      "defaults": {
+        "display/aspect": "fit"
+      }
+    },
+    {
+      "id": "fps",
+      "label": "Frame rate",
+      "help": "30 is the rate of the original.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "60 FPS",
+          "set": {
+            "frame rate/fps": "60"
+          }
+        },
+        {
+          "label": "30 FPS",
+          "set": {
+            "frame rate/fps": "30"
+          }
+        }
+      ],
+      "defaults": {
+        "frame rate/fps": "60"
+      }
+    },
+    {
+      "id": "fps_unlock",
+      "label": "Above 60 FPS",
+      "help": "Experimental. Needs the frame rate at 60 FPS.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "frame rate/fps_unlock": "off"
+          }
+        },
+        {
+          "label": "90",
+          "set": {
+            "frame rate/fps_unlock": "90"
+          }
+        },
+        {
+          "label": "120",
+          "set": {
+            "frame rate/fps_unlock": "120"
+          }
+        },
+        {
+          "label": "144",
+          "set": {
+            "frame rate/fps_unlock": "144"
+          }
+        },
+        {
+          "label": "165",
+          "set": {
+            "frame rate/fps_unlock": "165"
+          }
+        },
+        {
+          "label": "240",
+          "set": {
+            "frame rate/fps_unlock": "240"
+          }
+        },
+        {
+          "label": "Uncapped",
+          "set": {
+            "frame rate/fps_unlock": "uncapped"
+          }
+        }
+      ],
+      "defaults": {
+        "frame rate/fps_unlock": "off"
+      }
+    },
+    {
+      "id": "hdr",
+      "label": "HDR output",
+      "help": "Needs a screen with HDR, switched on in Windows.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/hdr": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "display/hdr": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "display/hdr": "0"
+      }
+    },
+    {
+      "id": "low_latency",
+      "label": "Low latency",
+      "help": "Less time from the controller to the screen.",
+      "group": "Display",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/low_latency": "off"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "display/low_latency": "on"
+          }
+        },
+        {
+          "label": "Boost",
+          "set": {
+            "display/low_latency": "boost"
+          }
+        }
+      ],
+      "defaults": {
+        "display/low_latency": "off"
+      }
+    },
+    {
+      "id": "upscaling",
+      "label": "Upscaling",
+      "help": "DLSS, XeSS and FSR 4 need their files (Set Up Again). FSR 3 is built in.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/upscaling": "off"
+          }
+        },
+        {
+          "label": "Automatic",
+          "set": {
+            "display/upscaling": "auto"
+          }
+        },
+        {
+          "label": "DLSS",
+          "set": {
+            "display/upscaling": "dlss"
+          }
+        },
+        {
+          "label": "XeSS",
+          "set": {
+            "display/upscaling": "xess"
+          }
+        },
+        {
+          "label": "FSR 3",
+          "set": {
+            "display/upscaling": "fsr3"
+          }
+        },
+        {
+          "label": "FSR 4",
+          "set": {
+            "display/upscaling": "fsr4"
+          }
+        }
+      ],
+      "defaults": {
+        "display/upscaling": "off"
+      }
+    },
+    {
+      "id": "upscaling_quality",
+      "label": "Upscaling quality",
+      "help": "Native keeps the full resolution, the others draw fewer pixels.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Native",
+          "set": {
+            "display/upscaling_quality": "native"
+          }
+        },
+        {
+          "label": "Quality",
+          "set": {
+            "display/upscaling_quality": "quality"
+          }
+        },
+        {
+          "label": "Balanced",
+          "set": {
+            "display/upscaling_quality": "balanced"
+          }
+        },
+        {
+          "label": "Performance",
+          "set": {
+            "display/upscaling_quality": "performance"
+          }
+        },
+        {
+          "label": "Ultra performance",
+          "set": {
+            "display/upscaling_quality": "ultra_performance"
+          }
+        }
+      ],
+      "defaults": {
+        "display/upscaling_quality": "native"
+      }
+    },
+    {
+      "id": "frame_generation",
+      "label": "Frame generation",
+      "help": "NVIDIA DLSS where the graphics card offers it, else AMD FSR 3 (2x).",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/frame_generation": "off"
+          }
+        },
+        {
+          "label": "Automatic",
+          "set": {
+            "display/frame_generation": "auto"
+          }
+        },
+        {
+          "label": "2x",
+          "set": {
+            "display/frame_generation": "2x"
+          }
+        },
+        {
+          "label": "3x",
+          "set": {
+            "display/frame_generation": "3x"
+          }
+        },
+        {
+          "label": "4x",
+          "set": {
+            "display/frame_generation": "4x"
+          }
+        }
+      ],
+      "defaults": {
+        "display/frame_generation": "off"
+      }
+    },
+    {
+      "id": "anti_aliasing",
+      "label": "Anti-aliasing",
+      "help": "Used when upscaling is off.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "SMAA",
+          "set": {
+            "display/anti_aliasing": "smaa"
+          }
+        },
+        {
+          "label": "Off",
+          "set": {
+            "display/anti_aliasing": "off"
+          }
+        }
+      ],
+      "defaults": {
+        "display/anti_aliasing": "smaa"
+      }
+    },
+    {
+      "id": "ao",
+      "label": "Ambient occlusion",
+      "help": "Soft shadows in corners and under things.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/ao": "off"
+          }
+        },
+        {
+          "label": "Low",
+          "set": {
+            "display/ao": "low"
+          }
+        },
+        {
+          "label": "High",
+          "set": {
+            "display/ao": "high"
+          }
+        },
+        {
+          "label": "High + bounce light",
+          "set": {
+            "display/ao": "gi"
+          }
+        }
+      ],
+      "defaults": {
+        "display/ao": "off"
+      }
+    },
+    {
+      "id": "rt",
+      "label": "Ray tracing",
+      "help": "Needs a graphics card with ray tracing.",
+      "group": "Graphics",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "display/rt": "off"
+          }
+        },
+        {
+          "label": "Shadows",
+          "set": {
+            "display/rt": "shadows"
+          }
+        },
+        {
+          "label": "Shadows + light",
+          "set": {
+            "display/rt": "full"
+          }
+        }
+      ],
+      "defaults": {
+        "display/rt": "off"
+      }
+    },
+    {
+      "id": "prompts",
+      "label": "Button prompts",
+      "help": "The buttons the game shows.",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Automatic",
+          "set": {
+            "input/prompts": "auto"
+          }
+        },
+        {
+          "label": "Nintendo",
+          "set": {
+            "input/prompts": "nintendo"
+          }
+        },
+        {
+          "label": "Xbox",
+          "set": {
+            "input/prompts": "xbox"
+          }
+        },
+        {
+          "label": "PlayStation",
+          "set": {
+            "input/prompts": "playstation"
+          }
+        }
+      ],
+      "defaults": {
+        "input/prompts": "auto"
+      }
+    },
+    {
+      "id": "skip_intro",
+      "label": "Skip intro",
+      "help": "The warning and the logos at the start pass in a few seconds.",
+      "group": "Game",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "launcher/skip_intro": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "launcher/skip_intro": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "launcher/skip_intro": "0"
+      }
+    }
+  ]
+}

@@ -45,7 +45,7 @@ def export(path):
     s, files = chapters()
     pack = b''.join(s.data('moria/localization/packages/english/menus.locpack')).decode()
     titles = {r[0]: r[2] for r in csv.reader(pack.splitlines(True)) if len(r) > 2}
-    out, door = [], None   # door: the exploration that leads to the next battle
+    out, door = [], None   # door: the checkpoint in front of the next battle
     for world, text in files:
         head = re.search(r'^ChapterUnit W\d\d_C(\d\d) .*?guid = #(\w+)', text, re.M | re.S)
         title = f'World {int(world[1:])}, Epilogue'
@@ -58,12 +58,14 @@ def export(path):
                  for n in re.findall(r'Unit \w+ < uid=\w+ > = (\w+)', u[3])]
         for kind, name, uid, body in (units[n] for n in story):
             # the game has checkpoints in explorations only: 1 at the start, 2 at the end, in front of a battle. Scenes and
-            # battles right after another battle have none.
+            # battles right after another battle have none. One without its spawn location stops the game; an
+            # exploration that has only the start begins in front of its battle.
             at = None
             if kind == 'Exploration' and 'myIsPassthroughUnit TRUE' not in body:
-                at, door = (uid, '1'), uid
+                start, end = 'myStartSpawnLocation' in body, 'myEndSpawnLocation' in body
+                at, door = start and (uid, '1'), (start or end) and (uid, '2' if end else '1')
             elif kind == 'Combat':
-                at, door = door and (door, '2'), None
+                at, door = door, None
             if at:
                 out.append('\t'.join((name, *at, REGIONS[world], title, label(name))) + '\n')
     assert len(out) > 150, f'only {len(out)} levels found'

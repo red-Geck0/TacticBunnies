@@ -13,6 +13,7 @@
 #include "cfg.h"
 #include "gfx.h"
 #include "host.h"
+#include "platform/platform.h"
 #include "vk_exec.h"
 
 #define STEP_MAX_S (1.0 / 15.0)    // a longer frame (loading, a debugger) moves the world clock by this much at most
@@ -49,6 +50,20 @@ void rt_movie_list(char *buf, size_t cap) { if (cap) buf[0] = 0; }
 int64_t frame_step_world_us(void) { return atomic_load_explicit(&world_us, memory_order_relaxed); }
 uint64_t frame_step_ticks(void) { return atomic_load_explicit(&game_us, memory_order_relaxed) * 60 / 1000000; }
 
+// TB_SKIP_INTRO=1: until the first 3D scene (the title screen) every present moves the game's clock on by INTRO_JUMP_MS
+// more, so the warning and the logos, which the game shows for a set time, pass in a moment. Waits keep the real time.
+#define INTRO_JUMP_MS 100
+static void skip_intro(void) {
+    static int on = -1, scenes;
+    if (on < 0) on = cfg_bool("TB_SKIP_INTRO");
+    scenes = atomic_load_explicit(&scene_now, memory_order_relaxed) ? scenes + 1 : 0;
+    if (on && scenes >= 20) {   // a single frame of the start has many draws too
+        on = 0;
+        rt_log("frame step: intro over at present %llu", (unsigned long long)presents);
+    }
+    if (on) __atomic_fetch_sub(&kern_clock_lost, plat_counter_hz() * INTRO_JUMP_MS / 1000, __ATOMIC_RELAXED);
+}
+
 // TB_TRACE=perf: a line per 120 presents
 static void speed_report(uint64_t now, int interval) {
     static uint64_t t0, frames, hist[4];
@@ -76,6 +91,7 @@ void frame_step_present(uint64_t display_ns, int interval) {
     uint64_t draws = vk_exec_frame.draws;   // a running total of the replay (a frame or so behind)
     atomic_store_explicit(&scene_now, draws >= draws0 ? draws - draws0 >= SCENE_DRAWS : 1, memory_order_relaxed);
     draws0 = draws;
+    skip_intro();
     atomic_store_explicit(&last_interval, interval, memory_order_relaxed);
     if (dt > STEP_MAX_S) dt = STEP_MAX_S;
     atomic_fetch_add_explicit(&game_us, (uint64_t)(dt * 1e6 + 0.5), memory_order_relaxed);

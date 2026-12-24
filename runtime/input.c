@@ -810,6 +810,7 @@ static void poll_merged(int who, uint64_t *buttons, int32_t *lx, int32_t *ly, in
     static uint64_t levels_since_of[3];
     int levels = input_levels_gate(&levels_since_of[who + 1], &b, plat_now_ns());
     int toggle = input_menu_gate(combo, menu_is_open(), &b, st);
+    if (who <= 0) game_menu_input(&b, st);
     sl[0] = st[0], sl[1] = st[1], sr[0] = st[2], sr[1] = st[3];
     plat_mutex_unlock(&lock);
     if (toggle) {

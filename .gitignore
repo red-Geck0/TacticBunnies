@@ -15,6 +15,7 @@ __pycache__/
 # tools/check_content.py checks the same rule before a commit.
 /game/
 /build/
+/saves/
 /generated/
 *.xci
 *.xcz

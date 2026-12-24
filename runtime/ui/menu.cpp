@@ -451,8 +451,9 @@ extern "C" void menu_vk_release(void) {
 // LEVELS is F2, TAB<n> shows tab n, SHOT writes this frame's image to TB_MENU_TEST_DIR as keys-<frame>.png, and UP, DOWN, LEFT, RIGHT,
 // A, B, L, R press that gamepad button for two frames, as the pad would (rows and confirmations driven from a script).
 // The Cheats tab (ui/cheats_tab.cpp tab_cheats) is not listed: the cheats are not ready to be shown. Their switches
-// are still read from tacticbunnies.ini (cheats.c).
-enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_MODS, TAB_LEVELS, TAB_COUNT };
+// are still read from tacticbunnies.ini (cheats.c). Nor is the Mods tab: no mod of this game to test it with; the mods
+// folder itself works (mods.c). To show it again, move TAB_MODS and its name in front of the count.
+enum { TAB_SCREEN, TAB_GAME, TAB_SOUND, TAB_CONTROLS, TAB_MENU, TAB_LEVELS, TAB_COUNT, TAB_MODS };
 enum { TEST_PAGE_FRAMES = 30, TEST_SETS = 16 };
 struct TestSet { uint64_t frame; char key[64], value[64]; };
 static struct {
@@ -549,6 +550,7 @@ static void test_apply_sets(uint64_t frame) {
 enum { MAX_GPUS = 8 };
 static char g_gpu_names[MAX_GPUS][VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 static int g_gpu_n = -1;   // -1: not listed yet
+static int g_save_pending;   // a changed setting still waits for its write to tacticbunnies.ini (opt_save_tick)
 
 // The Vulkan devices in vkEnumeratePhysicalDevices order, which TB_GPU_INDEX counts in (vk_device.c pick_device).
 static void list_gpus(VkInstance inst) {
@@ -1034,6 +1036,7 @@ static void restart_row(bool needed, UiTextId desc, UiTextId label, bool rebuild
 }
 
 static void restart_confirm(void) {
+    if (opt_listing()) return;
     restart_frame = ImGui::GetFrameCount();
     if (restart_asked) ImGui::OpenPopup("##restart_confirm");
     restart_asked = false;
@@ -1145,6 +1148,7 @@ static int audio_output_wanted(void) {
 // peaks since the last frame on a 48 dB scale, falling 24 dB a second) and is outlined while the speaker test plays on
 // it, so a player sees that every speaker gets sound and which one is which. Not a row: the cursor passes it by.
 static void speaker_map(int nmix) {
+    if (opt_listing()) return;
     static float lit[6];
     static double last;
     float peak[6];
@@ -1306,9 +1310,9 @@ static void tab_controls(float scale) {
     opt_slider("TB_MOUSE_SENS", UI_MENU_MOUSE_SENS, 0, 10, UI_MENU_MOUSE_SENS_DESC, 0.1f, "%.1f");
     row_walk_key();
     opt_slider("TB_WALK_SCALE", UI_MENU_WALK_SCALE, 0.2f, 0.9f, UI_MENU_WALK_SCALE_DESC, 0.01f, "%.2f");
-    binds_rows(scale);
+    if (!opt_listing()) binds_rows(scale);
     opt_end();
-    binds_after_page();
+    if (!opt_listing()) binds_after_page();
     restart_confirm();
 }
 
@@ -1331,8 +1335,28 @@ static void tab_menu(float scale) {
 }
 
 static const UiTextId kTabNames[TAB_COUNT] = {UI_MENU_TAB_SCREEN, UI_MENU_TAB_GAME, UI_MENU_TAB_SOUND,
-                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU,
-                                              UI_MENU_TAB_MODS, UI_MENU_TAB_LEVELS};
+                                              UI_MENU_TAB_CONTROLS, UI_MENU_TAB_MENU, UI_MENU_TAB_LEVELS};
+
+// ---- our pages in the game's own options page (game_menu.c): the tabs' rows, the Screen tab's by its headings
+static const struct { UiTextId name; void (*tab)(float); int group; } kPages[MENU_PAGES] = {
+    {UI_MENU_TAB_SCREEN, tab_screen, 0}, {UI_MENU_GRAPHICS, tab_screen, 1}, {UI_MENU_COLOR, tab_screen, 2},
+    {UI_MENU_HDR_GROUP, tab_screen, 3},  {UI_MENU_TAB_GAME, tab_game, -1},  {UI_MENU_TAB_SOUND, tab_sound, -1},
+    {UI_MENU_TAB_CONTROLS, tab_controls, -1}};
+
+extern "C" const char *menu_page_name(int page) { return menu_text(kPages[page].name); }
+
+extern "C" int menu_page_rows(int page, MenuRow *rows, int cap, int at, int step, int held) {
+    OptList l = {};
+    for (int pass = step ? 0 : 1; pass < 2; pass++) {   // the second one lists what the step made of them
+        l = {rows, cap, 0, kPages[page].group, at, pass ? 0 : step, held, 0};
+        opt_list(&l);
+        kPages[page].tab(1);
+        opt_list(nullptr);
+    }
+    if (step) g_save_pending = 1;
+    return l.n;
+}
+
 static std::atomic<int> g_tab;               // the tab shown
 static int g_tab_request = -1;  // select this tab at the next layout; -1 none
 static int g_focus_page = -1;   // this tab's first row takes the cursor once it is shown; -1 none
@@ -1652,7 +1676,6 @@ static void layout_prepare(uint32_t w, uint32_t h, bool open) {
     ImGui::PopStyleVar();
 }
 
-static int g_save_pending;   // a changed setting still waits for its write to tacticbunnies.ini (opt_save_tick)
 
 // ---- the performance overlay (TB_PERF_OVERLAY), in the top right corner. "fps": the frame rate over the presents of
 // the last half second; with frame generation (vk_dlssg.c) that of the pictures shown, its frames among them, then the
@@ -1966,6 +1989,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     if (!g_test.parsed) test_parse();
     if (g_test.next_set < g_test.n_sets && frame >= g_test.sets[g_test.next_set].frame) test_apply_sets(frame);
     if (g_perf_save.exchange(0)) cfg_save();
+    list_gpus(t->instance);
+    game_menu_tick();
     perf_tick(plat_now_ns(), t);
     amiibo_tick();
     if (!g_keys.parsed) keys_parse();
@@ -1995,7 +2020,8 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
     bool open = g_open.load(std::memory_order_relaxed);
     if (open && g_levels_asked.exchange(0)) g_tab_request = TAB_LEVELS;
     if (!open) {
-        if (g_save_pending) g_save_pending = opt_save_tick(1);   // closed: the last change goes to tacticbunnies.ini now
+        // closed: the last change goes to tacticbunnies.ini now, unless a page of ours in the game's menu may change more
+        if (g_save_pending) g_save_pending = opt_save_tick(!game_menu_open());
         if (g_test.at && !g_test.opened && frame >= g_test.at) {
             g_test.opened = frame;
             g_test.page = 0;
@@ -2025,7 +2051,6 @@ extern "C" int menu_overlay_frame(uint64_t frame, const MenuTarget *t, const cha
         ImGui::GetStyle().ScaleAllSizes(scale);
         g_style_scale = scale;
     }
-    list_gpus(t->instance);
     ImGuiIO &io = ImGui::GetIO();
     int reset = g_reset.exchange(0);
     if (reset) {

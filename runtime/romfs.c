@@ -863,6 +863,8 @@ static void overlay_init(void) {
     if (plain_ok) plain[strlen(plain) - strlen("/manifest.tsv")] = 0;
     if (!patches && !prompts_loaded && plain_ok) patches = plain;
     if (patches && *patches && strcmp(patches, "0")) overlay_load(patches, 0, 0);
+    // Our rows in the game's own options page (tools/make_menu.py, runtime/game_menu.c)
+    if (snprintf(path, sizeof path, "%s/romfs-patches-menu", index_dir) < (int)sizeof path) overlay_load(path, 1, 0);
     size_t mods_first = noverlay;
     if (mods && *mods && strcmp(mods, "0")) overlay_load(mods, 0, 1);
     mods_overlay_init();

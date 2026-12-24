@@ -20,9 +20,10 @@ from update import LIST
 ROOT = Path(__file__).resolve().parent.parent
 VERSION = (ROOT / 'VERSION').read_text().strip()
 BIN = ('ac_xlate.exe', 'ac_xlate.id', 'ninja.exe', 'nxextract.exe')
-KEEP = ('VERSION', 'lang/*.po', 'lang/*.pot', 'recomp/*', 'runtime/*', 'tools/data/expected-mrkb.json',
+KEEP = ('VERSION', 'recomplauncher.json', 'lang/*.po', 'lang/*.pot', 'recomp/*', 'runtime/*', 'tools/data/expected-mrkb.json',
         *(f'tools/{n}.py' for n in ('build_game', 'build_shaders', 'check_content', 'dev_build', 'hostmem', 'install',
-                                    'level_save', 'make_prompts', 'romfs_index', 'sdf_list', 'ui_text_catalogs',
+                                    'level_save', 'make_menu', 'make_prompts', 'pack_shader_cache', 'prepare_shaders',
+                                    'romfs_index', 'sdf_list', 'ui_text_catalogs',
                                     'update', 'upscaler_files')))
 DROP = ('runtime/third_party/ffx-vk-linux/*', '*_sdl.c', '*_sdl.h', 'runtime/platform/linux.c',   # Linux
         # Python packages and programs that no script of the build uses
